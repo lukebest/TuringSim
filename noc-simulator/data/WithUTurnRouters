@@ -1,0 +1,1605 @@
+HeadLine 440 24 21
+NodeLine 0 1 1 LargeRouter
+EdgeLine 0 East 273
+EdgeLine 0 North 224
+EdgeLine 0 West 168
+EdgeLine 0 South 272
+NodeLine 1 1 3 LargeRouter
+EdgeLine 1 East 2
+EdgeLine 1 North 228
+EdgeLine 1 West 273
+EdgeLine 1 South 274
+NodeLine 2 1 4 LargeRouter
+EdgeLine 2 East 357
+EdgeLine 2 North 232
+EdgeLine 2 West 1
+EdgeLine 2 South 356
+NodeLine 3 1 6 LargeRouter
+EdgeLine 3 East 4
+EdgeLine 3 North 236
+EdgeLine 3 West 357
+EdgeLine 3 South 358
+NodeLine 4 1 7 LargeRouter
+EdgeLine 4 East 277
+EdgeLine 4 North 240
+EdgeLine 4 West 3
+EdgeLine 4 South 276
+NodeLine 5 1 9 LargeRouter
+EdgeLine 5 East 169
+EdgeLine 5 North 244
+EdgeLine 5 West 277
+EdgeLine 5 South 278
+NodeLine 6 3 1 LargeRouter
+EdgeLine 6 East 275
+EdgeLine 6 North 272
+EdgeLine 6 West 172
+EdgeLine 6 South 12
+NodeLine 7 3 3 LargeRouter
+EdgeLine 7 East 8
+EdgeLine 7 North 274
+EdgeLine 7 West 275
+EdgeLine 7 South 13
+NodeLine 8 3 4 LargeRouter
+EdgeLine 8 East 359
+EdgeLine 8 North 356
+EdgeLine 8 West 7
+EdgeLine 8 South 14
+NodeLine 9 3 6 LargeRouter
+EdgeLine 9 East 10
+EdgeLine 9 North 358
+EdgeLine 9 West 359
+EdgeLine 9 South 15
+NodeLine 10 3 7 LargeRouter
+EdgeLine 10 East 279
+EdgeLine 10 North 276
+EdgeLine 10 West 9
+EdgeLine 10 South 16
+NodeLine 11 3 9 LargeRouter
+EdgeLine 11 East 173
+EdgeLine 11 North 278
+EdgeLine 11 West 279
+EdgeLine 11 South 17
+NodeLine 12 4 1 LargeRouter
+EdgeLine 12 East 285
+EdgeLine 12 North 6
+EdgeLine 12 West 176
+EdgeLine 12 South 284
+NodeLine 13 4 3 LargeRouter
+EdgeLine 13 East 14
+EdgeLine 13 North 7
+EdgeLine 13 West 285
+EdgeLine 13 South 286
+NodeLine 14 4 4 LargeRouter
+EdgeLine 14 East 369
+EdgeLine 14 North 8
+EdgeLine 14 West 13
+EdgeLine 14 South 368
+NodeLine 15 4 6 LargeRouter
+EdgeLine 15 East 16
+EdgeLine 15 North 9
+EdgeLine 15 West 369
+EdgeLine 15 South 370
+NodeLine 16 4 7 LargeRouter
+EdgeLine 16 East 289
+EdgeLine 16 North 10
+EdgeLine 16 West 15
+EdgeLine 16 South 288
+NodeLine 17 4 9 LargeRouter
+EdgeLine 17 East 177
+EdgeLine 17 North 11
+EdgeLine 17 West 289
+EdgeLine 17 South 290
+NodeLine 18 6 1 LargeRouter
+EdgeLine 18 East 287
+EdgeLine 18 North 284
+EdgeLine 18 West 180
+EdgeLine 18 South 24
+NodeLine 19 6 3 LargeRouter
+EdgeLine 19 East 20
+EdgeLine 19 North 286
+EdgeLine 19 West 287
+EdgeLine 19 South 25
+NodeLine 20 6 4 LargeRouter
+EdgeLine 20 East 371
+EdgeLine 20 North 368
+EdgeLine 20 West 19
+EdgeLine 20 South 26
+NodeLine 21 6 6 LargeRouter
+EdgeLine 21 East 22
+EdgeLine 21 North 370
+EdgeLine 21 West 371
+EdgeLine 21 South 27
+NodeLine 22 6 7 LargeRouter
+EdgeLine 22 East 291
+EdgeLine 22 North 288
+EdgeLine 22 West 21
+EdgeLine 22 South 28
+NodeLine 23 6 9 LargeRouter
+EdgeLine 23 East 181
+EdgeLine 23 North 290
+EdgeLine 23 West 291
+EdgeLine 23 South 29
+NodeLine 24 7 1 LargeRouter
+EdgeLine 24 East 297
+EdgeLine 24 North 18
+EdgeLine 24 West 184
+EdgeLine 24 South 296
+NodeLine 25 7 3 LargeRouter
+EdgeLine 25 East 26
+EdgeLine 25 North 19
+EdgeLine 25 West 297
+EdgeLine 25 South 298
+NodeLine 26 7 4 LargeRouter
+EdgeLine 26 East 381
+EdgeLine 26 North 20
+EdgeLine 26 West 25
+EdgeLine 26 South 380
+NodeLine 27 7 6 LargeRouter
+EdgeLine 27 East 28
+EdgeLine 27 North 21
+EdgeLine 27 West 381
+EdgeLine 27 South 382
+NodeLine 28 7 7 LargeRouter
+EdgeLine 28 East 301
+EdgeLine 28 North 22
+EdgeLine 28 West 27
+EdgeLine 28 South 300
+NodeLine 29 7 9 LargeRouter
+EdgeLine 29 East 185
+EdgeLine 29 North 23
+EdgeLine 29 West 301
+EdgeLine 29 South 302
+NodeLine 30 9 1 LargeRouter
+EdgeLine 30 East 299
+EdgeLine 30 North 296
+EdgeLine 30 West 188
+EdgeLine 30 South 36
+NodeLine 31 9 3 LargeRouter
+EdgeLine 31 East 32
+EdgeLine 31 North 298
+EdgeLine 31 West 299
+EdgeLine 31 South 37
+NodeLine 32 9 4 LargeRouter
+EdgeLine 32 East 383
+EdgeLine 32 North 380
+EdgeLine 32 West 31
+EdgeLine 32 South 38
+NodeLine 33 9 6 LargeRouter
+EdgeLine 33 East 34
+EdgeLine 33 North 382
+EdgeLine 33 West 383
+EdgeLine 33 South 39
+NodeLine 34 9 7 LargeRouter
+EdgeLine 34 East 303
+EdgeLine 34 North 300
+EdgeLine 34 West 33
+EdgeLine 34 South 40
+NodeLine 35 9 9 LargeRouter
+EdgeLine 35 East 189
+EdgeLine 35 North 302
+EdgeLine 35 West 303
+EdgeLine 35 South 41
+NodeLine 36 10 1 LargeRouter
+EdgeLine 36 East 309
+EdgeLine 36 North 30
+EdgeLine 36 West 192
+EdgeLine 36 South 308
+NodeLine 37 10 3 LargeRouter
+EdgeLine 37 East 38
+EdgeLine 37 North 31
+EdgeLine 37 West 309
+EdgeLine 37 South 310
+NodeLine 38 10 4 LargeRouter
+EdgeLine 38 East 393
+EdgeLine 38 North 32
+EdgeLine 38 West 37
+EdgeLine 38 South 392
+NodeLine 39 10 6 LargeRouter
+EdgeLine 39 East 40
+EdgeLine 39 North 33
+EdgeLine 39 West 393
+EdgeLine 39 South 394
+NodeLine 40 10 7 LargeRouter
+EdgeLine 40 East 313
+EdgeLine 40 North 34
+EdgeLine 40 West 39
+EdgeLine 40 South 312
+NodeLine 41 10 9 LargeRouter
+EdgeLine 41 East 193
+EdgeLine 41 North 35
+EdgeLine 41 West 313
+EdgeLine 41 South 314
+NodeLine 42 12 1 LargeRouter
+EdgeLine 42 East 311
+EdgeLine 42 North 308
+EdgeLine 42 West 196
+EdgeLine 42 South 225
+NodeLine 43 12 3 LargeRouter
+EdgeLine 43 East 44
+EdgeLine 43 North 310
+EdgeLine 43 West 311
+EdgeLine 43 South 229
+NodeLine 44 12 4 LargeRouter
+EdgeLine 44 East 395
+EdgeLine 44 North 392
+EdgeLine 44 West 43
+EdgeLine 44 South 233
+NodeLine 45 12 6 LargeRouter
+EdgeLine 45 East 46
+EdgeLine 45 North 394
+EdgeLine 45 West 395
+EdgeLine 45 South 237
+NodeLine 46 12 7 LargeRouter
+EdgeLine 46 East 315
+EdgeLine 46 North 312
+EdgeLine 46 West 45
+EdgeLine 46 South 241
+NodeLine 47 12 9 LargeRouter
+EdgeLine 47 East 197
+EdgeLine 47 North 314
+EdgeLine 47 West 315
+EdgeLine 47 South 245
+NodeLine 48 1 12 LargeRouter
+EdgeLine 48 East 361
+EdgeLine 48 North 248
+EdgeLine 48 West 170
+EdgeLine 48 South 360
+NodeLine 49 1 14 LargeRouter
+EdgeLine 49 East 50
+EdgeLine 49 North 252
+EdgeLine 49 West 361
+EdgeLine 49 South 362
+NodeLine 50 1 15 LargeRouter
+EdgeLine 50 East 281
+EdgeLine 50 North 256
+EdgeLine 50 West 49
+EdgeLine 50 South 280
+NodeLine 51 1 17 LargeRouter
+EdgeLine 51 East 52
+EdgeLine 51 North 260
+EdgeLine 51 West 281
+EdgeLine 51 South 282
+NodeLine 52 1 18 LargeRouter
+EdgeLine 52 East 365
+EdgeLine 52 North 264
+EdgeLine 52 West 51
+EdgeLine 52 South 364
+NodeLine 53 1 20 LargeRouter
+EdgeLine 53 East 171
+EdgeLine 53 North 268
+EdgeLine 53 West 365
+EdgeLine 53 South 366
+NodeLine 54 3 12 LargeRouter
+EdgeLine 54 East 363
+EdgeLine 54 North 360
+EdgeLine 54 West 174
+EdgeLine 54 South 60
+NodeLine 55 3 14 LargeRouter
+EdgeLine 55 East 56
+EdgeLine 55 North 362
+EdgeLine 55 West 363
+EdgeLine 55 South 61
+NodeLine 56 3 15 LargeRouter
+EdgeLine 56 East 283
+EdgeLine 56 North 280
+EdgeLine 56 West 55
+EdgeLine 56 South 62
+NodeLine 57 3 17 LargeRouter
+EdgeLine 57 East 58
+EdgeLine 57 North 282
+EdgeLine 57 West 283
+EdgeLine 57 South 63
+NodeLine 58 3 18 LargeRouter
+EdgeLine 58 East 367
+EdgeLine 58 North 364
+EdgeLine 58 West 57
+EdgeLine 58 South 64
+NodeLine 59 3 20 LargeRouter
+EdgeLine 59 East 175
+EdgeLine 59 North 366
+EdgeLine 59 West 367
+EdgeLine 59 South 65
+NodeLine 60 4 12 LargeRouter
+EdgeLine 60 East 373
+EdgeLine 60 North 54
+EdgeLine 60 West 178
+EdgeLine 60 South 372
+NodeLine 61 4 14 LargeRouter
+EdgeLine 61 East 62
+EdgeLine 61 North 55
+EdgeLine 61 West 373
+EdgeLine 61 South 374
+NodeLine 62 4 15 LargeRouter
+EdgeLine 62 East 293
+EdgeLine 62 North 56
+EdgeLine 62 West 61
+EdgeLine 62 South 292
+NodeLine 63 4 17 LargeRouter
+EdgeLine 63 East 64
+EdgeLine 63 North 57
+EdgeLine 63 West 293
+EdgeLine 63 South 294
+NodeLine 64 4 18 LargeRouter
+EdgeLine 64 East 377
+EdgeLine 64 North 58
+EdgeLine 64 West 63
+EdgeLine 64 South 376
+NodeLine 65 4 20 LargeRouter
+EdgeLine 65 East 179
+EdgeLine 65 North 59
+EdgeLine 65 West 377
+EdgeLine 65 South 378
+NodeLine 66 6 12 LargeRouter
+EdgeLine 66 East 375
+EdgeLine 66 North 372
+EdgeLine 66 West 182
+EdgeLine 66 South 72
+NodeLine 67 6 14 LargeRouter
+EdgeLine 67 East 68
+EdgeLine 67 North 374
+EdgeLine 67 West 375
+EdgeLine 67 South 73
+NodeLine 68 6 15 LargeRouter
+EdgeLine 68 East 295
+EdgeLine 68 North 292
+EdgeLine 68 West 67
+EdgeLine 68 South 74
+NodeLine 69 6 17 LargeRouter
+EdgeLine 69 East 70
+EdgeLine 69 North 294
+EdgeLine 69 West 295
+EdgeLine 69 South 75
+NodeLine 70 6 18 LargeRouter
+EdgeLine 70 East 379
+EdgeLine 70 North 376
+EdgeLine 70 West 69
+EdgeLine 70 South 76
+NodeLine 71 6 20 LargeRouter
+EdgeLine 71 East 183
+EdgeLine 71 North 378
+EdgeLine 71 West 379
+EdgeLine 71 South 77
+NodeLine 72 7 12 LargeRouter
+EdgeLine 72 East 385
+EdgeLine 72 North 66
+EdgeLine 72 West 186
+EdgeLine 72 South 384
+NodeLine 73 7 14 LargeRouter
+EdgeLine 73 East 74
+EdgeLine 73 North 67
+EdgeLine 73 West 385
+EdgeLine 73 South 386
+NodeLine 74 7 15 LargeRouter
+EdgeLine 74 East 305
+EdgeLine 74 North 68
+EdgeLine 74 West 73
+EdgeLine 74 South 304
+NodeLine 75 7 17 LargeRouter
+EdgeLine 75 East 76
+EdgeLine 75 North 69
+EdgeLine 75 West 305
+EdgeLine 75 South 306
+NodeLine 76 7 18 LargeRouter
+EdgeLine 76 East 389
+EdgeLine 76 North 70
+EdgeLine 76 West 75
+EdgeLine 76 South 388
+NodeLine 77 7 20 LargeRouter
+EdgeLine 77 East 187
+EdgeLine 77 North 71
+EdgeLine 77 West 389
+EdgeLine 77 South 390
+NodeLine 78 9 12 LargeRouter
+EdgeLine 78 East 387
+EdgeLine 78 North 384
+EdgeLine 78 West 190
+EdgeLine 78 South 84
+NodeLine 79 9 14 LargeRouter
+EdgeLine 79 East 80
+EdgeLine 79 North 386
+EdgeLine 79 West 387
+EdgeLine 79 South 85
+NodeLine 80 9 15 LargeRouter
+EdgeLine 80 East 307
+EdgeLine 80 North 304
+EdgeLine 80 West 79
+EdgeLine 80 South 86
+NodeLine 81 9 17 LargeRouter
+EdgeLine 81 East 82
+EdgeLine 81 North 306
+EdgeLine 81 West 307
+EdgeLine 81 South 87
+NodeLine 82 9 18 LargeRouter
+EdgeLine 82 East 391
+EdgeLine 82 North 388
+EdgeLine 82 West 81
+EdgeLine 82 South 88
+NodeLine 83 9 20 LargeRouter
+EdgeLine 83 East 191
+EdgeLine 83 North 390
+EdgeLine 83 West 391
+EdgeLine 83 South 89
+NodeLine 84 10 12 LargeRouter
+EdgeLine 84 East 397
+EdgeLine 84 North 78
+EdgeLine 84 West 194
+EdgeLine 84 South 396
+NodeLine 85 10 14 LargeRouter
+EdgeLine 85 East 86
+EdgeLine 85 North 79
+EdgeLine 85 West 397
+EdgeLine 85 South 398
+NodeLine 86 10 15 LargeRouter
+EdgeLine 86 East 317
+EdgeLine 86 North 80
+EdgeLine 86 West 85
+EdgeLine 86 South 316
+NodeLine 87 10 17 LargeRouter
+EdgeLine 87 East 88
+EdgeLine 87 North 81
+EdgeLine 87 West 317
+EdgeLine 87 South 318
+NodeLine 88 10 18 LargeRouter
+EdgeLine 88 East 401
+EdgeLine 88 North 82
+EdgeLine 88 West 87
+EdgeLine 88 South 400
+NodeLine 89 10 20 LargeRouter
+EdgeLine 89 East 195
+EdgeLine 89 North 83
+EdgeLine 89 West 401
+EdgeLine 89 South 402
+NodeLine 90 12 12 LargeRouter
+EdgeLine 90 East 399
+EdgeLine 90 North 396
+EdgeLine 90 West 198
+EdgeLine 90 South 249
+NodeLine 91 12 14 LargeRouter
+EdgeLine 91 East 92
+EdgeLine 91 North 398
+EdgeLine 91 West 399
+EdgeLine 91 South 253
+NodeLine 92 12 15 LargeRouter
+EdgeLine 92 East 319
+EdgeLine 92 North 316
+EdgeLine 92 West 91
+EdgeLine 92 South 257
+NodeLine 93 12 17 LargeRouter
+EdgeLine 93 East 94
+EdgeLine 93 North 318
+EdgeLine 93 West 319
+EdgeLine 93 South 261
+NodeLine 94 12 18 LargeRouter
+EdgeLine 94 East 403
+EdgeLine 94 North 400
+EdgeLine 94 West 93
+EdgeLine 94 South 265
+NodeLine 95 12 20 LargeRouter
+EdgeLine 95 East 199
+EdgeLine 95 North 402
+EdgeLine 95 West 403
+EdgeLine 95 South 269
+NodeLine 96 15 1 LargeRouter
+EdgeLine 96 East 321
+EdgeLine 96 North 226
+EdgeLine 96 West 200
+EdgeLine 96 South 320
+NodeLine 97 15 3 LargeRouter
+EdgeLine 97 East 98
+EdgeLine 97 North 230
+EdgeLine 97 West 321
+EdgeLine 97 South 322
+NodeLine 98 15 4 LargeRouter
+EdgeLine 98 East 405
+EdgeLine 98 North 234
+EdgeLine 98 West 97
+EdgeLine 98 South 404
+NodeLine 99 15 6 LargeRouter
+EdgeLine 99 East 100
+EdgeLine 99 North 238
+EdgeLine 99 West 405
+EdgeLine 99 South 406
+NodeLine 100 15 7 LargeRouter
+EdgeLine 100 East 325
+EdgeLine 100 North 242
+EdgeLine 100 West 99
+EdgeLine 100 South 324
+NodeLine 101 15 9 LargeRouter
+EdgeLine 101 East 201
+EdgeLine 101 North 246
+EdgeLine 101 West 325
+EdgeLine 101 South 326
+NodeLine 102 17 1 LargeRouter
+EdgeLine 102 East 323
+EdgeLine 102 North 320
+EdgeLine 102 West 204
+EdgeLine 102 South 108
+NodeLine 103 17 3 LargeRouter
+EdgeLine 103 East 104
+EdgeLine 103 North 322
+EdgeLine 103 West 323
+EdgeLine 103 South 109
+NodeLine 104 17 4 LargeRouter
+EdgeLine 104 East 407
+EdgeLine 104 North 404
+EdgeLine 104 West 103
+EdgeLine 104 South 110
+NodeLine 105 17 6 LargeRouter
+EdgeLine 105 East 106
+EdgeLine 105 North 406
+EdgeLine 105 West 407
+EdgeLine 105 South 111
+NodeLine 106 17 7 LargeRouter
+EdgeLine 106 East 327
+EdgeLine 106 North 324
+EdgeLine 106 West 105
+EdgeLine 106 South 112
+NodeLine 107 17 9 LargeRouter
+EdgeLine 107 East 205
+EdgeLine 107 North 326
+EdgeLine 107 West 327
+EdgeLine 107 South 113
+NodeLine 108 18 1 LargeRouter
+EdgeLine 108 East 333
+EdgeLine 108 North 102
+EdgeLine 108 West 208
+EdgeLine 108 South 332
+NodeLine 109 18 3 LargeRouter
+EdgeLine 109 East 110
+EdgeLine 109 North 103
+EdgeLine 109 West 333
+EdgeLine 109 South 334
+NodeLine 110 18 4 LargeRouter
+EdgeLine 110 East 417
+EdgeLine 110 North 104
+EdgeLine 110 West 109
+EdgeLine 110 South 416
+NodeLine 111 18 6 LargeRouter
+EdgeLine 111 East 112
+EdgeLine 111 North 105
+EdgeLine 111 West 417
+EdgeLine 111 South 418
+NodeLine 112 18 7 LargeRouter
+EdgeLine 112 East 337
+EdgeLine 112 North 106
+EdgeLine 112 West 111
+EdgeLine 112 South 336
+NodeLine 113 18 9 LargeRouter
+EdgeLine 113 East 209
+EdgeLine 113 North 107
+EdgeLine 113 West 337
+EdgeLine 113 South 338
+NodeLine 114 20 1 LargeRouter
+EdgeLine 114 East 335
+EdgeLine 114 North 332
+EdgeLine 114 West 212
+EdgeLine 114 South 120
+NodeLine 115 20 3 LargeRouter
+EdgeLine 115 East 116
+EdgeLine 115 North 334
+EdgeLine 115 West 335
+EdgeLine 115 South 121
+NodeLine 116 20 4 LargeRouter
+EdgeLine 116 East 419
+EdgeLine 116 North 416
+EdgeLine 116 West 115
+EdgeLine 116 South 122
+NodeLine 117 20 6 LargeRouter
+EdgeLine 117 East 118
+EdgeLine 117 North 418
+EdgeLine 117 West 419
+EdgeLine 117 South 123
+NodeLine 118 20 7 LargeRouter
+EdgeLine 118 East 339
+EdgeLine 118 North 336
+EdgeLine 118 West 117
+EdgeLine 118 South 124
+NodeLine 119 20 9 LargeRouter
+EdgeLine 119 East 213
+EdgeLine 119 North 338
+EdgeLine 119 West 339
+EdgeLine 119 South 125
+NodeLine 120 21 1 LargeRouter
+EdgeLine 120 East 345
+EdgeLine 120 North 114
+EdgeLine 120 West 216
+EdgeLine 120 South 344
+NodeLine 121 21 3 LargeRouter
+EdgeLine 121 East 122
+EdgeLine 121 North 115
+EdgeLine 121 West 345
+EdgeLine 121 South 346
+NodeLine 122 21 4 LargeRouter
+EdgeLine 122 East 429
+EdgeLine 122 North 116
+EdgeLine 122 West 121
+EdgeLine 122 South 428
+NodeLine 123 21 6 LargeRouter
+EdgeLine 123 East 124
+EdgeLine 123 North 117
+EdgeLine 123 West 429
+EdgeLine 123 South 430
+NodeLine 124 21 7 LargeRouter
+EdgeLine 124 East 349
+EdgeLine 124 North 118
+EdgeLine 124 West 123
+EdgeLine 124 South 348
+NodeLine 125 21 9 LargeRouter
+EdgeLine 125 East 217
+EdgeLine 125 North 119
+EdgeLine 125 West 349
+EdgeLine 125 South 350
+NodeLine 126 23 1 LargeRouter
+EdgeLine 126 East 347
+EdgeLine 126 North 344
+EdgeLine 126 West 220
+EdgeLine 126 South 227
+NodeLine 127 23 3 LargeRouter
+EdgeLine 127 East 128
+EdgeLine 127 North 346
+EdgeLine 127 West 347
+EdgeLine 127 South 231
+NodeLine 128 23 4 LargeRouter
+EdgeLine 128 East 431
+EdgeLine 128 North 428
+EdgeLine 128 West 127
+EdgeLine 128 South 235
+NodeLine 129 23 6 LargeRouter
+EdgeLine 129 East 130
+EdgeLine 129 North 430
+EdgeLine 129 West 431
+EdgeLine 129 South 239
+NodeLine 130 23 7 LargeRouter
+EdgeLine 130 East 351
+EdgeLine 130 North 348
+EdgeLine 130 West 129
+EdgeLine 130 South 243
+NodeLine 131 23 9 LargeRouter
+EdgeLine 131 East 221
+EdgeLine 131 North 350
+EdgeLine 131 West 351
+EdgeLine 131 South 247
+NodeLine 132 15 12 LargeRouter
+EdgeLine 132 East 409
+EdgeLine 132 North 250
+EdgeLine 132 West 202
+EdgeLine 132 South 408
+NodeLine 133 15 14 LargeRouter
+EdgeLine 133 East 134
+EdgeLine 133 North 254
+EdgeLine 133 West 409
+EdgeLine 133 South 410
+NodeLine 134 15 15 LargeRouter
+EdgeLine 134 East 329
+EdgeLine 134 North 258
+EdgeLine 134 West 133
+EdgeLine 134 South 328
+NodeLine 135 15 17 LargeRouter
+EdgeLine 135 East 136
+EdgeLine 135 North 262
+EdgeLine 135 West 329
+EdgeLine 135 South 330
+NodeLine 136 15 18 LargeRouter
+EdgeLine 136 East 413
+EdgeLine 136 North 266
+EdgeLine 136 West 135
+EdgeLine 136 South 412
+NodeLine 137 15 20 LargeRouter
+EdgeLine 137 East 203
+EdgeLine 137 North 270
+EdgeLine 137 West 413
+EdgeLine 137 South 414
+NodeLine 138 17 12 LargeRouter
+EdgeLine 138 East 411
+EdgeLine 138 North 408
+EdgeLine 138 West 206
+EdgeLine 138 South 144
+NodeLine 139 17 14 LargeRouter
+EdgeLine 139 East 140
+EdgeLine 139 North 410
+EdgeLine 139 West 411
+EdgeLine 139 South 145
+NodeLine 140 17 15 LargeRouter
+EdgeLine 140 East 331
+EdgeLine 140 North 328
+EdgeLine 140 West 139
+EdgeLine 140 South 146
+NodeLine 141 17 17 LargeRouter
+EdgeLine 141 East 142
+EdgeLine 141 North 330
+EdgeLine 141 West 331
+EdgeLine 141 South 147
+NodeLine 142 17 18 LargeRouter
+EdgeLine 142 East 415
+EdgeLine 142 North 412
+EdgeLine 142 West 141
+EdgeLine 142 South 148
+NodeLine 143 17 20 LargeRouter
+EdgeLine 143 East 207
+EdgeLine 143 North 414
+EdgeLine 143 West 415
+EdgeLine 143 South 149
+NodeLine 144 18 12 LargeRouter
+EdgeLine 144 East 421
+EdgeLine 144 North 138
+EdgeLine 144 West 210
+EdgeLine 144 South 420
+NodeLine 145 18 14 LargeRouter
+EdgeLine 145 East 146
+EdgeLine 145 North 139
+EdgeLine 145 West 421
+EdgeLine 145 South 422
+NodeLine 146 18 15 LargeRouter
+EdgeLine 146 East 341
+EdgeLine 146 North 140
+EdgeLine 146 West 145
+EdgeLine 146 South 340
+NodeLine 147 18 17 LargeRouter
+EdgeLine 147 East 148
+EdgeLine 147 North 141
+EdgeLine 147 West 341
+EdgeLine 147 South 342
+NodeLine 148 18 18 LargeRouter
+EdgeLine 148 East 425
+EdgeLine 148 North 142
+EdgeLine 148 West 147
+EdgeLine 148 South 424
+NodeLine 149 18 20 LargeRouter
+EdgeLine 149 East 211
+EdgeLine 149 North 143
+EdgeLine 149 West 425
+EdgeLine 149 South 426
+NodeLine 150 20 12 LargeRouter
+EdgeLine 150 East 423
+EdgeLine 150 North 420
+EdgeLine 150 West 214
+EdgeLine 150 South 156
+NodeLine 151 20 14 LargeRouter
+EdgeLine 151 East 152
+EdgeLine 151 North 422
+EdgeLine 151 West 423
+EdgeLine 151 South 157
+NodeLine 152 20 15 LargeRouter
+EdgeLine 152 East 343
+EdgeLine 152 North 340
+EdgeLine 152 West 151
+EdgeLine 152 South 158
+NodeLine 153 20 17 LargeRouter
+EdgeLine 153 East 154
+EdgeLine 153 North 342
+EdgeLine 153 West 343
+EdgeLine 153 South 159
+NodeLine 154 20 18 LargeRouter
+EdgeLine 154 East 427
+EdgeLine 154 North 424
+EdgeLine 154 West 153
+EdgeLine 154 South 160
+NodeLine 155 20 20 LargeRouter
+EdgeLine 155 East 215
+EdgeLine 155 North 426
+EdgeLine 155 West 427
+EdgeLine 155 South 161
+NodeLine 156 21 12 LargeRouter
+EdgeLine 156 East 433
+EdgeLine 156 North 150
+EdgeLine 156 West 218
+EdgeLine 156 South 432
+NodeLine 157 21 14 LargeRouter
+EdgeLine 157 East 158
+EdgeLine 157 North 151
+EdgeLine 157 West 433
+EdgeLine 157 South 434
+NodeLine 158 21 15 LargeRouter
+EdgeLine 158 East 353
+EdgeLine 158 North 152
+EdgeLine 158 West 157
+EdgeLine 158 South 352
+NodeLine 159 21 17 LargeRouter
+EdgeLine 159 East 160
+EdgeLine 159 North 153
+EdgeLine 159 West 353
+EdgeLine 159 South 354
+NodeLine 160 21 18 LargeRouter
+EdgeLine 160 East 437
+EdgeLine 160 North 154
+EdgeLine 160 West 159
+EdgeLine 160 South 436
+NodeLine 161 21 20 LargeRouter
+EdgeLine 161 East 219
+EdgeLine 161 North 155
+EdgeLine 161 West 437
+EdgeLine 161 South 438
+NodeLine 162 23 12 LargeRouter
+EdgeLine 162 East 435
+EdgeLine 162 North 432
+EdgeLine 162 West 222
+EdgeLine 162 South 251
+NodeLine 163 23 14 LargeRouter
+EdgeLine 163 East 164
+EdgeLine 163 North 434
+EdgeLine 163 West 435
+EdgeLine 163 South 255
+NodeLine 164 23 15 LargeRouter
+EdgeLine 164 East 355
+EdgeLine 164 North 352
+EdgeLine 164 West 163
+EdgeLine 164 South 259
+NodeLine 165 23 17 LargeRouter
+EdgeLine 165 East 166
+EdgeLine 165 North 354
+EdgeLine 165 West 355
+EdgeLine 165 South 263
+NodeLine 166 23 18 LargeRouter
+EdgeLine 166 East 439
+EdgeLine 166 North 436
+EdgeLine 166 West 165
+EdgeLine 166 South 267
+NodeLine 167 23 20 LargeRouter
+EdgeLine 167 East 223
+EdgeLine 167 North 438
+EdgeLine 167 West 439
+EdgeLine 167 South 271
+NodeLine 168 1 0 UTurnRouter
+EdgeLine 168 East 0
+NodeLine 169 1 10 UTurnRouter
+EdgeLine 169 East 170
+EdgeLine 169 West 5
+NodeLine 170 1 11 UTurnRouter
+EdgeLine 170 East 48
+EdgeLine 170 West 169
+NodeLine 171 1 21 UTurnRouter
+EdgeLine 171 West 53
+NodeLine 172 3 0 UTurnRouter
+EdgeLine 172 East 6
+NodeLine 173 3 10 UTurnRouter
+EdgeLine 173 East 174
+EdgeLine 173 West 11
+NodeLine 174 3 11 UTurnRouter
+EdgeLine 174 East 54
+EdgeLine 174 West 173
+NodeLine 175 3 21 UTurnRouter
+EdgeLine 175 West 59
+NodeLine 176 4 0 UTurnRouter
+EdgeLine 176 East 12
+NodeLine 177 4 10 UTurnRouter
+EdgeLine 177 East 178
+EdgeLine 177 West 17
+NodeLine 178 4 11 UTurnRouter
+EdgeLine 178 East 60
+EdgeLine 178 West 177
+NodeLine 179 4 21 UTurnRouter
+EdgeLine 179 West 65
+NodeLine 180 6 0 UTurnRouter
+EdgeLine 180 East 18
+NodeLine 181 6 10 UTurnRouter
+EdgeLine 181 East 182
+EdgeLine 181 West 23
+NodeLine 182 6 11 UTurnRouter
+EdgeLine 182 East 66
+EdgeLine 182 West 181
+NodeLine 183 6 21 UTurnRouter
+EdgeLine 183 West 71
+NodeLine 184 7 0 UTurnRouter
+EdgeLine 184 East 24
+NodeLine 185 7 10 UTurnRouter
+EdgeLine 185 East 186
+EdgeLine 185 West 29
+NodeLine 186 7 11 UTurnRouter
+EdgeLine 186 East 72
+EdgeLine 186 West 185
+NodeLine 187 7 21 UTurnRouter
+EdgeLine 187 West 77
+NodeLine 188 9 0 UTurnRouter
+EdgeLine 188 East 30
+NodeLine 189 9 10 UTurnRouter
+EdgeLine 189 East 190
+EdgeLine 189 West 35
+NodeLine 190 9 11 UTurnRouter
+EdgeLine 190 East 78
+EdgeLine 190 West 189
+NodeLine 191 9 21 UTurnRouter
+EdgeLine 191 West 83
+NodeLine 192 10 0 UTurnRouter
+EdgeLine 192 East 36
+NodeLine 193 10 10 UTurnRouter
+EdgeLine 193 East 194
+EdgeLine 193 West 41
+NodeLine 194 10 11 UTurnRouter
+EdgeLine 194 East 84
+EdgeLine 194 West 193
+NodeLine 195 10 21 UTurnRouter
+EdgeLine 195 West 89
+NodeLine 196 12 0 UTurnRouter
+EdgeLine 196 East 42
+NodeLine 197 12 10 UTurnRouter
+EdgeLine 197 East 198
+EdgeLine 197 West 47
+NodeLine 198 12 11 UTurnRouter
+EdgeLine 198 East 90
+EdgeLine 198 West 197
+NodeLine 199 12 21 UTurnRouter
+EdgeLine 199 West 95
+NodeLine 200 15 0 UTurnRouter
+EdgeLine 200 East 96
+NodeLine 201 15 10 UTurnRouter
+EdgeLine 201 East 202
+EdgeLine 201 West 101
+NodeLine 202 15 11 UTurnRouter
+EdgeLine 202 East 132
+EdgeLine 202 West 201
+NodeLine 203 15 21 UTurnRouter
+EdgeLine 203 West 137
+NodeLine 204 17 0 UTurnRouter
+EdgeLine 204 East 102
+NodeLine 205 17 10 UTurnRouter
+EdgeLine 205 East 206
+EdgeLine 205 West 107
+NodeLine 206 17 11 UTurnRouter
+EdgeLine 206 East 138
+EdgeLine 206 West 205
+NodeLine 207 17 21 UTurnRouter
+EdgeLine 207 West 143
+NodeLine 208 18 0 UTurnRouter
+EdgeLine 208 East 108
+NodeLine 209 18 10 UTurnRouter
+EdgeLine 209 East 210
+EdgeLine 209 West 113
+NodeLine 210 18 11 UTurnRouter
+EdgeLine 210 East 144
+EdgeLine 210 West 209
+NodeLine 211 18 21 UTurnRouter
+EdgeLine 211 West 149
+NodeLine 212 20 0 UTurnRouter
+EdgeLine 212 East 114
+NodeLine 213 20 10 UTurnRouter
+EdgeLine 213 East 214
+EdgeLine 213 West 119
+NodeLine 214 20 11 UTurnRouter
+EdgeLine 214 East 150
+EdgeLine 214 West 213
+NodeLine 215 20 21 UTurnRouter
+EdgeLine 215 West 155
+NodeLine 216 21 0 UTurnRouter
+EdgeLine 216 East 120
+NodeLine 217 21 10 UTurnRouter
+EdgeLine 217 East 218
+EdgeLine 217 West 125
+NodeLine 218 21 11 UTurnRouter
+EdgeLine 218 East 156
+EdgeLine 218 West 217
+NodeLine 219 21 21 UTurnRouter
+EdgeLine 219 West 161
+NodeLine 220 23 0 UTurnRouter
+EdgeLine 220 East 126
+NodeLine 221 23 10 UTurnRouter
+EdgeLine 221 East 222
+EdgeLine 221 West 131
+NodeLine 222 23 11 UTurnRouter
+EdgeLine 222 East 162
+EdgeLine 222 West 221
+NodeLine 223 23 21 UTurnRouter
+EdgeLine 223 West 167
+NodeLine 224 0 1 UTurnRouter
+EdgeLine 224 South 0
+NodeLine 225 13 1 UTurnRouter
+EdgeLine 225 North 42
+EdgeLine 225 South 226
+NodeLine 226 14 1 UTurnRouter
+EdgeLine 226 North 225
+EdgeLine 226 South 96
+NodeLine 227 24 1 UTurnRouter
+EdgeLine 227 North 126
+NodeLine 228 0 3 UTurnRouter
+EdgeLine 228 South 1
+NodeLine 229 13 3 UTurnRouter
+EdgeLine 229 North 43
+EdgeLine 229 South 230
+NodeLine 230 14 3 UTurnRouter
+EdgeLine 230 North 229
+EdgeLine 230 South 97
+NodeLine 231 24 3 UTurnRouter
+EdgeLine 231 North 127
+NodeLine 232 0 4 UTurnRouter
+EdgeLine 232 South 2
+NodeLine 233 13 4 UTurnRouter
+EdgeLine 233 North 44
+EdgeLine 233 South 234
+NodeLine 234 14 4 UTurnRouter
+EdgeLine 234 North 233
+EdgeLine 234 South 98
+NodeLine 235 24 4 UTurnRouter
+EdgeLine 235 North 128
+NodeLine 236 0 6 UTurnRouter
+EdgeLine 236 South 3
+NodeLine 237 13 6 UTurnRouter
+EdgeLine 237 North 45
+EdgeLine 237 South 238
+NodeLine 238 14 6 UTurnRouter
+EdgeLine 238 North 237
+EdgeLine 238 South 99
+NodeLine 239 24 6 UTurnRouter
+EdgeLine 239 North 129
+NodeLine 240 0 7 UTurnRouter
+EdgeLine 240 South 4
+NodeLine 241 13 7 UTurnRouter
+EdgeLine 241 North 46
+EdgeLine 241 South 242
+NodeLine 242 14 7 UTurnRouter
+EdgeLine 242 North 241
+EdgeLine 242 South 100
+NodeLine 243 24 7 UTurnRouter
+EdgeLine 243 North 130
+NodeLine 244 0 9 UTurnRouter
+EdgeLine 244 South 5
+NodeLine 245 13 9 UTurnRouter
+EdgeLine 245 North 47
+EdgeLine 245 South 246
+NodeLine 246 14 9 UTurnRouter
+EdgeLine 246 North 245
+EdgeLine 246 South 101
+NodeLine 247 24 9 UTurnRouter
+EdgeLine 247 North 131
+NodeLine 248 0 12 UTurnRouter
+EdgeLine 248 South 48
+NodeLine 249 13 12 UTurnRouter
+EdgeLine 249 North 90
+EdgeLine 249 South 250
+NodeLine 250 14 12 UTurnRouter
+EdgeLine 250 North 249
+EdgeLine 250 South 132
+NodeLine 251 24 12 UTurnRouter
+EdgeLine 251 North 162
+NodeLine 252 0 14 UTurnRouter
+EdgeLine 252 South 49
+NodeLine 253 13 14 UTurnRouter
+EdgeLine 253 North 91
+EdgeLine 253 South 254
+NodeLine 254 14 14 UTurnRouter
+EdgeLine 254 North 253
+EdgeLine 254 South 133
+NodeLine 255 24 14 UTurnRouter
+EdgeLine 255 North 163
+NodeLine 256 0 15 UTurnRouter
+EdgeLine 256 South 50
+NodeLine 257 13 15 UTurnRouter
+EdgeLine 257 North 92
+EdgeLine 257 South 258
+NodeLine 258 14 15 UTurnRouter
+EdgeLine 258 North 257
+EdgeLine 258 South 134
+NodeLine 259 24 15 UTurnRouter
+EdgeLine 259 North 164
+NodeLine 260 0 17 UTurnRouter
+EdgeLine 260 South 51
+NodeLine 261 13 17 UTurnRouter
+EdgeLine 261 North 93
+EdgeLine 261 South 262
+NodeLine 262 14 17 UTurnRouter
+EdgeLine 262 North 261
+EdgeLine 262 South 135
+NodeLine 263 24 17 UTurnRouter
+EdgeLine 263 North 165
+NodeLine 264 0 18 UTurnRouter
+EdgeLine 264 South 52
+NodeLine 265 13 18 UTurnRouter
+EdgeLine 265 North 94
+EdgeLine 265 South 266
+NodeLine 266 14 18 UTurnRouter
+EdgeLine 266 North 265
+EdgeLine 266 South 136
+NodeLine 267 24 18 UTurnRouter
+EdgeLine 267 North 166
+NodeLine 268 0 20 UTurnRouter
+EdgeLine 268 South 53
+NodeLine 269 13 20 UTurnRouter
+EdgeLine 269 North 95
+EdgeLine 269 South 270
+NodeLine 270 14 20 UTurnRouter
+EdgeLine 270 North 269
+EdgeLine 270 South 137
+NodeLine 271 24 20 UTurnRouter
+EdgeLine 271 North 167
+NodeLine 272 2 1 MemoryController
+EdgeLine 272 North 0
+EdgeLine 272 South 6
+NodeLine 273 1 2 Core
+EdgeLine 273 East 1
+EdgeLine 273 West 0
+NodeLine 274 2 3 MemoryController
+EdgeLine 274 North 1
+EdgeLine 274 South 7
+NodeLine 275 3 2 SmallRouter
+EdgeLine 275 East 7
+EdgeLine 275 West 6
+NodeLine 276 2 7 MemoryController
+EdgeLine 276 North 4
+EdgeLine 276 South 10
+NodeLine 277 1 8 Core
+EdgeLine 277 East 5
+EdgeLine 277 West 4
+NodeLine 278 2 9 MemoryController
+EdgeLine 278 North 5
+EdgeLine 278 South 11
+NodeLine 279 3 8 SmallRouter
+EdgeLine 279 East 11
+EdgeLine 279 West 10
+NodeLine 280 2 15 MemoryController
+EdgeLine 280 North 50
+EdgeLine 280 South 56
+NodeLine 281 1 16 Core
+EdgeLine 281 East 51
+EdgeLine 281 West 50
+NodeLine 282 2 17 MemoryController
+EdgeLine 282 North 51
+EdgeLine 282 South 57
+NodeLine 283 3 16 SmallRouter
+EdgeLine 283 East 57
+EdgeLine 283 West 56
+NodeLine 284 5 1 MemoryController
+EdgeLine 284 North 12
+EdgeLine 284 South 18
+NodeLine 285 4 2 Core
+EdgeLine 285 East 13
+EdgeLine 285 West 12
+NodeLine 286 5 3 MemoryController
+EdgeLine 286 North 13
+EdgeLine 286 South 19
+NodeLine 287 6 2 SmallRouter
+EdgeLine 287 East 19
+EdgeLine 287 West 18
+NodeLine 288 5 7 MemoryController
+EdgeLine 288 North 16
+EdgeLine 288 South 22
+NodeLine 289 4 8 Core
+EdgeLine 289 East 17
+EdgeLine 289 West 16
+NodeLine 290 5 9 MemoryController
+EdgeLine 290 North 17
+EdgeLine 290 South 23
+NodeLine 291 6 8 SmallRouter
+EdgeLine 291 East 23
+EdgeLine 291 West 22
+NodeLine 292 5 15 MemoryController
+EdgeLine 292 North 62
+EdgeLine 292 South 68
+NodeLine 293 4 16 Core
+EdgeLine 293 East 63
+EdgeLine 293 West 62
+NodeLine 294 5 17 MemoryController
+EdgeLine 294 North 63
+EdgeLine 294 South 69
+NodeLine 295 6 16 SmallRouter
+EdgeLine 295 East 69
+EdgeLine 295 West 68
+NodeLine 296 8 1 MemoryController
+EdgeLine 296 North 24
+EdgeLine 296 South 30
+NodeLine 297 7 2 Core
+EdgeLine 297 East 25
+EdgeLine 297 West 24
+NodeLine 298 8 3 MemoryController
+EdgeLine 298 North 25
+EdgeLine 298 South 31
+NodeLine 299 9 2 SmallRouter
+EdgeLine 299 East 31
+EdgeLine 299 West 30
+NodeLine 300 8 7 MemoryController
+EdgeLine 300 North 28
+EdgeLine 300 South 34
+NodeLine 301 7 8 Core
+EdgeLine 301 East 29
+EdgeLine 301 West 28
+NodeLine 302 8 9 MemoryController
+EdgeLine 302 North 29
+EdgeLine 302 South 35
+NodeLine 303 9 8 SmallRouter
+EdgeLine 303 East 35
+EdgeLine 303 West 34
+NodeLine 304 8 15 MemoryController
+EdgeLine 304 North 74
+EdgeLine 304 South 80
+NodeLine 305 7 16 Core
+EdgeLine 305 East 75
+EdgeLine 305 West 74
+NodeLine 306 8 17 MemoryController
+EdgeLine 306 North 75
+EdgeLine 306 South 81
+NodeLine 307 9 16 SmallRouter
+EdgeLine 307 East 81
+EdgeLine 307 West 80
+NodeLine 308 11 1 MemoryController
+EdgeLine 308 North 36
+EdgeLine 308 South 42
+NodeLine 309 10 2 Core
+EdgeLine 309 East 37
+EdgeLine 309 West 36
+NodeLine 310 11 3 MemoryController
+EdgeLine 310 North 37
+EdgeLine 310 South 43
+NodeLine 311 12 2 SmallRouter
+EdgeLine 311 East 43
+EdgeLine 311 West 42
+NodeLine 312 11 7 UB
+EdgeLine 312 North 40
+EdgeLine 312 South 46
+NodeLine 313 10 8 Dummy
+EdgeLine 313 East 41
+EdgeLine 313 West 40
+NodeLine 314 11 9 UB
+EdgeLine 314 North 41
+EdgeLine 314 South 47
+NodeLine 315 12 8 SmallRouter
+EdgeLine 315 East 47
+EdgeLine 315 West 46
+NodeLine 316 11 15 MemoryController
+EdgeLine 316 North 86
+EdgeLine 316 South 92
+NodeLine 317 10 16 Core
+EdgeLine 317 East 87
+EdgeLine 317 West 86
+NodeLine 318 11 17 MemoryController
+EdgeLine 318 North 87
+EdgeLine 318 South 93
+NodeLine 319 12 16 SmallRouter
+EdgeLine 319 East 93
+EdgeLine 319 West 92
+NodeLine 320 16 1 MemoryController
+EdgeLine 320 North 96
+EdgeLine 320 South 102
+NodeLine 321 15 2 Core
+EdgeLine 321 East 97
+EdgeLine 321 West 96
+NodeLine 322 16 3 MemoryController
+EdgeLine 322 North 97
+EdgeLine 322 South 103
+NodeLine 323 17 2 SmallRouter
+EdgeLine 323 East 103
+EdgeLine 323 West 102
+NodeLine 324 16 7 UB
+EdgeLine 324 North 100
+EdgeLine 324 South 106
+NodeLine 325 15 8 Dummy
+EdgeLine 325 East 101
+EdgeLine 325 West 100
+NodeLine 326 16 9 UB
+EdgeLine 326 North 101
+EdgeLine 326 South 107
+NodeLine 327 17 8 SmallRouter
+EdgeLine 327 East 107
+EdgeLine 327 West 106
+NodeLine 328 16 15 MemoryController
+EdgeLine 328 North 134
+EdgeLine 328 South 140
+NodeLine 329 15 16 Core
+EdgeLine 329 East 135
+EdgeLine 329 West 134
+NodeLine 330 16 17 MemoryController
+EdgeLine 330 North 135
+EdgeLine 330 South 141
+NodeLine 331 17 16 SmallRouter
+EdgeLine 331 East 141
+EdgeLine 331 West 140
+NodeLine 332 19 1 MemoryController
+EdgeLine 332 North 108
+EdgeLine 332 South 114
+NodeLine 333 18 2 Core
+EdgeLine 333 East 109
+EdgeLine 333 West 108
+NodeLine 334 19 3 MemoryController
+EdgeLine 334 North 109
+EdgeLine 334 South 115
+NodeLine 335 20 2 SmallRouter
+EdgeLine 335 East 115
+EdgeLine 335 West 114
+NodeLine 336 19 7 MemoryController
+EdgeLine 336 North 112
+EdgeLine 336 South 118
+NodeLine 337 18 8 Core
+EdgeLine 337 East 113
+EdgeLine 337 West 112
+NodeLine 338 19 9 MemoryController
+EdgeLine 338 North 113
+EdgeLine 338 South 119
+NodeLine 339 20 8 SmallRouter
+EdgeLine 339 East 119
+EdgeLine 339 West 118
+NodeLine 340 19 15 MemoryController
+EdgeLine 340 North 146
+EdgeLine 340 South 152
+NodeLine 341 18 16 Core
+EdgeLine 341 East 147
+EdgeLine 341 West 146
+NodeLine 342 19 17 MemoryController
+EdgeLine 342 North 147
+EdgeLine 342 South 153
+NodeLine 343 20 16 SmallRouter
+EdgeLine 343 East 153
+EdgeLine 343 West 152
+NodeLine 344 22 1 MemoryController
+EdgeLine 344 North 120
+EdgeLine 344 South 126
+NodeLine 345 21 2 Core
+EdgeLine 345 East 121
+EdgeLine 345 West 120
+NodeLine 346 22 3 MemoryController
+EdgeLine 346 North 121
+EdgeLine 346 South 127
+NodeLine 347 23 2 SmallRouter
+EdgeLine 347 East 127
+EdgeLine 347 West 126
+NodeLine 348 22 7 MemoryController
+EdgeLine 348 North 124
+EdgeLine 348 South 130
+NodeLine 349 21 8 Core
+EdgeLine 349 East 125
+EdgeLine 349 West 124
+NodeLine 350 22 9 MemoryController
+EdgeLine 350 North 125
+EdgeLine 350 South 131
+NodeLine 351 23 8 SmallRouter
+EdgeLine 351 East 131
+EdgeLine 351 West 130
+NodeLine 352 22 15 MemoryController
+EdgeLine 352 North 158
+EdgeLine 352 South 164
+NodeLine 353 21 16 Core
+EdgeLine 353 East 159
+EdgeLine 353 West 158
+NodeLine 354 22 17 MemoryController
+EdgeLine 354 North 159
+EdgeLine 354 South 165
+NodeLine 355 23 16 SmallRouter
+EdgeLine 355 East 165
+EdgeLine 355 West 164
+NodeLine 356 2 4 MemoryController
+EdgeLine 356 North 2
+EdgeLine 356 South 8
+NodeLine 357 1 5 SmallRouter
+EdgeLine 357 East 3
+EdgeLine 357 West 2
+NodeLine 358 2 6 MemoryController
+EdgeLine 358 North 3
+EdgeLine 358 South 9
+NodeLine 359 3 5 Core
+EdgeLine 359 East 9
+EdgeLine 359 West 8
+NodeLine 360 2 12 MemoryController
+EdgeLine 360 North 48
+EdgeLine 360 South 54
+NodeLine 361 1 13 SmallRouter
+EdgeLine 361 East 49
+EdgeLine 361 West 48
+NodeLine 362 2 14 MemoryController
+EdgeLine 362 North 49
+EdgeLine 362 South 55
+NodeLine 363 3 13 Core
+EdgeLine 363 East 55
+EdgeLine 363 West 54
+NodeLine 364 2 18 MemoryController
+EdgeLine 364 North 52
+EdgeLine 364 South 58
+NodeLine 365 1 19 SmallRouter
+EdgeLine 365 East 53
+EdgeLine 365 West 52
+NodeLine 366 2 20 MemoryController
+EdgeLine 366 North 53
+EdgeLine 366 South 59
+NodeLine 367 3 19 Core
+EdgeLine 367 East 59
+EdgeLine 367 West 58
+NodeLine 368 5 4 MemoryController
+EdgeLine 368 North 14
+EdgeLine 368 South 20
+NodeLine 369 4 5 SmallRouter
+EdgeLine 369 East 15
+EdgeLine 369 West 14
+NodeLine 370 5 6 MemoryController
+EdgeLine 370 North 15
+EdgeLine 370 South 21
+NodeLine 371 6 5 Core
+EdgeLine 371 East 21
+EdgeLine 371 West 20
+NodeLine 372 5 12 MemoryController
+EdgeLine 372 North 60
+EdgeLine 372 South 66
+NodeLine 373 4 13 SmallRouter
+EdgeLine 373 East 61
+EdgeLine 373 West 60
+NodeLine 374 5 14 MemoryController
+EdgeLine 374 North 61
+EdgeLine 374 South 67
+NodeLine 375 6 13 Core
+EdgeLine 375 East 67
+EdgeLine 375 West 66
+NodeLine 376 5 18 MemoryController
+EdgeLine 376 North 64
+EdgeLine 376 South 70
+NodeLine 377 4 19 SmallRouter
+EdgeLine 377 East 65
+EdgeLine 377 West 64
+NodeLine 378 5 20 MemoryController
+EdgeLine 378 North 65
+EdgeLine 378 South 71
+NodeLine 379 6 19 Core
+EdgeLine 379 East 71
+EdgeLine 379 West 70
+NodeLine 380 8 4 MemoryController
+EdgeLine 380 North 26
+EdgeLine 380 South 32
+NodeLine 381 7 5 SmallRouter
+EdgeLine 381 East 27
+EdgeLine 381 West 26
+NodeLine 382 8 6 MemoryController
+EdgeLine 382 North 27
+EdgeLine 382 South 33
+NodeLine 383 9 5 Core
+EdgeLine 383 East 33
+EdgeLine 383 West 32
+NodeLine 384 8 12 MemoryController
+EdgeLine 384 North 72
+EdgeLine 384 South 78
+NodeLine 385 7 13 SmallRouter
+EdgeLine 385 East 73
+EdgeLine 385 West 72
+NodeLine 386 8 14 MemoryController
+EdgeLine 386 North 73
+EdgeLine 386 South 79
+NodeLine 387 9 13 Core
+EdgeLine 387 East 79
+EdgeLine 387 West 78
+NodeLine 388 8 18 MemoryController
+EdgeLine 388 North 76
+EdgeLine 388 South 82
+NodeLine 389 7 19 SmallRouter
+EdgeLine 389 East 77
+EdgeLine 389 West 76
+NodeLine 390 8 20 MemoryController
+EdgeLine 390 North 77
+EdgeLine 390 South 83
+NodeLine 391 9 19 Core
+EdgeLine 391 East 83
+EdgeLine 391 West 82
+NodeLine 392 11 4 MemoryController
+EdgeLine 392 North 38
+EdgeLine 392 South 44
+NodeLine 393 10 5 SmallRouter
+EdgeLine 393 East 39
+EdgeLine 393 West 38
+NodeLine 394 11 6 MemoryController
+EdgeLine 394 North 39
+EdgeLine 394 South 45
+NodeLine 395 12 5 Core
+EdgeLine 395 East 45
+EdgeLine 395 West 44
+NodeLine 396 11 12 UB
+EdgeLine 396 North 84
+EdgeLine 396 South 90
+NodeLine 397 10 13 SmallRouter
+EdgeLine 397 East 85
+EdgeLine 397 West 84
+NodeLine 398 11 14 UB
+EdgeLine 398 North 85
+EdgeLine 398 South 91
+NodeLine 399 12 13 Dummy
+EdgeLine 399 East 91
+EdgeLine 399 West 90
+NodeLine 400 11 18 MemoryController
+EdgeLine 400 North 88
+EdgeLine 400 South 94
+NodeLine 401 10 19 SmallRouter
+EdgeLine 401 East 89
+EdgeLine 401 West 88
+NodeLine 402 11 20 MemoryController
+EdgeLine 402 North 89
+EdgeLine 402 South 95
+NodeLine 403 12 19 Core
+EdgeLine 403 East 95
+EdgeLine 403 West 94
+NodeLine 404 16 4 MemoryController
+EdgeLine 404 North 98
+EdgeLine 404 South 104
+NodeLine 405 15 5 SmallRouter
+EdgeLine 405 East 99
+EdgeLine 405 West 98
+NodeLine 406 16 6 MemoryController
+EdgeLine 406 North 99
+EdgeLine 406 South 105
+NodeLine 407 17 5 Core
+EdgeLine 407 East 105
+EdgeLine 407 West 104
+NodeLine 408 16 12 UB
+EdgeLine 408 North 132
+EdgeLine 408 South 138
+NodeLine 409 15 13 SmallRouter
+EdgeLine 409 East 133
+EdgeLine 409 West 132
+NodeLine 410 16 14 UB
+EdgeLine 410 North 133
+EdgeLine 410 South 139
+NodeLine 411 17 13 Dummy
+EdgeLine 411 East 139
+EdgeLine 411 West 138
+NodeLine 412 16 18 MemoryController
+EdgeLine 412 North 136
+EdgeLine 412 South 142
+NodeLine 413 15 19 SmallRouter
+EdgeLine 413 East 137
+EdgeLine 413 West 136
+NodeLine 414 16 20 MemoryController
+EdgeLine 414 North 137
+EdgeLine 414 South 143
+NodeLine 415 17 19 Core
+EdgeLine 415 East 143
+EdgeLine 415 West 142
+NodeLine 416 19 4 MemoryController
+EdgeLine 416 North 110
+EdgeLine 416 South 116
+NodeLine 417 18 5 SmallRouter
+EdgeLine 417 East 111
+EdgeLine 417 West 110
+NodeLine 418 19 6 MemoryController
+EdgeLine 418 North 111
+EdgeLine 418 South 117
+NodeLine 419 20 5 Core
+EdgeLine 419 East 117
+EdgeLine 419 West 116
+NodeLine 420 19 12 MemoryController
+EdgeLine 420 North 144
+EdgeLine 420 South 150
+NodeLine 421 18 13 SmallRouter
+EdgeLine 421 East 145
+EdgeLine 421 West 144
+NodeLine 422 19 14 MemoryController
+EdgeLine 422 North 145
+EdgeLine 422 South 151
+NodeLine 423 20 13 Core
+EdgeLine 423 East 151
+EdgeLine 423 West 150
+NodeLine 424 19 18 MemoryController
+EdgeLine 424 North 148
+EdgeLine 424 South 154
+NodeLine 425 18 19 SmallRouter
+EdgeLine 425 East 149
+EdgeLine 425 West 148
+NodeLine 426 19 20 MemoryController
+EdgeLine 426 North 149
+EdgeLine 426 South 155
+NodeLine 427 20 19 Core
+EdgeLine 427 East 155
+EdgeLine 427 West 154
+NodeLine 428 22 4 MemoryController
+EdgeLine 428 North 122
+EdgeLine 428 South 128
+NodeLine 429 21 5 SmallRouter
+EdgeLine 429 East 123
+EdgeLine 429 West 122
+NodeLine 430 22 6 MemoryController
+EdgeLine 430 North 123
+EdgeLine 430 South 129
+NodeLine 431 23 5 Core
+EdgeLine 431 East 129
+EdgeLine 431 West 128
+NodeLine 432 22 12 MemoryController
+EdgeLine 432 North 156
+EdgeLine 432 South 162
+NodeLine 433 21 13 SmallRouter
+EdgeLine 433 East 157
+EdgeLine 433 West 156
+NodeLine 434 22 14 MemoryController
+EdgeLine 434 North 157
+EdgeLine 434 South 163
+NodeLine 435 23 13 Core
+EdgeLine 435 East 163
+EdgeLine 435 West 162
+NodeLine 436 22 18 MemoryController
+EdgeLine 436 North 160
+EdgeLine 436 South 166
+NodeLine 437 21 19 SmallRouter
+EdgeLine 437 East 161
+EdgeLine 437 West 160
+NodeLine 438 22 20 MemoryController
+EdgeLine 438 North 161
+EdgeLine 438 South 167
+NodeLine 439 23 19 Core
+EdgeLine 439 East 167
+EdgeLine 439 West 166

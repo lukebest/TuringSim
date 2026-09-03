@@ -1,0 +1,209 @@
+#include "Simulator.h"
+#include "Utils.h"
+#include <set>
+
+Simulator::Simulator(Arbiter &arb) : arb(arb), algo(arb.algo), g(algo.g) {
+    entering.resize(g.n);
+    exiting.resize(g.n);
+
+    deflectionsAtNode.resize(g.n);
+
+    injectionQueue.resize(g.n);
+    injectionQueueIdx.resize(g.n);
+}
+
+int Simulator::generatePacket(int destination, int source) {
+    int pid = packetsInSimulation++;
+
+    packets.push_back({destination, utils::None, source});
+
+    currentNode.push_back(source);
+
+    generationCycle.push_back(currentCycle);
+    injectionCycle.push_back(-1);
+    deliveryCycle.push_back(-1);
+    deflections.push_back(0);
+
+    generatedPackets++;
+
+    injectionQueue[source].push_back(pid);
+    activeQueues.insert(source);
+
+    return pid;
+}
+
+void Simulator::injectPacket(int pid, int node) {
+
+    entering[node].push_back(pid);
+    activePackets.insert(pid);
+    currentNode[pid] = node;
+
+    injectionCycle[pid] = currentCycle;
+    injectedPackets++;
+}
+
+void Simulator::step() {
+
+    // 1. Deliver Packets
+    deliveredLastCycle.clear();
+    for (auto pid : activePackets) {
+        int node = currentNode[pid];
+
+        if (node != packets[pid].destination)
+            continue;
+
+        deliveredPacketsCount++;
+
+        deliveryCycle[pid] = currentCycle + 1;
+
+        deliveredLastCycle.push_back(pid);
+
+        tmpPackets_.clear();
+        for (auto x : entering[node]) {
+            if (x == pid)
+                continue;
+            tmpPackets_.push_back(x);
+        }
+        std::swap(tmpPackets_, entering[node]);
+    }
+
+    for (auto pid : deliveredLastCycle) {
+        activePackets.erase(pid);
+    }
+
+    // 2. Inject Packets
+    deactivatedQueues.clear();
+    for (int node : activeQueues) {
+        auto &iter = injectionQueueIdx[node];
+        auto &queue = injectionQueue[node];
+
+        while (iter < (int)queue.size()) {
+
+            if (!canInject(node)) {
+                break;
+            }
+
+            std::set<utils::Direction> broken;
+            std::set<utils::Direction> notBroken;
+            for (auto dir : utils::allDirections) {
+                if (g.adjacencyList[node][dir] == -1)
+                    broken.insert(dir);
+                else
+                    notBroken.insert(dir);
+            }
+            for (auto pid : entering[node]) {
+                auto pdir = packets[pid].previousDirection;
+                if (broken.count(pdir))
+                    broken.erase(pdir);
+                if (notBroken.count(pdir))
+                    notBroken.erase(pdir);
+            }
+
+            int pid = queue[iter];
+            if (broken.size()) {
+                packets[pid].previousDirection = *broken.begin();
+            } else {
+                packets[pid].previousDirection = *notBroken.begin();
+            }
+
+            injectPacket(pid, node);
+
+            iter++;
+            if (iter == (int)queue.size()) {
+                deactivatedQueues.push_back(node);
+                break;
+            }
+        }
+    }
+
+    for (auto x : deactivatedQueues) {
+        activeQueues.erase(x);
+    }
+
+    // Propagate queue weights
+    algo.clear();
+    for (int nid = 0; nid < g.n; nid++) {
+
+        utils::PropagationInfo propInfo;
+        propInfo.injectionQueueSize =
+            injectionQueue[nid].size() - injectionQueueIdx[nid];
+        propInfo.deflectionValue = deflectionsAtNode[nid];
+        ASSERT(deflectionsAtNode[nid] <= 4,
+               "If a node has only 4 directions, there should be at most 4 "
+               "deflections");
+
+        algo.updateWeights(nid, propInfo);
+    }
+
+    currentCycle++;
+
+    // 3. Route Packets
+    // 3.1. Move all packets entering routers to exiting routers
+    for (int pid : activePackets) {
+        int node = currentNode[pid];
+
+        // if the size is 0, the packet was already moved
+        if (entering[node].size() == 0)
+            continue;
+
+        int free = 0;
+        for (auto dir : utils::allDirections) {
+            free += g.adjacencyList[node][dir] != -1;
+        }
+
+        std::set<utils::Direction> s;
+        for (auto pid : entering[node]) {
+            ASSERT(s.count(packets[pid].previousDirection) == 0,
+                   "There shouldn't be repeated directions");
+            s.insert(packets[pid].previousDirection);
+        }
+
+        ASSERT((int)entering[node].size() <= free,
+               "Node " + std::to_string(node) + " has more packets (" +
+                   std::to_string(entering[node].size()) +
+                   ") than neighbors (" + std::to_string(free) + ")!");
+
+        ASSERT(exiting[node].size() == 0,
+               "In the simulator, when moving packets from entering to "
+               "exiting, there should be no exiting packets");
+
+        std::swap(entering[node], exiting[node]);
+    }
+
+    // 3.2. Arbitrate all packets exiting routers
+    for (auto &x : deflectionsAtNode)
+        x = 0;
+
+    for (int pid : activePackets) {
+        int node = currentNode[pid];
+
+        // if the size is 0, the packet was already arbitrated
+        if (exiting[node].size() == 0)
+            continue;
+
+        std::vector<int> arbitration =
+            arb.arbitrate(packets, exiting[node], node);
+
+        std::array<int, 4> option;
+        for (int i = 0; i < (int)exiting[node].size(); i++) {
+            int pid = exiting[node][i];
+
+            auto &packet = packets[pid];
+            auto chosenDir = arbitration[i];
+
+            option = algo.getPreferences(packet, node);
+            int minimal_value = utils::INF;
+            for (auto x : option)
+                minimal_value = std::min(minimal_value, x);
+            deflections[pid] += option[chosenDir] != minimal_value;
+
+            deflectionsAtNode[node] += option[chosenDir] != minimal_value;
+
+            packet.previousDirection = static_cast<utils::Direction>(chosenDir);
+            int newNode = g.adjacencyList[node][chosenDir];
+            currentNode[pid] = newNode;
+            entering[newNode].push_back(pid);
+        }
+        exiting[node].clear();
+    }
+}

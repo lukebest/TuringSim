@@ -1,0 +1,14 @@
+__pycache__
+.vscode/launch.json
+
+output/
+
+logs/
+
+out.log
+
+*.egg-info
+
+wafer.png
+autotile.png
+

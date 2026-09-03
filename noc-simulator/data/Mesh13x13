@@ -1,0 +1,794 @@
+HeadLine 169 12 12
+NodeLine 0 0 0 MeshMC
+NodeLine 1 1 0 MeshCore
+NodeLine 2 2 0 MeshMC
+NodeLine 3 3 0 MeshMC
+NodeLine 4 4 0 MeshCore
+NodeLine 5 5 0 MeshMC
+NodeLine 6 6 0 MeshMC
+NodeLine 7 7 0 MeshCore
+NodeLine 8 8 0 MeshMC
+NodeLine 9 9 0 MeshMC
+NodeLine 10 10 0 MeshCore
+NodeLine 11 11 0 MeshMC
+NodeLine 12 12 0 MeshMC
+NodeLine 13 0 1 MeshMC
+NodeLine 14 1 1 MeshMC
+NodeLine 15 2 1 MeshCore
+NodeLine 16 3 1 MeshMC
+NodeLine 17 4 1 MeshMC
+NodeLine 18 5 1 MeshCore
+NodeLine 19 6 1 MeshMC
+NodeLine 20 7 1 MeshMC
+NodeLine 21 8 1 MeshCore
+NodeLine 22 9 1 MeshMC
+NodeLine 23 10 1 MeshMC
+NodeLine 24 11 1 MeshCore
+NodeLine 25 12 1 MeshMC
+NodeLine 26 0 2 MeshCore
+NodeLine 27 1 2 MeshMC
+NodeLine 28 2 2 MeshMC
+NodeLine 29 3 2 MeshCore
+NodeLine 30 4 2 MeshMC
+NodeLine 31 5 2 MeshMC
+NodeLine 32 6 2 MeshCore
+NodeLine 33 7 2 MeshMC
+NodeLine 34 8 2 MeshMC
+NodeLine 35 9 2 MeshCore
+NodeLine 36 10 2 MeshMC
+NodeLine 37 11 2 MeshMC
+NodeLine 38 12 2 MeshCore
+NodeLine 39 0 3 MeshMC
+NodeLine 40 1 3 MeshCore
+NodeLine 41 2 3 MeshMC
+NodeLine 42 3 3 MeshMC
+NodeLine 43 4 3 MeshCore
+NodeLine 44 5 3 MeshMC
+NodeLine 45 6 3 MeshMC
+NodeLine 46 7 3 MeshCore
+NodeLine 47 8 3 MeshMC
+NodeLine 48 9 3 MeshMC
+NodeLine 49 10 3 MeshCore
+NodeLine 50 11 3 MeshMC
+NodeLine 51 12 3 MeshMC
+NodeLine 52 0 4 MeshMC
+NodeLine 53 1 4 MeshMC
+NodeLine 54 2 4 MeshCore
+NodeLine 55 3 4 MeshMC
+NodeLine 56 4 4 MeshMC
+NodeLine 57 5 4 MeshCore
+NodeLine 58 6 4 MeshMC
+NodeLine 59 7 4 MeshMC
+NodeLine 60 8 4 MeshCore
+NodeLine 61 9 4 MeshMC
+NodeLine 62 10 4 MeshMC
+NodeLine 63 11 4 MeshCore
+NodeLine 64 12 4 MeshMC
+NodeLine 65 0 5 MeshCore
+NodeLine 66 1 5 MeshMC
+NodeLine 67 2 5 MeshMC
+NodeLine 68 3 5 MeshCore
+NodeLine 69 4 5 MeshMC
+NodeLine 70 5 5 MeshMC
+NodeLine 71 6 5 MeshCore
+NodeLine 72 7 5 MeshMC
+NodeLine 73 8 5 MeshMC
+NodeLine 74 9 5 MeshCore
+NodeLine 75 10 5 MeshMC
+NodeLine 76 11 5 MeshMC
+NodeLine 77 12 5 MeshCore
+NodeLine 78 0 6 MeshMC
+NodeLine 79 1 6 MeshCore
+NodeLine 80 2 6 MeshMC
+NodeLine 81 3 6 MeshMC
+NodeLine 82 4 6 MeshCore
+NodeLine 83 5 6 MeshMC
+NodeLine 84 6 6 MeshMC
+NodeLine 85 7 6 MeshCore
+NodeLine 86 8 6 MeshMC
+NodeLine 87 9 6 MeshMC
+NodeLine 88 10 6 MeshCore
+NodeLine 89 11 6 MeshMC
+NodeLine 90 12 6 MeshMC
+NodeLine 91 0 7 MeshMC
+NodeLine 92 1 7 MeshMC
+NodeLine 93 2 7 MeshCore
+NodeLine 94 3 7 MeshMC
+NodeLine 95 4 7 MeshMC
+NodeLine 96 5 7 MeshCore
+NodeLine 97 6 7 MeshMC
+NodeLine 98 7 7 MeshMC
+NodeLine 99 8 7 MeshCore
+NodeLine 100 9 7 MeshMC
+NodeLine 101 10 7 MeshMC
+NodeLine 102 11 7 MeshCore
+NodeLine 103 12 7 MeshMC
+NodeLine 104 0 8 MeshCore
+NodeLine 105 1 8 MeshMC
+NodeLine 106 2 8 MeshMC
+NodeLine 107 3 8 MeshCore
+NodeLine 108 4 8 MeshMC
+NodeLine 109 5 8 MeshMC
+NodeLine 110 6 8 MeshCore
+NodeLine 111 7 8 MeshMC
+NodeLine 112 8 8 MeshMC
+NodeLine 113 9 8 MeshCore
+NodeLine 114 10 8 MeshMC
+NodeLine 115 11 8 MeshMC
+NodeLine 116 12 8 MeshCore
+NodeLine 117 0 9 MeshMC
+NodeLine 118 1 9 MeshCore
+NodeLine 119 2 9 MeshMC
+NodeLine 120 3 9 MeshMC
+NodeLine 121 4 9 MeshCore
+NodeLine 122 5 9 MeshMC
+NodeLine 123 6 9 MeshMC
+NodeLine 124 7 9 MeshCore
+NodeLine 125 8 9 MeshMC
+NodeLine 126 9 9 MeshMC
+NodeLine 127 10 9 MeshCore
+NodeLine 128 11 9 MeshMC
+NodeLine 129 12 9 MeshMC
+NodeLine 130 0 10 MeshMC
+NodeLine 131 1 10 MeshMC
+NodeLine 132 2 10 MeshCore
+NodeLine 133 3 10 MeshMC
+NodeLine 134 4 10 MeshMC
+NodeLine 135 5 10 MeshCore
+NodeLine 136 6 10 MeshMC
+NodeLine 137 7 10 MeshMC
+NodeLine 138 8 10 MeshCore
+NodeLine 139 9 10 MeshMC
+NodeLine 140 10 10 MeshMC
+NodeLine 141 11 10 MeshCore
+NodeLine 142 12 10 MeshMC
+NodeLine 143 0 11 MeshCore
+NodeLine 144 1 11 MeshMC
+NodeLine 145 2 11 MeshMC
+NodeLine 146 3 11 MeshCore
+NodeLine 147 4 11 MeshMC
+NodeLine 148 5 11 MeshMC
+NodeLine 149 6 11 MeshCore
+NodeLine 150 7 11 MeshMC
+NodeLine 151 8 11 MeshMC
+NodeLine 152 9 11 MeshCore
+NodeLine 153 10 11 MeshMC
+NodeLine 154 11 11 MeshMC
+NodeLine 155 12 11 MeshCore
+NodeLine 156 0 12 MeshMC
+NodeLine 157 1 12 MeshCore
+NodeLine 158 2 12 MeshMC
+NodeLine 159 3 12 MeshMC
+NodeLine 160 4 12 MeshCore
+NodeLine 161 5 12 MeshMC
+NodeLine 162 6 12 MeshMC
+NodeLine 163 7 12 MeshCore
+NodeLine 164 8 12 MeshMC
+NodeLine 165 9 12 MeshMC
+NodeLine 166 10 12 MeshCore
+NodeLine 167 11 12 MeshMC
+NodeLine 168 12 12 MeshMC
+EdgeLine 0 East 13
+EdgeLine 0 South 1
+EdgeLine 1 East 14
+EdgeLine 1 North 0
+EdgeLine 1 South 2
+EdgeLine 2 East 15
+EdgeLine 2 North 1
+EdgeLine 2 South 3
+EdgeLine 3 East 16
+EdgeLine 3 North 2
+EdgeLine 3 South 4
+EdgeLine 4 East 17
+EdgeLine 4 North 3
+EdgeLine 4 South 5
+EdgeLine 5 East 18
+EdgeLine 5 North 4
+EdgeLine 5 South 6
+EdgeLine 6 East 19
+EdgeLine 6 North 5
+EdgeLine 6 South 7
+EdgeLine 7 East 20
+EdgeLine 7 North 6
+EdgeLine 7 South 8
+EdgeLine 8 East 21
+EdgeLine 8 North 7
+EdgeLine 8 South 9
+EdgeLine 9 East 22
+EdgeLine 9 North 8
+EdgeLine 9 South 10
+EdgeLine 10 East 23
+EdgeLine 10 North 9
+EdgeLine 10 South 11
+EdgeLine 11 East 24
+EdgeLine 11 North 10
+EdgeLine 11 South 12
+EdgeLine 12 East 25
+EdgeLine 12 North 11
+EdgeLine 13 East 26
+EdgeLine 13 West 0
+EdgeLine 13 South 14
+EdgeLine 14 East 27
+EdgeLine 14 North 13
+EdgeLine 14 West 1
+EdgeLine 14 South 15
+EdgeLine 15 East 28
+EdgeLine 15 North 14
+EdgeLine 15 West 2
+EdgeLine 15 South 16
+EdgeLine 16 East 29
+EdgeLine 16 North 15
+EdgeLine 16 West 3
+EdgeLine 16 South 17
+EdgeLine 17 East 30
+EdgeLine 17 North 16
+EdgeLine 17 West 4
+EdgeLine 17 South 18
+EdgeLine 18 East 31
+EdgeLine 18 North 17
+EdgeLine 18 West 5
+EdgeLine 18 South 19
+EdgeLine 19 East 32
+EdgeLine 19 North 18
+EdgeLine 19 West 6
+EdgeLine 19 South 20
+EdgeLine 20 East 33
+EdgeLine 20 North 19
+EdgeLine 20 West 7
+EdgeLine 20 South 21
+EdgeLine 21 East 34
+EdgeLine 21 North 20
+EdgeLine 21 West 8
+EdgeLine 21 South 22
+EdgeLine 22 East 35
+EdgeLine 22 North 21
+EdgeLine 22 West 9
+EdgeLine 22 South 23
+EdgeLine 23 East 36
+EdgeLine 23 North 22
+EdgeLine 23 West 10
+EdgeLine 23 South 24
+EdgeLine 24 East 37
+EdgeLine 24 North 23
+EdgeLine 24 West 11
+EdgeLine 24 South 25
+EdgeLine 25 East 38
+EdgeLine 25 North 24
+EdgeLine 25 West 12
+EdgeLine 26 East 39
+EdgeLine 26 West 13
+EdgeLine 26 South 27
+EdgeLine 27 East 40
+EdgeLine 27 North 26
+EdgeLine 27 West 14
+EdgeLine 27 South 28
+EdgeLine 28 East 41
+EdgeLine 28 North 27
+EdgeLine 28 West 15
+EdgeLine 28 South 29
+EdgeLine 29 East 42
+EdgeLine 29 North 28
+EdgeLine 29 West 16
+EdgeLine 29 South 30
+EdgeLine 30 East 43
+EdgeLine 30 North 29
+EdgeLine 30 West 17
+EdgeLine 30 South 31
+EdgeLine 31 East 44
+EdgeLine 31 North 30
+EdgeLine 31 West 18
+EdgeLine 31 South 32
+EdgeLine 32 East 45
+EdgeLine 32 North 31
+EdgeLine 32 West 19
+EdgeLine 32 South 33
+EdgeLine 33 East 46
+EdgeLine 33 North 32
+EdgeLine 33 West 20
+EdgeLine 33 South 34
+EdgeLine 34 East 47
+EdgeLine 34 North 33
+EdgeLine 34 West 21
+EdgeLine 34 South 35
+EdgeLine 35 East 48
+EdgeLine 35 North 34
+EdgeLine 35 West 22
+EdgeLine 35 South 36
+EdgeLine 36 East 49
+EdgeLine 36 North 35
+EdgeLine 36 West 23
+EdgeLine 36 South 37
+EdgeLine 37 East 50
+EdgeLine 37 North 36
+EdgeLine 37 West 24
+EdgeLine 37 South 38
+EdgeLine 38 East 51
+EdgeLine 38 North 37
+EdgeLine 38 West 25
+EdgeLine 39 East 52
+EdgeLine 39 West 26
+EdgeLine 39 South 40
+EdgeLine 40 East 53
+EdgeLine 40 North 39
+EdgeLine 40 West 27
+EdgeLine 40 South 41
+EdgeLine 41 East 54
+EdgeLine 41 North 40
+EdgeLine 41 West 28
+EdgeLine 41 South 42
+EdgeLine 42 East 55
+EdgeLine 42 North 41
+EdgeLine 42 West 29
+EdgeLine 42 South 43
+EdgeLine 43 East 56
+EdgeLine 43 North 42
+EdgeLine 43 West 30
+EdgeLine 43 South 44
+EdgeLine 44 East 57
+EdgeLine 44 North 43
+EdgeLine 44 West 31
+EdgeLine 44 South 45
+EdgeLine 45 East 58
+EdgeLine 45 North 44
+EdgeLine 45 West 32
+EdgeLine 45 South 46
+EdgeLine 46 East 59
+EdgeLine 46 North 45
+EdgeLine 46 West 33
+EdgeLine 46 South 47
+EdgeLine 47 East 60
+EdgeLine 47 North 46
+EdgeLine 47 West 34
+EdgeLine 47 South 48
+EdgeLine 48 East 61
+EdgeLine 48 North 47
+EdgeLine 48 West 35
+EdgeLine 48 South 49
+EdgeLine 49 East 62
+EdgeLine 49 North 48
+EdgeLine 49 West 36
+EdgeLine 49 South 50
+EdgeLine 50 East 63
+EdgeLine 50 North 49
+EdgeLine 50 West 37
+EdgeLine 50 South 51
+EdgeLine 51 East 64
+EdgeLine 51 North 50
+EdgeLine 51 West 38
+EdgeLine 52 East 65
+EdgeLine 52 West 39
+EdgeLine 52 South 53
+EdgeLine 53 East 66
+EdgeLine 53 North 52
+EdgeLine 53 West 40
+EdgeLine 53 South 54
+EdgeLine 54 East 67
+EdgeLine 54 North 53
+EdgeLine 54 West 41
+EdgeLine 54 South 55
+EdgeLine 55 East 68
+EdgeLine 55 North 54
+EdgeLine 55 West 42
+EdgeLine 55 South 56
+EdgeLine 56 East 69
+EdgeLine 56 North 55
+EdgeLine 56 West 43
+EdgeLine 56 South 57
+EdgeLine 57 East 70
+EdgeLine 57 North 56
+EdgeLine 57 West 44
+EdgeLine 57 South 58
+EdgeLine 58 East 71
+EdgeLine 58 North 57
+EdgeLine 58 West 45
+EdgeLine 58 South 59
+EdgeLine 59 East 72
+EdgeLine 59 North 58
+EdgeLine 59 West 46
+EdgeLine 59 South 60
+EdgeLine 60 East 73
+EdgeLine 60 North 59
+EdgeLine 60 West 47
+EdgeLine 60 South 61
+EdgeLine 61 East 74
+EdgeLine 61 North 60
+EdgeLine 61 West 48
+EdgeLine 61 South 62
+EdgeLine 62 East 75
+EdgeLine 62 North 61
+EdgeLine 62 West 49
+EdgeLine 62 South 63
+EdgeLine 63 East 76
+EdgeLine 63 North 62
+EdgeLine 63 West 50
+EdgeLine 63 South 64
+EdgeLine 64 East 77
+EdgeLine 64 North 63
+EdgeLine 64 West 51
+EdgeLine 65 East 78
+EdgeLine 65 West 52
+EdgeLine 65 South 66
+EdgeLine 66 East 79
+EdgeLine 66 North 65
+EdgeLine 66 West 53
+EdgeLine 66 South 67
+EdgeLine 67 East 80
+EdgeLine 67 North 66
+EdgeLine 67 West 54
+EdgeLine 67 South 68
+EdgeLine 68 East 81
+EdgeLine 68 North 67
+EdgeLine 68 West 55
+EdgeLine 68 South 69
+EdgeLine 69 East 82
+EdgeLine 69 North 68
+EdgeLine 69 West 56
+EdgeLine 69 South 70
+EdgeLine 70 East 83
+EdgeLine 70 North 69
+EdgeLine 70 West 57
+EdgeLine 70 South 71
+EdgeLine 71 East 84
+EdgeLine 71 North 70
+EdgeLine 71 West 58
+EdgeLine 71 South 72
+EdgeLine 72 East 85
+EdgeLine 72 North 71
+EdgeLine 72 West 59
+EdgeLine 72 South 73
+EdgeLine 73 East 86
+EdgeLine 73 North 72
+EdgeLine 73 West 60
+EdgeLine 73 South 74
+EdgeLine 74 East 87
+EdgeLine 74 North 73
+EdgeLine 74 West 61
+EdgeLine 74 South 75
+EdgeLine 75 East 88
+EdgeLine 75 North 74
+EdgeLine 75 West 62
+EdgeLine 75 South 76
+EdgeLine 76 East 89
+EdgeLine 76 North 75
+EdgeLine 76 West 63
+EdgeLine 76 South 77
+EdgeLine 77 East 90
+EdgeLine 77 North 76
+EdgeLine 77 West 64
+EdgeLine 78 East 91
+EdgeLine 78 West 65
+EdgeLine 78 South 79
+EdgeLine 79 East 92
+EdgeLine 79 North 78
+EdgeLine 79 West 66
+EdgeLine 79 South 80
+EdgeLine 80 East 93
+EdgeLine 80 North 79
+EdgeLine 80 West 67
+EdgeLine 80 South 81
+EdgeLine 81 East 94
+EdgeLine 81 North 80
+EdgeLine 81 West 68
+EdgeLine 81 South 82
+EdgeLine 82 East 95
+EdgeLine 82 North 81
+EdgeLine 82 West 69
+EdgeLine 82 South 83
+EdgeLine 83 East 96
+EdgeLine 83 North 82
+EdgeLine 83 West 70
+EdgeLine 83 South 84
+EdgeLine 84 East 97
+EdgeLine 84 North 83
+EdgeLine 84 West 71
+EdgeLine 84 South 85
+EdgeLine 85 East 98
+EdgeLine 85 North 84
+EdgeLine 85 West 72
+EdgeLine 85 South 86
+EdgeLine 86 East 99
+EdgeLine 86 North 85
+EdgeLine 86 West 73
+EdgeLine 86 South 87
+EdgeLine 87 East 100
+EdgeLine 87 North 86
+EdgeLine 87 West 74
+EdgeLine 87 South 88
+EdgeLine 88 East 101
+EdgeLine 88 North 87
+EdgeLine 88 West 75
+EdgeLine 88 South 89
+EdgeLine 89 East 102
+EdgeLine 89 North 88
+EdgeLine 89 West 76
+EdgeLine 89 South 90
+EdgeLine 90 East 103
+EdgeLine 90 North 89
+EdgeLine 90 West 77
+EdgeLine 91 East 104
+EdgeLine 91 West 78
+EdgeLine 91 South 92
+EdgeLine 92 East 105
+EdgeLine 92 North 91
+EdgeLine 92 West 79
+EdgeLine 92 South 93
+EdgeLine 93 East 106
+EdgeLine 93 North 92
+EdgeLine 93 West 80
+EdgeLine 93 South 94
+EdgeLine 94 East 107
+EdgeLine 94 North 93
+EdgeLine 94 West 81
+EdgeLine 94 South 95
+EdgeLine 95 East 108
+EdgeLine 95 North 94
+EdgeLine 95 West 82
+EdgeLine 95 South 96
+EdgeLine 96 East 109
+EdgeLine 96 North 95
+EdgeLine 96 West 83
+EdgeLine 96 South 97
+EdgeLine 97 East 110
+EdgeLine 97 North 96
+EdgeLine 97 West 84
+EdgeLine 97 South 98
+EdgeLine 98 East 111
+EdgeLine 98 North 97
+EdgeLine 98 West 85
+EdgeLine 98 South 99
+EdgeLine 99 East 112
+EdgeLine 99 North 98
+EdgeLine 99 West 86
+EdgeLine 99 South 100
+EdgeLine 100 East 113
+EdgeLine 100 North 99
+EdgeLine 100 West 87
+EdgeLine 100 South 101
+EdgeLine 101 East 114
+EdgeLine 101 North 100
+EdgeLine 101 West 88
+EdgeLine 101 South 102
+EdgeLine 102 East 115
+EdgeLine 102 North 101
+EdgeLine 102 West 89
+EdgeLine 102 South 103
+EdgeLine 103 East 116
+EdgeLine 103 North 102
+EdgeLine 103 West 90
+EdgeLine 104 East 117
+EdgeLine 104 West 91
+EdgeLine 104 South 105
+EdgeLine 105 East 118
+EdgeLine 105 North 104
+EdgeLine 105 West 92
+EdgeLine 105 South 106
+EdgeLine 106 East 119
+EdgeLine 106 North 105
+EdgeLine 106 West 93
+EdgeLine 106 South 107
+EdgeLine 107 East 120
+EdgeLine 107 North 106
+EdgeLine 107 West 94
+EdgeLine 107 South 108
+EdgeLine 108 East 121
+EdgeLine 108 North 107
+EdgeLine 108 West 95
+EdgeLine 108 South 109
+EdgeLine 109 East 122
+EdgeLine 109 North 108
+EdgeLine 109 West 96
+EdgeLine 109 South 110
+EdgeLine 110 East 123
+EdgeLine 110 North 109
+EdgeLine 110 West 97
+EdgeLine 110 South 111
+EdgeLine 111 East 124
+EdgeLine 111 North 110
+EdgeLine 111 West 98
+EdgeLine 111 South 112
+EdgeLine 112 East 125
+EdgeLine 112 North 111
+EdgeLine 112 West 99
+EdgeLine 112 South 113
+EdgeLine 113 East 126
+EdgeLine 113 North 112
+EdgeLine 113 West 100
+EdgeLine 113 South 114
+EdgeLine 114 East 127
+EdgeLine 114 North 113
+EdgeLine 114 West 101
+EdgeLine 114 South 115
+EdgeLine 115 East 128
+EdgeLine 115 North 114
+EdgeLine 115 West 102
+EdgeLine 115 South 116
+EdgeLine 116 East 129
+EdgeLine 116 North 115
+EdgeLine 116 West 103
+EdgeLine 117 East 130
+EdgeLine 117 West 104
+EdgeLine 117 South 118
+EdgeLine 118 East 131
+EdgeLine 118 North 117
+EdgeLine 118 West 105
+EdgeLine 118 South 119
+EdgeLine 119 East 132
+EdgeLine 119 North 118
+EdgeLine 119 West 106
+EdgeLine 119 South 120
+EdgeLine 120 East 133
+EdgeLine 120 North 119
+EdgeLine 120 West 107
+EdgeLine 120 South 121
+EdgeLine 121 East 134
+EdgeLine 121 North 120
+EdgeLine 121 West 108
+EdgeLine 121 South 122
+EdgeLine 122 East 135
+EdgeLine 122 North 121
+EdgeLine 122 West 109
+EdgeLine 122 South 123
+EdgeLine 123 East 136
+EdgeLine 123 North 122
+EdgeLine 123 West 110
+EdgeLine 123 South 124
+EdgeLine 124 East 137
+EdgeLine 124 North 123
+EdgeLine 124 West 111
+EdgeLine 124 South 125
+EdgeLine 125 East 138
+EdgeLine 125 North 124
+EdgeLine 125 West 112
+EdgeLine 125 South 126
+EdgeLine 126 East 139
+EdgeLine 126 North 125
+EdgeLine 126 West 113
+EdgeLine 126 South 127
+EdgeLine 127 East 140
+EdgeLine 127 North 126
+EdgeLine 127 West 114
+EdgeLine 127 South 128
+EdgeLine 128 East 141
+EdgeLine 128 North 127
+EdgeLine 128 West 115
+EdgeLine 128 South 129
+EdgeLine 129 East 142
+EdgeLine 129 North 128
+EdgeLine 129 West 116
+EdgeLine 130 East 143
+EdgeLine 130 West 117
+EdgeLine 130 South 131
+EdgeLine 131 East 144
+EdgeLine 131 North 130
+EdgeLine 131 West 118
+EdgeLine 131 South 132
+EdgeLine 132 East 145
+EdgeLine 132 North 131
+EdgeLine 132 West 119
+EdgeLine 132 South 133
+EdgeLine 133 East 146
+EdgeLine 133 North 132
+EdgeLine 133 West 120
+EdgeLine 133 South 134
+EdgeLine 134 East 147
+EdgeLine 134 North 133
+EdgeLine 134 West 121
+EdgeLine 134 South 135
+EdgeLine 135 East 148
+EdgeLine 135 North 134
+EdgeLine 135 West 122
+EdgeLine 135 South 136
+EdgeLine 136 East 149
+EdgeLine 136 North 135
+EdgeLine 136 West 123
+EdgeLine 136 South 137
+EdgeLine 137 East 150
+EdgeLine 137 North 136
+EdgeLine 137 West 124
+EdgeLine 137 South 138
+EdgeLine 138 East 151
+EdgeLine 138 North 137
+EdgeLine 138 West 125
+EdgeLine 138 South 139
+EdgeLine 139 East 152
+EdgeLine 139 North 138
+EdgeLine 139 West 126
+EdgeLine 139 South 140
+EdgeLine 140 East 153
+EdgeLine 140 North 139
+EdgeLine 140 West 127
+EdgeLine 140 South 141
+EdgeLine 141 East 154
+EdgeLine 141 North 140
+EdgeLine 141 West 128
+EdgeLine 141 South 142
+EdgeLine 142 East 155
+EdgeLine 142 North 141
+EdgeLine 142 West 129
+EdgeLine 143 East 156
+EdgeLine 143 West 130
+EdgeLine 143 South 144
+EdgeLine 144 East 157
+EdgeLine 144 North 143
+EdgeLine 144 West 131
+EdgeLine 144 South 145
+EdgeLine 145 East 158
+EdgeLine 145 North 144
+EdgeLine 145 West 132
+EdgeLine 145 South 146
+EdgeLine 146 East 159
+EdgeLine 146 North 145
+EdgeLine 146 West 133
+EdgeLine 146 South 147
+EdgeLine 147 East 160
+EdgeLine 147 North 146
+EdgeLine 147 West 134
+EdgeLine 147 South 148
+EdgeLine 148 East 161
+EdgeLine 148 North 147
+EdgeLine 148 West 135
+EdgeLine 148 South 149
+EdgeLine 149 East 162
+EdgeLine 149 North 148
+EdgeLine 149 West 136
+EdgeLine 149 South 150
+EdgeLine 150 East 163
+EdgeLine 150 North 149
+EdgeLine 150 West 137
+EdgeLine 150 South 151
+EdgeLine 151 East 164
+EdgeLine 151 North 150
+EdgeLine 151 West 138
+EdgeLine 151 South 152
+EdgeLine 152 East 165
+EdgeLine 152 North 151
+EdgeLine 152 West 139
+EdgeLine 152 South 153
+EdgeLine 153 East 166
+EdgeLine 153 North 152
+EdgeLine 153 West 140
+EdgeLine 153 South 154
+EdgeLine 154 East 167
+EdgeLine 154 North 153
+EdgeLine 154 West 141
+EdgeLine 154 South 155
+EdgeLine 155 East 168
+EdgeLine 155 North 154
+EdgeLine 155 West 142
+EdgeLine 156 West 143
+EdgeLine 156 South 157
+EdgeLine 157 North 156
+EdgeLine 157 West 144
+EdgeLine 157 South 158
+EdgeLine 158 North 157
+EdgeLine 158 West 145
+EdgeLine 158 South 159
+EdgeLine 159 North 158
+EdgeLine 159 West 146
+EdgeLine 159 South 160
+EdgeLine 160 North 159
+EdgeLine 160 West 147
+EdgeLine 160 South 161
+EdgeLine 161 North 160
+EdgeLine 161 West 148
+EdgeLine 161 South 162
+EdgeLine 162 North 161
+EdgeLine 162 West 149
+EdgeLine 162 South 163
+EdgeLine 163 North 162
+EdgeLine 163 West 150
+EdgeLine 163 South 164
+EdgeLine 164 North 163
+EdgeLine 164 West 151
+EdgeLine 164 South 165
+EdgeLine 165 North 164
+EdgeLine 165 West 152
+EdgeLine 165 South 166
+EdgeLine 166 North 165
+EdgeLine 166 West 153
+EdgeLine 166 South 167
+EdgeLine 167 North 166
+EdgeLine 167 West 154
+EdgeLine 167 South 168
+EdgeLine 168 North 167
+EdgeLine 168 West 155

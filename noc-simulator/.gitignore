@@ -1,0 +1,67 @@
+# Build artifacts
+build/
+cmake-build-*/
+out/
+
+# Clangd cache
+.cache/
+
+# visualization
+visualization/__marimo__/
+visualization/__pycache__/
+
+# config files
+# config.txt
+
+# throwaway code
+scratch/
+
+# profiling
+perf/*
+
+# IDE
+.vs/
+.vscode/
+*.code-workspace
+Simulator.code-workspace
+.idea/
+compile_commands.json
+
+# Compiled binaries
+*.exe
+*.obj
+*.o
+*.a
+*.lib
+*.dll
+*.so
+*.dylib
+
+# Simulation output directories
+output/
+
+# Build logs
+build_log*.txt
+
+# CMake/CTest generated
+cmake_test_discovery*.json
+
+# Doxygen output
+html/
+latex/
+
+# Config (user-specific, keep a template instead)
+# config.txt
+
+# OS junk
+Thumbs.db
+.DS_Store
+*.swp
+*~
+
+#others
+.claude
+verify/
+verify/verify_xy.cpp
+res/
+build-wsl/

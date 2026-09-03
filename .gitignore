@@ -1,0 +1,24 @@
+# Generated workload output (765 MB, regenerable — do NOT commit)
+wse-workload-generator/output/
+wse-workload-generator/logs/
+
+# Python
+__pycache__/
+*.egg-info/
+.venv/
+
+# C++ build artifacts
+noc-simulator/build/
+build/
+
+# bless-vs-bed is a separate project with its own git history
+bless-vs-bed/
+
+# Editor settings
+.vscode/
+
+# Local session-recovery artifacts
+recovered-session/
+
+# Local working document — kept out of the repo by decision
+INTEGRATION_PLAN.md

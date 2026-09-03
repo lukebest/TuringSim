@@ -1,0 +1,8 @@
+RequestProtocol
+Mesh 16 16
+DijkstraRouting
+MinimumAverageArbiter
+numRepeats 1
+TornadoGenerator 3000 0.3
+BitReversalGenerator 3000 0.3
+CoreToMcPermutationGenerator 3000 0.3

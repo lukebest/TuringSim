@@ -1,0 +1,401 @@
+# Recommended reading order for understanding the WSE Workload Generator
+#
+# Each file builds on concepts from files earlier in the list.
+# Read top-to-bottom for a bottom-up understanding of the entire codebase.
+#
+# Legend:
+#   [PHASE N] = conceptual group
+#   ---       = phase boundary
+
+============================================================================
+[PHASE 1]  FOUNDATIONS — Utility functions used everywhere
+============================================================================
+ 1. src/node_level/common/utils.py
+    → dtype_to_byte, byte_to_str, flops_to_str, intceil, divide_equal, hash_string
+    → These helpers are imported by almost every other file. Read first.
+
+ 2. src/node_level/common/logger.py
+    → init_logger(): sets up file + stdout logging
+    → Used by all entry points.
+
+============================================================================
+[PHASE 2]  NODE-LEVEL CORE ABSTRACTIONS
+           Tensor, ComputeGraph, Stats — the three pillars of the symbolic cost model
+============================================================================
+ 3. src/node_level/common/tensor.py
+    → Tensor (symbolic multi-dim array), TensorRegistry (deduplication singleton)
+    → View, Transpose, Slice, Concat, Split — all tensor manipulation ops defined here
+    → These are the "variables" that flow through the compute graph.
+
+ 4. src/node_level/common/compute_graph.py
+    → ComputeGraph: records operations as a DAG, exports to CSV
+    → get_compute_graph() / reset_compute_graph() singletons
+    → Every layer calls graph.add_node() in its forward() to register itself.
+
+ 5. src/node_level/common/stats.py
+    → NodeStats: per-iteration accumulator for memory_footprint, num_ops (MACs),
+      hbm_reads, network_data per operation
+    → write_to_csv() produces the node-level output files
+    → Every layer calls stats.append() in its forward() to record its cost.
+
+============================================================================
+[PHASE 3]  NODE-LEVEL CONFIGURATION
+           System topology, parallelism, batch↔expert mapping, expert routing
+============================================================================
+ 6. src/node_level/common/config.py
+    → SystemConfig: validates parallelism constraints, loads system.json
+    → get_comm_groups(): builds hierarchical communication groups for TP/SP/DP/PP/EP
+    → This is where the "rules" of parallelism are enforced.
+
+ 7. src/node_level/common/dist_info.py
+    → DistInfo: per-rank view of the parallelism layout
+    → batch_mapping(): assigns batch elements to DP shards
+    → get_expert_mapping(): maps expert IDs to EP ranks
+    → get_dispatch_comm_matrix() / get_combine_comm_matrix(): MoE routing tables
+    → Depends on: config.py (SystemConfig)
+
+ 8. src/node_level/common/workload.py
+    → MoEGateModel: simulates expert routing decisions
+    → Three workload models: identical, uniform, empirical_mmlu
+    → Uses torch.multinomial for uniform/empirical; numpy for identical
+    → get_moe_gate_model() singleton
+    → Requires: data/workload/bincounts.json (for empirical_mmlu)
+
+============================================================================
+[PHASE 4]  NODE-LEVEL SIMPLE LAYERS
+           Atomic operations — no dependencies on other layers
+============================================================================
+ 9. src/node_level/layers/add.py
+    → Add: element-wise addition of two tensors
+    → Reports zero cost (no FLOPs, no memory — pure metadata op)
+
+10. src/node_level/layers/sum.py
+    → Sum: reduce-sum over a specified axis
+    → Reports zero cost (cost model treats it as free)
+
+11. src/node_level/layers/barrier.py
+    → Barrier: synchronization point, zero cost
+    → Used to enforce ordering between communication collectives
+
+12. src/node_level/layers/linear.py
+    → Linear: matrix multiply cost model (in_features × out_features)
+    → Records: weight memory, MAC count (total_batch × in × out),
+      HBM reads (weights), network_data (0 for local)
+    → This is the most fundamental compute primitive.
+
+13. src/node_level/layers/grouped_linear.py
+    → GroupedLinear: batched linear (n_groups × in_features × out_features)
+    → Used by: MLA absorb block for per-head KV projections (wkv_b1, wkv_b2)
+
+14. src/node_level/layers/unicast.py
+    → Unicast: point-to-point tensor send (one source → one destination)
+    → network_data = tensor size in bytes (0 if src == dst)
+
+15. src/node_level/layers/multicast.py
+    → Multicast: one-to-many tensor send
+    → network_data = tensor size from source
+
+16. src/node_level/layers/allreduce.py
+    → Allreduce: collective sum-reduce across a communication group
+    → network_data = vector_size (simple model, not ring/tree bandwidth)
+
+17. src/node_level/layers/dist.py
+    → DistManager: factory for AllGather and AllToAllv operations
+    → AllGather: gathers tensor shards from a subgroup of nodes
+    → AllToAllv: irregular all-to-all with per-peer split sizes
+    → Used by: MoE layer for dispatch and combine
+
+============================================================================
+[PHASE 5]  NODE-LEVEL ATTENTION PRIMITIVES
+           The core attention computation kernels
+============================================================================
+18. src/node_level/layers/mha.py
+    → SelfAttention: standard GQA attention
+    → Q×K^T + softmax + ×V cost model
+    → memory_footprint includes KV-cache
+
+19. src/node_level/layers/mla_naive.py
+    → MLANaiveAttention: DeepSeek MLA attention — naive formulation
+    → Used during PREFILL (separate K and V caches, full head_dim)
+    → Q×K + Q×PE + ×V einsum costs
+
+20. src/node_level/layers/mla_absorb.py
+    → MLAAbsorbAttention: DeepSeek MLA attention — absorbed formulation
+    → Used during DECODE (KV compressed to kv_lora_rank, weights absorbed into Q)
+    → Much smaller KV-cache than naive variant
+
+============================================================================
+[PHASE 6]  NODE-LEVEL COMPOSITE LAYERS
+           Layers built from the primitives above
+============================================================================
+21. src/node_level/layers/ffn.py
+    → FFN: SwiGLU feed-forward network
+    → up projection + gate projection → element-wise multiply → down projection
+    → Optional allreduce for tensor parallelism
+    → Used by: MoE (per expert), dense decode layers, LM head
+
+22. src/node_level/layers/mha_block.py
+    → GQABlock: full GQA transformer block (Q/K/V/O projections + attention)
+    → Used by: Llama decode layers
+    → Includes allreduce_sp and allreduce_tp for sequence/tensor parallelism
+
+23. src/node_level/layers/mla_naive_block.py
+    → MLANaiveBlock: full MLA block — naive variant (prefill)
+    → wq_a → wq_b → wkv_a → wkv_b → naive_attn → wo
+    → Complex tensor reshaping: View, Split, Transpose, Concat
+
+24. src/node_level/layers/mla_absorb_block.py
+    → MLAAbsorbBlock: full MLA block — absorb variant (decode)
+    → wq_a → wq_b → wkv_a → wkv_b1 → absorb_attn → wkv_b2 → wo
+    → Uses GroupedLinear for per-head KV projections
+
+25. src/node_level/layers/moe.py
+    → MoE: Mixture of Experts — the most complex layer (~730 lines)
+    → Gate → Dispatch (AG/A2A/MC) → Expert compute (FFN per expert) →
+      Combine (AG/A2A/MC) → Weighted sum → DP distribute
+    → Three dispatch/combine strategies: allgather, alltoall, multicast
+    → Supports full-TP FFN mode (ep=1, all nodes share experts)
+
+26. src/node_level/layers/decode.py
+    → LlamaDecodeLayer: GQABlock + FFN
+    → MLABlock: wrapper choosing MLANaiveBlock (prefill) vs MLAAbsorbBlock (decode)
+    → DSv3DecodeLayer: MLABlock + MoE/FFN (depends on is_moe flag)
+
+27. src/node_level/layers/lmhead.py
+    → LMHead: final vocabulary projection (hidden_size → vocab_size)
+    → Linear + optional allreduce for TP
+
+============================================================================
+[PHASE 7]  NODE-LEVEL MODELS
+           Full model definitions tying layers together
+============================================================================
+28. src/node_level/models/model.py
+    → Model: base class with forward(), new_iter(), memory_footprint()
+    → build_model() factory: reads model_config['architectures'] →
+      dispatches to Llama or DeepSeekv3
+    → The forward() method: batch mapping → slice → layer loop → LM head → CSV dump
+
+29. src/node_level/models/llama.py
+    → Llama(Model): 80 dense layers, GQA attention, no MoE
+    → Uses LlamaDecodeLayer for each layer
+
+30. src/node_level/models/dsv3.py
+    → DeepSeekv3(Model): 61 layers (3 dense + 58 MoE), MLA attention
+    → Uses DSv3DecodeLayer for each layer
+    → Initializes MoEGateModel for MoE layer routing
+
+============================================================================
+[PHASE 8]  NODE-LEVEL ORCHESTRATION
+============================================================================
+31. src/node_level/generator.py
+    → Generator: drives prefill/decode iteration loops
+    → reset_compute_graph() → create queries → model.forward() for each node
+    → Handles simplified_decode optimization (only first + last iteration)
+
+============================================================================
+[PHASE 9]  CORE-LEVEL FOUNDATIONS
+           Hardware model: ISA, tiles, tensors, wafer topology, compute graph
+============================================================================
+32. src/core_level/common/isa.py
+    → Instruction dataclass + InstructionSet factory
+    → Seven opcodes: READ, WRITE, GEMM, ADD, COPY, MULTICAST, BARRIER
+    → render() formats traces; parse() reads them back
+    → This is the "assembly language" that cores execute.
+
+33. src/core_level/common/stats.py
+    → Stats: per-core accumulator for reads, writes, copy, multicast, cube_flops, vector_flops
+    → get_cube_occupancy(): load balance metric
+    → log_stats(): compares actual vs expected for verification
+
+34. src/core_level/common/tile.py
+    → Tile: sub-tensor view with physical address resolution
+    → load_tiling_config(): reads configs/tiling.json with wildcard matching
+
+35. src/core_level/common/tensor.py
+    → Tensor: multi-dim array with FRACTAL_Z memory-to-bank mapping
+    → map_to_memory(): round-robin tile distribution across banks
+    → get_physical_address(): resolves index ranges to {bank: bytes} maps
+    → Supports 1D-4D, squeeze/unsqueeze, clone
+    → TensorRegistry: deduplication singleton (different from node-level registry)
+
+36. src/core_level/common/wafer.py
+    → Core: receives tile-ops, rebases local IDs to global, stores traces
+    → MemoryBank: tracks allocated tiles
+    → Wafer: node_grid × core_grid topology, creates all cores + banks
+    → export_traces() / load_traces() / extract_traffic() / calc_comm_matrix()
+
+37. src/core_level/common/graph.py
+    → Node, Edge, Graph: loads compute-graph CSVs (from Stage 1 output),
+      builds networkx DAG, provides topological sort
+    → init_graph() / get_compute_graph() singletons
+
+============================================================================
+[PHASE 10] CORE-LEVEL SIMPLE LAYERS
+           Building blocks with no intra-layer dependencies
+============================================================================
+38. src/core_level/layers/barrier.py
+    → Barrier: inserts BARRIER instruction across a group of cores
+    → Used for GEMM↔reduce synchronization and cross-layer ordering
+
+39. src/core_level/layers/reduce.py
+    → TileReduceOp: element-wise ADD reduction of partial sums
+    → READ inputs → ADD → WRITE accumulator output
+    → Sum: layer wrapper creating TileReduceOp per tile group (axis=0, 3D only)
+
+40. src/core_level/layers/remap.py
+    → Remap: changes tile size of a tensor in-place
+    → Iterates output tiles, finds best-matching input bank for each
+
+============================================================================
+[PHASE 11] CORE-LEVEL METADATA LAYERS
+           Memory-map-only operations — no instruction traces emitted
+============================================================================
+41. src/core_level/layers/view.py
+    → View: tensor reshape (split one dim into two, or merge two into one)
+    → Updates memory map indices without data movement
+
+42. src/core_level/layers/split.py
+    → Split: divides one tensor into two along an axis
+    → Uses Remap if tile size needs refinement
+
+43. src/core_level/layers/slice.py
+    → Slice: extracts a contiguous range along one axis
+    → Supports tile-aligned and single-element slices
+
+44. src/core_level/layers/concat.py
+    → Concat: joins multiple tensors along an axis
+    → Offsets memory maps to create unified output layout
+
+45. src/core_level/layers/transpose.py
+    → Transpose: swaps two axes of a tensor's memory map
+    → Pure index manipulation — no data movement
+
+============================================================================
+[PHASE 12] CORE-LEVEL COMPUTE LAYERS
+           Tile→GEMM→Reduce pipeline — the heart of instruction generation
+============================================================================
+46. src/core_level/layers/linear.py
+    → TileGemmOp: READ input + READ weight → GEMM(M,K,N) → WRITE output
+    → LinearLayer: full tiled GEMM with split-K support
+    → autotile(): searches tile-size space minimizing mem_overhead/core_occupancy
+    → create_tiles() → create_ops() → map_ops() (weight-locality mapping)
+    → This is the canonical Tile-Compute-Sync pattern that all compute layers follow.
+
+47. src/core_level/layers/grouped_linear.py
+    → TileGroupGemmOp: batched tiled GEMM (B × GEMM per tile)
+    → GroupedLinearLayer: same pattern as LinearLayer but 4D (B, M, K, N)
+    → Also has autotile() and split-K support
+
+48. src/core_level/layers/mha.py
+    → TileAttnOp: READ Q + READ KV → GEMM(Q×K^T) → GEMM(A×V) → WRITE output
+    → MHALayer: tiled self-attention for GQA (Q 4D, KV 4D)
+    → Supports split-KV for long sequences, partial sum reduction
+
+49. src/core_level/layers/mla.py
+    → MLALayer: tiled MLA attention (Q 4D, KV 3D — compressed latent)
+    → Models DeepSeek's Q×KV_absorbed + Q×PE attention
+    → Also supports split-KV tiling
+
+============================================================================
+[PHASE 13] CORE-LEVEL COMMUNICATION LAYERS
+           Inter-node data movement instruction generation
+============================================================================
+50. src/core_level/layers/unicast.py
+    → TileUnicastOp: per-tile COPY instructions between bank pairs
+    → UnicastLayer: maps source tiles to destination tiles, emits COPYs
+
+51. src/core_level/layers/multicast.py
+    → TileMulticastOp: per-tile MULTICAST instruction (one src → many dsts)
+    → MulticastLayer: creates tiles on all destination nodes
+
+52. src/core_level/layers/allreduce.py
+    → AllreduceLayer: ring allreduce in two phases
+    → Reduce-scatter: num_rounds of COPY between ring neighbors
+    → All-gather: num_rounds of COPY to distribute reduced chunks
+    → Barriers between stages and rounds
+
+53. src/core_level/layers/alltoallv.py
+    → AlltoAllv: irregular all-to-all via per-destination TileUnicastOps
+    → Each node sends different-sized chunks to each peer
+
+============================================================================
+[PHASE 14] VISUALIZATION
+============================================================================
+54. src/visualize/draw_wafer.py
+    → DrawWafer: renders wafer grid (nodes, cores C, banks B) as matplotlib figure
+    → draw_traces(): overlays data movement arrows with opacity ∝ traffic size
+    → draw_comm_matrix_by_core() / by_node(): heatmap visualizations
+
+55. src/visualize/visualize_linear.py
+    → Standalone demo: creates LinearLayer, generates traces, visualizes them
+    → Reference example for how visualization pipeline works
+
+============================================================================
+[PHASE 15] ENTRY POINTS
+           The three scripts that tie everything together
+============================================================================
+56. src/generate_nodes.py
+    → STAGE 1 ENTRY POINT: Node-level workload partitioning
+    → Parses args → loads configs → builds models → runs Generator
+    → Output: output/nodes/, output/graph/, output/footprint.json
+    → Connects: configs/ → node_level/ models → node_level/ generator
+
+57. src/generate_traces.py
+    → STAGE 2 ENTRY POINT: Core-level trace generation
+    → Reads node-level CSVs + compute graph → instantiates core-level layers →
+      emits instructions in topological order → exports per-core trace CSVs
+    → Connects: output/nodes/ + output/graph/ → core_level/ layers → output/traces/
+
+58. src/visualize_traces.py
+    → STAGE 3 ENTRY POINT: Data movement visualization
+    → Loads core-level traces → extracts traffic → draws wafer arrows + comm matrices
+    → Connects: output/traces/ → visualize/ → output/visuals/ + output/comm_matrices/
+
+============================================================================
+[PHASE 16] CONFIGURATION & SCRIPTS
+           Input files and end-to-end pipeline scripts
+============================================================================
+59. configs/system.json
+    → System configuration: node_grid, core_grid, all 7 parallelism dimensions,
+      n_redundant_shared_exp, expert_workload_model, moe_comm
+    → Separate prefill and decode sections (parallelism can differ per phase)
+
+60. configs/tiling.json
+    → Per-layer and per-operation-type tile sizes
+    → "layers" key: per-UID tile overrides with wildcard matching
+    → "defaults" key: fallback tile sizes by operation type (Linear, GroupedLinear,
+      MLAQ, MLAKV, MHAQ, MHAKV)
+
+61. configs/deepseekv3.json
+    → HuggingFace-style model config for DeepSeekv3
+    → Key params: 61 layers, 7168 hidden, 128 heads, 256 routed experts,
+      MLA dims (q_lora_rank=1536, kv_lora_rank=512), first_k_dense_replace=3
+
+62. configs/llama3.json
+    → HuggingFace-style model config for Llama3
+    → Key params: 80 layers, 8192 hidden, 64 heads, 8 KV heads (GQA)
+
+63. data/workload/bincounts.json
+    → Empirical expert routing distribution from MMLU inference
+    → Required by: MoEGateModel when workload_model="empirical_mmlu"
+    → Maps layer index → per-expert token counts
+
+64. scripts/deepseekv3.sh
+    → End-to-end pipeline: generate_nodes → generate_traces → visualize_traces
+    → Uses configs/deepseekv3.json, bsz=1024, prefill_len=2048, decode_len=10
+
+65. scripts/llama3.sh
+    → Same pipeline structure as deepseekv3.sh but with configs/llama3.json
+
+============================================================================
+READING GUIDE SUMMARY
+============================================================================
+Phases 1-8   (files  1-31):  Node-level — the "what" (symbolic cost model)
+Phases 9-13  (files 32-53):  Core-level — the "how" (instruction traces)
+Phases 14-16 (files 54-65):  Visualization, entry points, configuration
+
+If you only have time for the most critical files, read:
+  utils.py → tensor.py (node) → stats.py (node) → config.py → dist_info.py
+  → linear.py (node) → ffn.py → moe.py → decode.py → model.py → dsv3.py
+  → generator.py → isa.py → tensor.py (core) → wafer.py
+  → linear.py (core) → mla.py (core) → generate_nodes.py → generate_traces.py

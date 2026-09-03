@@ -1,0 +1,1986 @@
+# LineType NumberOfNodes MaxXCoordinate MaxYCoordinate
+HeadLine 566 48 42
+# LineType NodeId XCoordinate YCoordinate NodeType
+NodeLine 0 2 2 LargeRouter
+NodeLine 1 2 6 LargeRouter
+NodeLine 2 2 8 LargeRouter
+NodeLine 3 2 12 LargeRouter
+NodeLine 4 2 14 LargeRouter
+NodeLine 5 2 18 LargeRouter
+NodeLine 6 6 2 LargeRouter
+NodeLine 7 6 6 LargeRouter
+NodeLine 8 6 8 LargeRouter
+NodeLine 9 6 12 LargeRouter
+NodeLine 10 6 14 LargeRouter
+NodeLine 11 6 18 LargeRouter
+NodeLine 12 8 2 LargeRouter
+NodeLine 13 8 6 LargeRouter
+NodeLine 14 8 8 LargeRouter
+NodeLine 15 8 12 LargeRouter
+NodeLine 16 8 14 LargeRouter
+NodeLine 17 8 18 LargeRouter
+NodeLine 18 12 2 LargeRouter
+NodeLine 19 12 6 LargeRouter
+NodeLine 20 12 8 LargeRouter
+NodeLine 21 12 12 LargeRouter
+NodeLine 22 12 14 LargeRouter
+NodeLine 23 12 18 LargeRouter
+NodeLine 24 14 2 LargeRouter
+NodeLine 25 14 6 LargeRouter
+NodeLine 26 14 8 LargeRouter
+NodeLine 27 14 12 LargeRouter
+NodeLine 28 14 14 LargeRouter
+NodeLine 29 14 18 LargeRouter
+NodeLine 30 18 2 LargeRouter
+NodeLine 31 18 6 LargeRouter
+NodeLine 32 18 8 LargeRouter
+NodeLine 33 18 12 LargeRouter
+NodeLine 34 18 14 LargeRouter
+NodeLine 35 18 18 LargeRouter
+NodeLine 36 20 2 LargeRouter
+NodeLine 37 20 6 LargeRouter
+NodeLine 38 20 8 LargeRouter
+NodeLine 39 20 12 LargeRouter
+NodeLine 40 20 14 LargeRouter
+NodeLine 41 20 18 LargeRouter
+NodeLine 42 24 2 LargeRouter
+NodeLine 43 24 6 LargeRouter
+NodeLine 44 24 8 LargeRouter
+NodeLine 45 24 12 LargeRouter
+NodeLine 46 24 14 LargeRouter
+NodeLine 47 24 18 LargeRouter
+NodeLine 48 2 24 LargeRouter
+NodeLine 49 2 28 LargeRouter
+NodeLine 50 2 30 LargeRouter
+NodeLine 51 2 34 LargeRouter
+NodeLine 52 2 36 LargeRouter
+NodeLine 53 2 40 LargeRouter
+NodeLine 54 6 24 LargeRouter
+NodeLine 55 6 28 LargeRouter
+NodeLine 56 6 30 LargeRouter
+NodeLine 57 6 34 LargeRouter
+NodeLine 58 6 36 LargeRouter
+NodeLine 59 6 40 LargeRouter
+NodeLine 60 8 24 LargeRouter
+NodeLine 61 8 28 LargeRouter
+NodeLine 62 8 30 LargeRouter
+NodeLine 63 8 34 LargeRouter
+NodeLine 64 8 36 LargeRouter
+NodeLine 65 8 40 LargeRouter
+NodeLine 66 12 24 LargeRouter
+NodeLine 67 12 28 LargeRouter
+NodeLine 68 12 30 LargeRouter
+NodeLine 69 12 34 LargeRouter
+NodeLine 70 12 36 LargeRouter
+NodeLine 71 12 40 LargeRouter
+NodeLine 72 14 24 LargeRouter
+NodeLine 73 14 28 LargeRouter
+NodeLine 74 14 30 LargeRouter
+NodeLine 75 14 34 LargeRouter
+NodeLine 76 14 36 LargeRouter
+NodeLine 77 14 40 LargeRouter
+NodeLine 78 18 24 LargeRouter
+NodeLine 79 18 28 LargeRouter
+NodeLine 80 18 30 LargeRouter
+NodeLine 81 18 34 LargeRouter
+NodeLine 82 18 36 LargeRouter
+NodeLine 83 18 40 LargeRouter
+NodeLine 84 20 24 LargeRouter
+NodeLine 85 20 28 LargeRouter
+NodeLine 86 20 30 LargeRouter
+NodeLine 87 20 34 LargeRouter
+NodeLine 88 20 36 LargeRouter
+NodeLine 89 20 40 LargeRouter
+NodeLine 90 24 24 LargeRouter
+NodeLine 91 24 28 LargeRouter
+NodeLine 92 24 30 LargeRouter
+NodeLine 93 24 34 LargeRouter
+NodeLine 94 24 36 LargeRouter
+NodeLine 95 24 40 LargeRouter
+NodeLine 96 30 2 LargeRouter
+NodeLine 97 30 6 LargeRouter
+NodeLine 98 30 8 LargeRouter
+NodeLine 99 30 12 LargeRouter
+NodeLine 100 30 14 LargeRouter
+NodeLine 101 30 18 LargeRouter
+NodeLine 102 34 2 LargeRouter
+NodeLine 103 34 6 LargeRouter
+NodeLine 104 34 8 LargeRouter
+NodeLine 105 34 12 LargeRouter
+NodeLine 106 34 14 LargeRouter
+NodeLine 107 34 18 LargeRouter
+NodeLine 108 36 2 LargeRouter
+NodeLine 109 36 6 LargeRouter
+NodeLine 110 36 8 LargeRouter
+NodeLine 111 36 12 LargeRouter
+NodeLine 112 36 14 LargeRouter
+NodeLine 113 36 18 LargeRouter
+NodeLine 114 40 2 LargeRouter
+NodeLine 115 40 6 LargeRouter
+NodeLine 116 40 8 LargeRouter
+NodeLine 117 40 12 LargeRouter
+NodeLine 118 40 14 LargeRouter
+NodeLine 119 40 18 LargeRouter
+NodeLine 120 42 2 LargeRouter
+NodeLine 121 42 6 LargeRouter
+NodeLine 122 42 8 LargeRouter
+NodeLine 123 42 12 LargeRouter
+NodeLine 124 42 14 LargeRouter
+NodeLine 125 42 18 LargeRouter
+NodeLine 126 46 2 LargeRouter
+NodeLine 127 46 6 LargeRouter
+NodeLine 128 46 8 LargeRouter
+NodeLine 129 46 12 LargeRouter
+NodeLine 130 46 14 LargeRouter
+NodeLine 131 46 18 LargeRouter
+NodeLine 132 30 24 LargeRouter
+NodeLine 133 30 28 LargeRouter
+NodeLine 134 30 30 LargeRouter
+NodeLine 135 30 34 LargeRouter
+NodeLine 136 30 36 LargeRouter
+NodeLine 137 30 40 LargeRouter
+NodeLine 138 34 24 LargeRouter
+NodeLine 139 34 28 LargeRouter
+NodeLine 140 34 30 LargeRouter
+NodeLine 141 34 34 LargeRouter
+NodeLine 142 34 36 LargeRouter
+NodeLine 143 34 40 LargeRouter
+NodeLine 144 36 24 LargeRouter
+NodeLine 145 36 28 LargeRouter
+NodeLine 146 36 30 LargeRouter
+NodeLine 147 36 34 LargeRouter
+NodeLine 148 36 36 LargeRouter
+NodeLine 149 36 40 LargeRouter
+NodeLine 150 40 24 LargeRouter
+NodeLine 151 40 28 LargeRouter
+NodeLine 152 40 30 LargeRouter
+NodeLine 153 40 34 LargeRouter
+NodeLine 154 40 36 LargeRouter
+NodeLine 155 40 40 LargeRouter
+NodeLine 156 42 24 LargeRouter
+NodeLine 157 42 28 LargeRouter
+NodeLine 158 42 30 LargeRouter
+NodeLine 159 42 34 LargeRouter
+NodeLine 160 42 36 LargeRouter
+NodeLine 161 42 40 LargeRouter
+NodeLine 162 46 24 LargeRouter
+NodeLine 163 46 28 LargeRouter
+NodeLine 164 46 30 LargeRouter
+NodeLine 165 46 34 LargeRouter
+NodeLine 166 46 36 LargeRouter
+NodeLine 167 46 40 LargeRouter
+NodeLine 168 2 0 UTurnRouter
+NodeLine 169 2 20 UTurnRouter
+NodeLine 170 2 22 UTurnRouter
+NodeLine 171 2 42 UTurnRouter
+NodeLine 172 6 0 UTurnRouter
+NodeLine 173 6 20 UTurnRouter
+NodeLine 174 6 22 UTurnRouter
+NodeLine 175 6 42 UTurnRouter
+NodeLine 176 8 0 UTurnRouter
+NodeLine 177 8 20 UTurnRouter
+NodeLine 178 8 22 UTurnRouter
+NodeLine 179 8 42 UTurnRouter
+NodeLine 180 12 0 UTurnRouter
+NodeLine 181 12 20 UTurnRouter
+NodeLine 182 12 22 UTurnRouter
+NodeLine 183 12 42 UTurnRouter
+NodeLine 184 14 0 UTurnRouter
+NodeLine 185 14 20 UTurnRouter
+NodeLine 186 14 22 UTurnRouter
+NodeLine 187 14 42 UTurnRouter
+NodeLine 188 18 0 UTurnRouter
+NodeLine 189 18 20 UTurnRouter
+NodeLine 190 18 22 UTurnRouter
+NodeLine 191 18 42 UTurnRouter
+NodeLine 192 20 0 UTurnRouter
+NodeLine 193 20 20 UTurnRouter
+NodeLine 194 20 22 UTurnRouter
+NodeLine 195 20 42 UTurnRouter
+NodeLine 196 24 0 UTurnRouter
+NodeLine 197 24 20 UTurnRouter
+NodeLine 198 24 22 UTurnRouter
+NodeLine 199 24 42 UTurnRouter
+NodeLine 200 30 0 UTurnRouter
+NodeLine 201 30 20 UTurnRouter
+NodeLine 202 30 22 UTurnRouter
+NodeLine 203 30 42 UTurnRouter
+NodeLine 204 34 0 UTurnRouter
+NodeLine 205 34 20 UTurnRouter
+NodeLine 206 34 22 UTurnRouter
+NodeLine 207 34 42 UTurnRouter
+NodeLine 208 36 0 UTurnRouter
+NodeLine 209 36 20 UTurnRouter
+NodeLine 210 36 22 UTurnRouter
+NodeLine 211 36 42 UTurnRouter
+NodeLine 212 40 0 UTurnRouter
+NodeLine 213 40 20 UTurnRouter
+NodeLine 214 40 22 UTurnRouter
+NodeLine 215 40 42 UTurnRouter
+NodeLine 216 42 0 UTurnRouter
+NodeLine 217 42 20 UTurnRouter
+NodeLine 218 42 22 UTurnRouter
+NodeLine 219 42 42 UTurnRouter
+NodeLine 220 46 0 UTurnRouter
+NodeLine 221 46 20 UTurnRouter
+NodeLine 222 46 22 UTurnRouter
+NodeLine 223 46 42 UTurnRouter
+NodeLine 224 0 2 UTurnRouter
+NodeLine 225 26 2 UTurnRouter
+NodeLine 226 28 2 UTurnRouter
+NodeLine 227 48 2 UTurnRouter
+NodeLine 228 0 6 UTurnRouter
+NodeLine 229 26 6 UTurnRouter
+NodeLine 230 28 6 UTurnRouter
+NodeLine 231 48 6 UTurnRouter
+NodeLine 232 0 8 UTurnRouter
+NodeLine 233 26 8 UTurnRouter
+NodeLine 234 28 8 UTurnRouter
+NodeLine 235 48 8 UTurnRouter
+NodeLine 236 0 12 UTurnRouter
+NodeLine 237 26 12 UTurnRouter
+NodeLine 238 28 12 UTurnRouter
+NodeLine 239 48 12 UTurnRouter
+NodeLine 240 0 14 UTurnRouter
+NodeLine 241 26 14 UTurnRouter
+NodeLine 242 28 14 UTurnRouter
+NodeLine 243 48 14 UTurnRouter
+NodeLine 244 0 18 UTurnRouter
+NodeLine 245 26 18 UTurnRouter
+NodeLine 246 28 18 UTurnRouter
+NodeLine 247 48 18 UTurnRouter
+NodeLine 248 0 24 UTurnRouter
+NodeLine 249 26 24 UTurnRouter
+NodeLine 250 28 24 UTurnRouter
+NodeLine 251 48 24 UTurnRouter
+NodeLine 252 0 28 UTurnRouter
+NodeLine 253 26 28 UTurnRouter
+NodeLine 254 28 28 UTurnRouter
+NodeLine 255 48 28 UTurnRouter
+NodeLine 256 0 30 UTurnRouter
+NodeLine 257 26 30 UTurnRouter
+NodeLine 258 28 30 UTurnRouter
+NodeLine 259 48 30 UTurnRouter
+NodeLine 260 0 34 UTurnRouter
+NodeLine 261 26 34 UTurnRouter
+NodeLine 262 28 34 UTurnRouter
+NodeLine 263 48 34 UTurnRouter
+NodeLine 264 0 36 UTurnRouter
+NodeLine 265 26 36 UTurnRouter
+NodeLine 266 28 36 UTurnRouter
+NodeLine 267 48 36 UTurnRouter
+NodeLine 268 0 40 UTurnRouter
+NodeLine 269 26 40 UTurnRouter
+NodeLine 270 28 40 UTurnRouter
+NodeLine 271 48 40 UTurnRouter
+NodeLine 272 4 2 SmallRouter
+NodeLine 273 2 4 SmallRouter
+NodeLine 274 4 6 SmallRouter
+NodeLine 275 6 4 SmallRouter
+NodeLine 276 4 3 MemoryController
+NodeLine 277 4 5 MemoryController
+NodeLine 278 3 4 Core
+NodeLine 279 4 14 SmallRouter
+NodeLine 280 2 16 SmallRouter
+NodeLine 281 4 18 SmallRouter
+NodeLine 282 6 16 SmallRouter
+NodeLine 283 4 15 MemoryController
+NodeLine 284 4 17 MemoryController
+NodeLine 285 3 16 Core
+NodeLine 286 4 30 SmallRouter
+NodeLine 287 2 32 SmallRouter
+NodeLine 288 4 34 SmallRouter
+NodeLine 289 6 32 SmallRouter
+NodeLine 290 4 31 MemoryController
+NodeLine 291 4 33 MemoryController
+NodeLine 292 3 32 Core
+NodeLine 293 10 2 SmallRouter
+NodeLine 294 8 4 SmallRouter
+NodeLine 295 10 6 SmallRouter
+NodeLine 296 12 4 SmallRouter
+NodeLine 297 10 3 MemoryController
+NodeLine 298 10 5 MemoryController
+NodeLine 299 9 4 Core
+NodeLine 300 10 14 SmallRouter
+NodeLine 301 8 16 SmallRouter
+NodeLine 302 10 18 SmallRouter
+NodeLine 303 12 16 SmallRouter
+NodeLine 304 10 15 MemoryController
+NodeLine 305 10 17 MemoryController
+NodeLine 306 9 16 Core
+NodeLine 307 10 30 SmallRouter
+NodeLine 308 8 32 SmallRouter
+NodeLine 309 10 34 SmallRouter
+NodeLine 310 12 32 SmallRouter
+NodeLine 311 10 31 MemoryController
+NodeLine 312 10 33 MemoryController
+NodeLine 313 9 32 Core
+NodeLine 314 16 2 SmallRouter
+NodeLine 315 14 4 SmallRouter
+NodeLine 316 16 6 SmallRouter
+NodeLine 317 18 4 SmallRouter
+NodeLine 318 16 3 MemoryController
+NodeLine 319 16 5 MemoryController
+NodeLine 320 15 4 Core
+NodeLine 321 16 14 SmallRouter
+NodeLine 322 14 16 SmallRouter
+NodeLine 323 16 18 SmallRouter
+NodeLine 324 18 16 SmallRouter
+NodeLine 325 16 15 MemoryController
+NodeLine 326 16 17 MemoryController
+NodeLine 327 15 16 Core
+NodeLine 328 16 30 SmallRouter
+NodeLine 329 14 32 SmallRouter
+NodeLine 330 16 34 SmallRouter
+NodeLine 331 18 32 SmallRouter
+NodeLine 332 16 31 MemoryController
+NodeLine 333 16 33 MemoryController
+NodeLine 334 15 32 Core
+NodeLine 335 22 2 SmallRouter
+NodeLine 336 20 4 SmallRouter
+NodeLine 337 22 6 SmallRouter
+NodeLine 338 24 4 SmallRouter
+NodeLine 339 22 3 MemoryController
+NodeLine 340 22 5 MemoryController
+NodeLine 341 21 4 Core
+NodeLine 342 22 14 SmallRouter
+NodeLine 343 20 16 SmallRouter
+NodeLine 344 22 18 SmallRouter
+NodeLine 345 24 16 SmallRouter
+NodeLine 346 22 15 UB
+NodeLine 347 22 17 UB
+NodeLine 348 21 16 Dummy
+NodeLine 349 22 30 SmallRouter
+NodeLine 350 20 32 SmallRouter
+NodeLine 351 22 34 SmallRouter
+NodeLine 352 24 32 SmallRouter
+NodeLine 353 22 31 MemoryController
+NodeLine 354 22 33 MemoryController
+NodeLine 355 21 32 Core
+NodeLine 356 32 2 SmallRouter
+NodeLine 357 30 4 SmallRouter
+NodeLine 358 32 6 SmallRouter
+NodeLine 359 34 4 SmallRouter
+NodeLine 360 32 3 MemoryController
+NodeLine 361 32 5 MemoryController
+NodeLine 362 31 4 Core
+NodeLine 363 32 14 SmallRouter
+NodeLine 364 30 16 SmallRouter
+NodeLine 365 32 18 SmallRouter
+NodeLine 366 34 16 SmallRouter
+NodeLine 367 32 15 UB
+NodeLine 368 32 17 UB
+NodeLine 369 31 16 Dummy
+NodeLine 370 32 30 SmallRouter
+NodeLine 371 30 32 SmallRouter
+NodeLine 372 32 34 SmallRouter
+NodeLine 373 34 32 SmallRouter
+NodeLine 374 32 31 MemoryController
+NodeLine 375 32 33 MemoryController
+NodeLine 376 31 32 Core
+NodeLine 377 38 2 SmallRouter
+NodeLine 378 36 4 SmallRouter
+NodeLine 379 38 6 SmallRouter
+NodeLine 380 40 4 SmallRouter
+NodeLine 381 38 3 MemoryController
+NodeLine 382 38 5 MemoryController
+NodeLine 383 37 4 Core
+NodeLine 384 38 14 SmallRouter
+NodeLine 385 36 16 SmallRouter
+NodeLine 386 38 18 SmallRouter
+NodeLine 387 40 16 SmallRouter
+NodeLine 388 38 15 MemoryController
+NodeLine 389 38 17 MemoryController
+NodeLine 390 37 16 Core
+NodeLine 391 38 30 SmallRouter
+NodeLine 392 36 32 SmallRouter
+NodeLine 393 38 34 SmallRouter
+NodeLine 394 40 32 SmallRouter
+NodeLine 395 38 31 MemoryController
+NodeLine 396 38 33 MemoryController
+NodeLine 397 37 32 Core
+NodeLine 398 44 2 SmallRouter
+NodeLine 399 42 4 SmallRouter
+NodeLine 400 44 6 SmallRouter
+NodeLine 401 46 4 SmallRouter
+NodeLine 402 44 3 MemoryController
+NodeLine 403 44 5 MemoryController
+NodeLine 404 43 4 Core
+NodeLine 405 44 14 SmallRouter
+NodeLine 406 42 16 SmallRouter
+NodeLine 407 44 18 SmallRouter
+NodeLine 408 46 16 SmallRouter
+NodeLine 409 44 15 MemoryController
+NodeLine 410 44 17 MemoryController
+NodeLine 411 43 16 Core
+NodeLine 412 44 30 SmallRouter
+NodeLine 413 42 32 SmallRouter
+NodeLine 414 44 34 SmallRouter
+NodeLine 415 46 32 SmallRouter
+NodeLine 416 44 31 MemoryController
+NodeLine 417 44 33 MemoryController
+NodeLine 418 43 32 Core
+NodeLine 419 4 8 SmallRouter
+NodeLine 420 2 10 SmallRouter
+NodeLine 421 4 12 SmallRouter
+NodeLine 422 6 10 SmallRouter
+NodeLine 423 4 9 MemoryController
+NodeLine 424 4 11 MemoryController
+NodeLine 425 5 10 Core
+NodeLine 426 4 24 SmallRouter
+NodeLine 427 2 26 SmallRouter
+NodeLine 428 4 28 SmallRouter
+NodeLine 429 6 26 SmallRouter
+NodeLine 430 4 25 MemoryController
+NodeLine 431 4 27 MemoryController
+NodeLine 432 5 26 Core
+NodeLine 433 4 36 SmallRouter
+NodeLine 434 2 38 SmallRouter
+NodeLine 435 4 40 SmallRouter
+NodeLine 436 6 38 SmallRouter
+NodeLine 437 4 37 MemoryController
+NodeLine 438 4 39 MemoryController
+NodeLine 439 5 38 Core
+NodeLine 440 10 8 SmallRouter
+NodeLine 441 8 10 SmallRouter
+NodeLine 442 10 12 SmallRouter
+NodeLine 443 12 10 SmallRouter
+NodeLine 444 10 9 MemoryController
+NodeLine 445 10 11 MemoryController
+NodeLine 446 11 10 Core
+NodeLine 447 10 24 SmallRouter
+NodeLine 448 8 26 SmallRouter
+NodeLine 449 10 28 SmallRouter
+NodeLine 450 12 26 SmallRouter
+NodeLine 451 10 25 MemoryController
+NodeLine 452 10 27 MemoryController
+NodeLine 453 11 26 Core
+NodeLine 454 10 36 SmallRouter
+NodeLine 455 8 38 SmallRouter
+NodeLine 456 10 40 SmallRouter
+NodeLine 457 12 38 SmallRouter
+NodeLine 458 10 37 MemoryController
+NodeLine 459 10 39 MemoryController
+NodeLine 460 11 38 Core
+NodeLine 461 16 8 SmallRouter
+NodeLine 462 14 10 SmallRouter
+NodeLine 463 16 12 SmallRouter
+NodeLine 464 18 10 SmallRouter
+NodeLine 465 16 9 MemoryController
+NodeLine 466 16 11 MemoryController
+NodeLine 467 17 10 Core
+NodeLine 468 16 24 SmallRouter
+NodeLine 469 14 26 SmallRouter
+NodeLine 470 16 28 SmallRouter
+NodeLine 471 18 26 SmallRouter
+NodeLine 472 16 25 MemoryController
+NodeLine 473 16 27 MemoryController
+NodeLine 474 17 26 Core
+NodeLine 475 16 36 SmallRouter
+NodeLine 476 14 38 SmallRouter
+NodeLine 477 16 40 SmallRouter
+NodeLine 478 18 38 SmallRouter
+NodeLine 479 16 37 MemoryController
+NodeLine 480 16 39 MemoryController
+NodeLine 481 17 38 Core
+NodeLine 482 22 8 SmallRouter
+NodeLine 483 20 10 SmallRouter
+NodeLine 484 22 12 SmallRouter
+NodeLine 485 24 10 SmallRouter
+NodeLine 486 22 9 MemoryController
+NodeLine 487 22 11 MemoryController
+NodeLine 488 23 10 Core
+NodeLine 489 22 24 SmallRouter
+NodeLine 490 20 26 SmallRouter
+NodeLine 491 22 28 SmallRouter
+NodeLine 492 24 26 SmallRouter
+NodeLine 493 22 25 UB
+NodeLine 494 22 27 UB
+NodeLine 495 23 26 Dummy
+NodeLine 496 22 36 SmallRouter
+NodeLine 497 20 38 SmallRouter
+NodeLine 498 22 40 SmallRouter
+NodeLine 499 24 38 SmallRouter
+NodeLine 500 22 37 MemoryController
+NodeLine 501 22 39 MemoryController
+NodeLine 502 23 38 Core
+NodeLine 503 32 8 SmallRouter
+NodeLine 504 30 10 SmallRouter
+NodeLine 505 32 12 SmallRouter
+NodeLine 506 34 10 SmallRouter
+NodeLine 507 32 9 MemoryController
+NodeLine 508 32 11 MemoryController
+NodeLine 509 33 10 Core
+NodeLine 510 32 24 SmallRouter
+NodeLine 511 30 26 SmallRouter
+NodeLine 512 32 28 SmallRouter
+NodeLine 513 34 26 SmallRouter
+NodeLine 514 32 25 UB
+NodeLine 515 32 27 UB
+NodeLine 516 33 26 Dummy
+NodeLine 517 32 36 SmallRouter
+NodeLine 518 30 38 SmallRouter
+NodeLine 519 32 40 SmallRouter
+NodeLine 520 34 38 SmallRouter
+NodeLine 521 32 37 MemoryController
+NodeLine 522 32 39 MemoryController
+NodeLine 523 33 38 Core
+NodeLine 524 38 8 SmallRouter
+NodeLine 525 36 10 SmallRouter
+NodeLine 526 38 12 SmallRouter
+NodeLine 527 40 10 SmallRouter
+NodeLine 528 38 9 MemoryController
+NodeLine 529 38 11 MemoryController
+NodeLine 530 39 10 Core
+NodeLine 531 38 24 SmallRouter
+NodeLine 532 36 26 SmallRouter
+NodeLine 533 38 28 SmallRouter
+NodeLine 534 40 26 SmallRouter
+NodeLine 535 38 25 MemoryController
+NodeLine 536 38 27 MemoryController
+NodeLine 537 39 26 Core
+NodeLine 538 38 36 SmallRouter
+NodeLine 539 36 38 SmallRouter
+NodeLine 540 38 40 SmallRouter
+NodeLine 541 40 38 SmallRouter
+NodeLine 542 38 37 MemoryController
+NodeLine 543 38 39 MemoryController
+NodeLine 544 39 38 Core
+NodeLine 545 44 8 SmallRouter
+NodeLine 546 42 10 SmallRouter
+NodeLine 547 44 12 SmallRouter
+NodeLine 548 46 10 SmallRouter
+NodeLine 549 44 9 MemoryController
+NodeLine 550 44 11 MemoryController
+NodeLine 551 45 10 Core
+NodeLine 552 44 24 SmallRouter
+NodeLine 553 42 26 SmallRouter
+NodeLine 554 44 28 SmallRouter
+NodeLine 555 46 26 SmallRouter
+NodeLine 556 44 25 MemoryController
+NodeLine 557 44 27 MemoryController
+NodeLine 558 45 26 Core
+NodeLine 559 44 36 SmallRouter
+NodeLine 560 42 38 SmallRouter
+NodeLine 561 44 40 SmallRouter
+NodeLine 562 46 38 SmallRouter
+NodeLine 563 44 37 MemoryController
+NodeLine 564 44 39 MemoryController
+NodeLine 565 45 38 Core
+# LineType SourceId Direction DestinationId
+EdgeLine 0 West 168
+EdgeLine 0 North 224
+EdgeLine 0 East 273
+EdgeLine 0 South 272
+EdgeLine 1 East 2
+EdgeLine 1 North 228
+EdgeLine 1 West 273
+EdgeLine 1 South 274
+EdgeLine 2 West 1
+EdgeLine 2 North 232
+EdgeLine 2 East 420
+EdgeLine 2 South 419
+EdgeLine 3 East 4
+EdgeLine 3 North 236
+EdgeLine 3 West 420
+EdgeLine 3 South 421
+EdgeLine 4 West 3
+EdgeLine 4 North 240
+EdgeLine 4 East 280
+EdgeLine 4 South 279
+EdgeLine 5 East 169
+EdgeLine 5 North 244
+EdgeLine 5 West 280
+EdgeLine 5 South 281
+EdgeLine 6 South 12
+EdgeLine 6 West 172
+EdgeLine 6 East 275
+EdgeLine 6 North 272
+EdgeLine 7 South 13
+EdgeLine 7 East 8
+EdgeLine 7 North 274
+EdgeLine 7 West 275
+EdgeLine 8 West 7
+EdgeLine 8 South 14
+EdgeLine 8 East 422
+EdgeLine 8 North 419
+EdgeLine 9 South 15
+EdgeLine 9 East 10
+EdgeLine 9 North 421
+EdgeLine 9 West 422
+EdgeLine 10 West 9
+EdgeLine 10 South 16
+EdgeLine 10 East 282
+EdgeLine 10 North 279
+EdgeLine 11 South 17
+EdgeLine 11 East 173
+EdgeLine 11 North 281
+EdgeLine 11 West 282
+EdgeLine 12 North 6
+EdgeLine 12 West 176
+EdgeLine 12 East 294
+EdgeLine 12 South 293
+EdgeLine 13 North 7
+EdgeLine 13 East 14
+EdgeLine 13 West 294
+EdgeLine 13 South 295
+EdgeLine 14 North 8
+EdgeLine 14 West 13
+EdgeLine 14 East 441
+EdgeLine 14 South 440
+EdgeLine 15 North 9
+EdgeLine 15 East 16
+EdgeLine 15 West 441
+EdgeLine 15 South 442
+EdgeLine 16 North 10
+EdgeLine 16 West 15
+EdgeLine 16 East 301
+EdgeLine 16 South 300
+EdgeLine 17 North 11
+EdgeLine 17 East 177
+EdgeLine 17 West 301
+EdgeLine 17 South 302
+EdgeLine 18 South 24
+EdgeLine 18 West 180
+EdgeLine 18 East 296
+EdgeLine 18 North 293
+EdgeLine 19 South 25
+EdgeLine 19 East 20
+EdgeLine 19 North 295
+EdgeLine 19 West 296
+EdgeLine 20 West 19
+EdgeLine 20 South 26
+EdgeLine 20 East 443
+EdgeLine 20 North 440
+EdgeLine 21 South 27
+EdgeLine 21 East 22
+EdgeLine 21 North 442
+EdgeLine 21 West 443
+EdgeLine 22 West 21
+EdgeLine 22 South 28
+EdgeLine 22 East 303
+EdgeLine 22 North 300
+EdgeLine 23 South 29
+EdgeLine 23 East 181
+EdgeLine 23 North 302
+EdgeLine 23 West 303
+EdgeLine 24 North 18
+EdgeLine 24 West 184
+EdgeLine 24 East 315
+EdgeLine 24 South 314
+EdgeLine 25 North 19
+EdgeLine 25 East 26
+EdgeLine 25 West 315
+EdgeLine 25 South 316
+EdgeLine 26 North 20
+EdgeLine 26 West 25
+EdgeLine 26 East 462
+EdgeLine 26 South 461
+EdgeLine 27 North 21
+EdgeLine 27 East 28
+EdgeLine 27 West 462
+EdgeLine 27 South 463
+EdgeLine 28 North 22
+EdgeLine 28 West 27
+EdgeLine 28 East 322
+EdgeLine 28 South 321
+EdgeLine 29 North 23
+EdgeLine 29 East 185
+EdgeLine 29 West 322
+EdgeLine 29 South 323
+EdgeLine 30 South 36
+EdgeLine 30 West 188
+EdgeLine 30 East 317
+EdgeLine 30 North 314
+EdgeLine 31 South 37
+EdgeLine 31 East 32
+EdgeLine 31 North 316
+EdgeLine 31 West 317
+EdgeLine 32 West 31
+EdgeLine 32 South 38
+EdgeLine 32 East 464
+EdgeLine 32 North 461
+EdgeLine 33 South 39
+EdgeLine 33 East 34
+EdgeLine 33 North 463
+EdgeLine 33 West 464
+EdgeLine 34 West 33
+EdgeLine 34 South 40
+EdgeLine 34 East 324
+EdgeLine 34 North 321
+EdgeLine 35 South 41
+EdgeLine 35 East 189
+EdgeLine 35 North 323
+EdgeLine 35 West 324
+EdgeLine 36 North 30
+EdgeLine 36 West 192
+EdgeLine 36 East 336
+EdgeLine 36 South 335
+EdgeLine 37 North 31
+EdgeLine 37 East 38
+EdgeLine 37 West 336
+EdgeLine 37 South 337
+EdgeLine 38 North 32
+EdgeLine 38 West 37
+EdgeLine 38 East 483
+EdgeLine 38 South 482
+EdgeLine 39 North 33
+EdgeLine 39 East 40
+EdgeLine 39 West 483
+EdgeLine 39 South 484
+EdgeLine 40 North 34
+EdgeLine 40 West 39
+EdgeLine 40 East 343
+EdgeLine 40 South 342
+EdgeLine 41 North 35
+EdgeLine 41 East 193
+EdgeLine 41 West 343
+EdgeLine 41 South 344
+EdgeLine 42 West 196
+EdgeLine 42 South 225
+EdgeLine 42 East 338
+EdgeLine 42 North 335
+EdgeLine 43 East 44
+EdgeLine 43 South 229
+EdgeLine 43 North 337
+EdgeLine 43 West 338
+EdgeLine 44 West 43
+EdgeLine 44 South 233
+EdgeLine 44 East 485
+EdgeLine 44 North 482
+EdgeLine 45 East 46
+EdgeLine 45 South 237
+EdgeLine 45 North 484
+EdgeLine 45 West 485
+EdgeLine 46 West 45
+EdgeLine 46 South 241
+EdgeLine 46 East 345
+EdgeLine 46 North 342
+EdgeLine 47 East 197
+EdgeLine 47 South 245
+EdgeLine 47 North 344
+EdgeLine 47 West 345
+EdgeLine 48 West 170
+EdgeLine 48 North 248
+EdgeLine 48 East 427
+EdgeLine 48 South 426
+EdgeLine 49 East 50
+EdgeLine 49 North 252
+EdgeLine 49 West 427
+EdgeLine 49 South 428
+EdgeLine 50 West 49
+EdgeLine 50 North 256
+EdgeLine 50 East 287
+EdgeLine 50 South 286
+EdgeLine 51 East 52
+EdgeLine 51 North 260
+EdgeLine 51 West 287
+EdgeLine 51 South 288
+EdgeLine 52 West 51
+EdgeLine 52 North 264
+EdgeLine 52 East 434
+EdgeLine 52 South 433
+EdgeLine 53 East 171
+EdgeLine 53 North 268
+EdgeLine 53 West 434
+EdgeLine 53 South 435
+EdgeLine 54 South 60
+EdgeLine 54 West 174
+EdgeLine 54 East 429
+EdgeLine 54 North 426
+EdgeLine 55 South 61
+EdgeLine 55 East 56
+EdgeLine 55 North 428
+EdgeLine 55 West 429
+EdgeLine 56 West 55
+EdgeLine 56 South 62
+EdgeLine 56 East 289
+EdgeLine 56 North 286
+EdgeLine 57 South 63
+EdgeLine 57 East 58
+EdgeLine 57 North 288
+EdgeLine 57 West 289
+EdgeLine 58 West 57
+EdgeLine 58 South 64
+EdgeLine 58 East 436
+EdgeLine 58 North 433
+EdgeLine 59 South 65
+EdgeLine 59 East 175
+EdgeLine 59 North 435
+EdgeLine 59 West 436
+EdgeLine 60 North 54
+EdgeLine 60 West 178
+EdgeLine 60 East 448
+EdgeLine 60 South 447
+EdgeLine 61 North 55
+EdgeLine 61 East 62
+EdgeLine 61 West 448
+EdgeLine 61 South 449
+EdgeLine 62 North 56
+EdgeLine 62 West 61
+EdgeLine 62 East 308
+EdgeLine 62 South 307
+EdgeLine 63 North 57
+EdgeLine 63 East 64
+EdgeLine 63 West 308
+EdgeLine 63 South 309
+EdgeLine 64 North 58
+EdgeLine 64 West 63
+EdgeLine 64 East 455
+EdgeLine 64 South 454
+EdgeLine 65 North 59
+EdgeLine 65 East 179
+EdgeLine 65 West 455
+EdgeLine 65 South 456
+EdgeLine 66 South 72
+EdgeLine 66 West 182
+EdgeLine 66 East 450
+EdgeLine 66 North 447
+EdgeLine 67 South 73
+EdgeLine 67 East 68
+EdgeLine 67 North 449
+EdgeLine 67 West 450
+EdgeLine 68 West 67
+EdgeLine 68 South 74
+EdgeLine 68 East 310
+EdgeLine 68 North 307
+EdgeLine 69 South 75
+EdgeLine 69 East 70
+EdgeLine 69 North 309
+EdgeLine 69 West 310
+EdgeLine 70 West 69
+EdgeLine 70 South 76
+EdgeLine 70 East 457
+EdgeLine 70 North 454
+EdgeLine 71 South 77
+EdgeLine 71 East 183
+EdgeLine 71 North 456
+EdgeLine 71 West 457
+EdgeLine 72 North 66
+EdgeLine 72 West 186
+EdgeLine 72 East 469
+EdgeLine 72 South 468
+EdgeLine 73 North 67
+EdgeLine 73 East 74
+EdgeLine 73 West 469
+EdgeLine 73 South 470
+EdgeLine 74 North 68
+EdgeLine 74 West 73
+EdgeLine 74 East 329
+EdgeLine 74 South 328
+EdgeLine 75 North 69
+EdgeLine 75 East 76
+EdgeLine 75 West 329
+EdgeLine 75 South 330
+EdgeLine 76 North 70
+EdgeLine 76 West 75
+EdgeLine 76 East 476
+EdgeLine 76 South 475
+EdgeLine 77 North 71
+EdgeLine 77 East 187
+EdgeLine 77 West 476
+EdgeLine 77 South 477
+EdgeLine 78 South 84
+EdgeLine 78 West 190
+EdgeLine 78 East 471
+EdgeLine 78 North 468
+EdgeLine 79 South 85
+EdgeLine 79 East 80
+EdgeLine 79 North 470
+EdgeLine 79 West 471
+EdgeLine 80 West 79
+EdgeLine 80 South 86
+EdgeLine 80 East 331
+EdgeLine 80 North 328
+EdgeLine 81 South 87
+EdgeLine 81 East 82
+EdgeLine 81 North 330
+EdgeLine 81 West 331
+EdgeLine 82 West 81
+EdgeLine 82 South 88
+EdgeLine 82 East 478
+EdgeLine 82 North 475
+EdgeLine 83 South 89
+EdgeLine 83 East 191
+EdgeLine 83 North 477
+EdgeLine 83 West 478
+EdgeLine 84 North 78
+EdgeLine 84 West 194
+EdgeLine 84 East 490
+EdgeLine 84 South 489
+EdgeLine 85 North 79
+EdgeLine 85 East 86
+EdgeLine 85 West 490
+EdgeLine 85 South 491
+EdgeLine 86 North 80
+EdgeLine 86 West 85
+EdgeLine 86 East 350
+EdgeLine 86 South 349
+EdgeLine 87 North 81
+EdgeLine 87 East 88
+EdgeLine 87 West 350
+EdgeLine 87 South 351
+EdgeLine 88 North 82
+EdgeLine 88 West 87
+EdgeLine 88 East 497
+EdgeLine 88 South 496
+EdgeLine 89 North 83
+EdgeLine 89 East 195
+EdgeLine 89 West 497
+EdgeLine 89 South 498
+EdgeLine 90 West 198
+EdgeLine 90 South 249
+EdgeLine 90 East 492
+EdgeLine 90 North 489
+EdgeLine 91 East 92
+EdgeLine 91 South 253
+EdgeLine 91 North 491
+EdgeLine 91 West 492
+EdgeLine 92 West 91
+EdgeLine 92 South 257
+EdgeLine 92 East 352
+EdgeLine 92 North 349
+EdgeLine 93 East 94
+EdgeLine 93 South 261
+EdgeLine 93 North 351
+EdgeLine 93 West 352
+EdgeLine 94 West 93
+EdgeLine 94 South 265
+EdgeLine 94 East 499
+EdgeLine 94 North 496
+EdgeLine 95 East 199
+EdgeLine 95 South 269
+EdgeLine 95 North 498
+EdgeLine 95 West 499
+EdgeLine 96 West 200
+EdgeLine 96 North 226
+EdgeLine 96 East 357
+EdgeLine 96 South 356
+EdgeLine 97 East 98
+EdgeLine 97 North 230
+EdgeLine 97 West 357
+EdgeLine 97 South 358
+EdgeLine 98 West 97
+EdgeLine 98 North 234
+EdgeLine 98 East 504
+EdgeLine 98 South 503
+EdgeLine 99 East 100
+EdgeLine 99 North 238
+EdgeLine 99 West 504
+EdgeLine 99 South 505
+EdgeLine 100 West 99
+EdgeLine 100 North 242
+EdgeLine 100 East 364
+EdgeLine 100 South 363
+EdgeLine 101 East 201
+EdgeLine 101 North 246
+EdgeLine 101 West 364
+EdgeLine 101 South 365
+EdgeLine 102 South 108
+EdgeLine 102 West 204
+EdgeLine 102 East 359
+EdgeLine 102 North 356
+EdgeLine 103 South 109
+EdgeLine 103 East 104
+EdgeLine 103 North 358
+EdgeLine 103 West 359
+EdgeLine 104 West 103
+EdgeLine 104 South 110
+EdgeLine 104 East 506
+EdgeLine 104 North 503
+EdgeLine 105 South 111
+EdgeLine 105 East 106
+EdgeLine 105 North 505
+EdgeLine 105 West 506
+EdgeLine 106 West 105
+EdgeLine 106 South 112
+EdgeLine 106 East 366
+EdgeLine 106 North 363
+EdgeLine 107 South 113
+EdgeLine 107 East 205
+EdgeLine 107 North 365
+EdgeLine 107 West 366
+EdgeLine 108 North 102
+EdgeLine 108 West 208
+EdgeLine 108 East 378
+EdgeLine 108 South 377
+EdgeLine 109 North 103
+EdgeLine 109 East 110
+EdgeLine 109 West 378
+EdgeLine 109 South 379
+EdgeLine 110 North 104
+EdgeLine 110 West 109
+EdgeLine 110 East 525
+EdgeLine 110 South 524
+EdgeLine 111 North 105
+EdgeLine 111 East 112
+EdgeLine 111 West 525
+EdgeLine 111 South 526
+EdgeLine 112 North 106
+EdgeLine 112 West 111
+EdgeLine 112 East 385
+EdgeLine 112 South 384
+EdgeLine 113 North 107
+EdgeLine 113 East 209
+EdgeLine 113 West 385
+EdgeLine 113 South 386
+EdgeLine 114 South 120
+EdgeLine 114 West 212
+EdgeLine 114 East 380
+EdgeLine 114 North 377
+EdgeLine 115 South 121
+EdgeLine 115 East 116
+EdgeLine 115 North 379
+EdgeLine 115 West 380
+EdgeLine 116 West 115
+EdgeLine 116 South 122
+EdgeLine 116 East 527
+EdgeLine 116 North 524
+EdgeLine 117 South 123
+EdgeLine 117 East 118
+EdgeLine 117 North 526
+EdgeLine 117 West 527
+EdgeLine 118 West 117
+EdgeLine 118 South 124
+EdgeLine 118 East 387
+EdgeLine 118 North 384
+EdgeLine 119 South 125
+EdgeLine 119 East 213
+EdgeLine 119 North 386
+EdgeLine 119 West 387
+EdgeLine 120 North 114
+EdgeLine 120 West 216
+EdgeLine 120 East 399
+EdgeLine 120 South 398
+EdgeLine 121 North 115
+EdgeLine 121 East 122
+EdgeLine 121 West 399
+EdgeLine 121 South 400
+EdgeLine 122 North 116
+EdgeLine 122 West 121
+EdgeLine 122 East 546
+EdgeLine 122 South 545
+EdgeLine 123 North 117
+EdgeLine 123 East 124
+EdgeLine 123 West 546
+EdgeLine 123 South 547
+EdgeLine 124 North 118
+EdgeLine 124 West 123
+EdgeLine 124 East 406
+EdgeLine 124 South 405
+EdgeLine 125 North 119
+EdgeLine 125 East 217
+EdgeLine 125 West 406
+EdgeLine 125 South 407
+EdgeLine 126 West 220
+EdgeLine 126 South 227
+EdgeLine 126 East 401
+EdgeLine 126 North 398
+EdgeLine 127 East 128
+EdgeLine 127 South 231
+EdgeLine 127 North 400
+EdgeLine 127 West 401
+EdgeLine 128 West 127
+EdgeLine 128 South 235
+EdgeLine 128 East 548
+EdgeLine 128 North 545
+EdgeLine 129 East 130
+EdgeLine 129 South 239
+EdgeLine 129 North 547
+EdgeLine 129 West 548
+EdgeLine 130 West 129
+EdgeLine 130 South 243
+EdgeLine 130 East 408
+EdgeLine 130 North 405
+EdgeLine 131 East 221
+EdgeLine 131 South 247
+EdgeLine 131 North 407
+EdgeLine 131 West 408
+EdgeLine 132 West 202
+EdgeLine 132 North 250
+EdgeLine 132 East 511
+EdgeLine 132 South 510
+EdgeLine 133 East 134
+EdgeLine 133 North 254
+EdgeLine 133 West 511
+EdgeLine 133 South 512
+EdgeLine 134 West 133
+EdgeLine 134 North 258
+EdgeLine 134 East 371
+EdgeLine 134 South 370
+EdgeLine 135 East 136
+EdgeLine 135 North 262
+EdgeLine 135 West 371
+EdgeLine 135 South 372
+EdgeLine 136 West 135
+EdgeLine 136 North 266
+EdgeLine 136 East 518
+EdgeLine 136 South 517
+EdgeLine 137 East 203
+EdgeLine 137 North 270
+EdgeLine 137 West 518
+EdgeLine 137 South 519
+EdgeLine 138 South 144
+EdgeLine 138 West 206
+EdgeLine 138 East 513
+EdgeLine 138 North 510
+EdgeLine 139 South 145
+EdgeLine 139 East 140
+EdgeLine 139 North 512
+EdgeLine 139 West 513
+EdgeLine 140 West 139
+EdgeLine 140 South 146
+EdgeLine 140 East 373
+EdgeLine 140 North 370
+EdgeLine 141 South 147
+EdgeLine 141 East 142
+EdgeLine 141 North 372
+EdgeLine 141 West 373
+EdgeLine 142 West 141
+EdgeLine 142 South 148
+EdgeLine 142 East 520
+EdgeLine 142 North 517
+EdgeLine 143 South 149
+EdgeLine 143 East 207
+EdgeLine 143 North 519
+EdgeLine 143 West 520
+EdgeLine 144 North 138
+EdgeLine 144 West 210
+EdgeLine 144 East 532
+EdgeLine 144 South 531
+EdgeLine 145 North 139
+EdgeLine 145 East 146
+EdgeLine 145 West 532
+EdgeLine 145 South 533
+EdgeLine 146 North 140
+EdgeLine 146 West 145
+EdgeLine 146 East 392
+EdgeLine 146 South 391
+EdgeLine 147 North 141
+EdgeLine 147 East 148
+EdgeLine 147 West 392
+EdgeLine 147 South 393
+EdgeLine 148 North 142
+EdgeLine 148 West 147
+EdgeLine 148 East 539
+EdgeLine 148 South 538
+EdgeLine 149 North 143
+EdgeLine 149 East 211
+EdgeLine 149 West 539
+EdgeLine 149 South 540
+EdgeLine 150 South 156
+EdgeLine 150 West 214
+EdgeLine 150 East 534
+EdgeLine 150 North 531
+EdgeLine 151 South 157
+EdgeLine 151 East 152
+EdgeLine 151 North 533
+EdgeLine 151 West 534
+EdgeLine 152 West 151
+EdgeLine 152 South 158
+EdgeLine 152 East 394
+EdgeLine 152 North 391
+EdgeLine 153 South 159
+EdgeLine 153 East 154
+EdgeLine 153 North 393
+EdgeLine 153 West 394
+EdgeLine 154 West 153
+EdgeLine 154 South 160
+EdgeLine 154 East 541
+EdgeLine 154 North 538
+EdgeLine 155 South 161
+EdgeLine 155 East 215
+EdgeLine 155 North 540
+EdgeLine 155 West 541
+EdgeLine 156 North 150
+EdgeLine 156 West 218
+EdgeLine 156 East 553
+EdgeLine 156 South 552
+EdgeLine 157 North 151
+EdgeLine 157 East 158
+EdgeLine 157 West 553
+EdgeLine 157 South 554
+EdgeLine 158 North 152
+EdgeLine 158 West 157
+EdgeLine 158 East 413
+EdgeLine 158 South 412
+EdgeLine 159 North 153
+EdgeLine 159 East 160
+EdgeLine 159 West 413
+EdgeLine 159 South 414
+EdgeLine 160 North 154
+EdgeLine 160 West 159
+EdgeLine 160 East 560
+EdgeLine 160 South 559
+EdgeLine 161 North 155
+EdgeLine 161 East 219
+EdgeLine 161 West 560
+EdgeLine 161 South 561
+EdgeLine 162 West 222
+EdgeLine 162 South 251
+EdgeLine 162 East 555
+EdgeLine 162 North 552
+EdgeLine 163 East 164
+EdgeLine 163 South 255
+EdgeLine 163 North 554
+EdgeLine 163 West 555
+EdgeLine 164 West 163
+EdgeLine 164 South 259
+EdgeLine 164 East 415
+EdgeLine 164 North 412
+EdgeLine 165 East 166
+EdgeLine 165 South 263
+EdgeLine 165 North 414
+EdgeLine 165 West 415
+EdgeLine 166 West 165
+EdgeLine 166 South 267
+EdgeLine 166 East 562
+EdgeLine 166 North 559
+EdgeLine 167 East 223
+EdgeLine 167 South 271
+EdgeLine 167 North 561
+EdgeLine 167 West 562
+EdgeLine 168 East 0
+EdgeLine 169 West 5
+EdgeLine 169 East 170
+EdgeLine 170 East 48
+EdgeLine 170 West 169
+EdgeLine 171 West 53
+EdgeLine 172 East 6
+EdgeLine 173 West 11
+EdgeLine 173 East 174
+EdgeLine 174 East 54
+EdgeLine 174 West 173
+EdgeLine 175 West 59
+EdgeLine 176 East 12
+EdgeLine 177 West 17
+EdgeLine 177 East 178
+EdgeLine 178 East 60
+EdgeLine 178 West 177
+EdgeLine 179 West 65
+EdgeLine 180 East 18
+EdgeLine 181 West 23
+EdgeLine 181 East 182
+EdgeLine 182 East 66
+EdgeLine 182 West 181
+EdgeLine 183 West 71
+EdgeLine 184 East 24
+EdgeLine 185 West 29
+EdgeLine 185 East 186
+EdgeLine 186 East 72
+EdgeLine 186 West 185
+EdgeLine 187 West 77
+EdgeLine 188 East 30
+EdgeLine 189 West 35
+EdgeLine 189 East 190
+EdgeLine 190 East 78
+EdgeLine 190 West 189
+EdgeLine 191 West 83
+EdgeLine 192 East 36
+EdgeLine 193 West 41
+EdgeLine 193 East 194
+EdgeLine 194 East 84
+EdgeLine 194 West 193
+EdgeLine 195 West 89
+EdgeLine 196 East 42
+EdgeLine 197 West 47
+EdgeLine 197 East 198
+EdgeLine 198 East 90
+EdgeLine 198 West 197
+EdgeLine 199 West 95
+EdgeLine 200 East 96
+EdgeLine 201 West 101
+EdgeLine 201 East 202
+EdgeLine 202 East 132
+EdgeLine 202 West 201
+EdgeLine 203 West 137
+EdgeLine 204 East 102
+EdgeLine 205 West 107
+EdgeLine 205 East 206
+EdgeLine 206 East 138
+EdgeLine 206 West 205
+EdgeLine 207 West 143
+EdgeLine 208 East 108
+EdgeLine 209 West 113
+EdgeLine 209 East 210
+EdgeLine 210 East 144
+EdgeLine 210 West 209
+EdgeLine 211 West 149
+EdgeLine 212 East 114
+EdgeLine 213 West 119
+EdgeLine 213 East 214
+EdgeLine 214 East 150
+EdgeLine 214 West 213
+EdgeLine 215 West 155
+EdgeLine 216 East 120
+EdgeLine 217 West 125
+EdgeLine 217 East 218
+EdgeLine 218 East 156
+EdgeLine 218 West 217
+EdgeLine 219 West 161
+EdgeLine 220 East 126
+EdgeLine 221 West 131
+EdgeLine 221 East 222
+EdgeLine 222 East 162
+EdgeLine 222 West 221
+EdgeLine 223 West 167
+EdgeLine 224 South 0
+EdgeLine 225 North 42
+EdgeLine 225 South 226
+EdgeLine 226 South 96
+EdgeLine 226 North 225
+EdgeLine 227 North 126
+EdgeLine 228 South 1
+EdgeLine 229 North 43
+EdgeLine 229 South 230
+EdgeLine 230 South 97
+EdgeLine 230 North 229
+EdgeLine 231 North 127
+EdgeLine 232 South 2
+EdgeLine 233 North 44
+EdgeLine 233 South 234
+EdgeLine 234 South 98
+EdgeLine 234 North 233
+EdgeLine 235 North 128
+EdgeLine 236 South 3
+EdgeLine 237 North 45
+EdgeLine 237 South 238
+EdgeLine 238 South 99
+EdgeLine 238 North 237
+EdgeLine 239 North 129
+EdgeLine 240 South 4
+EdgeLine 241 North 46
+EdgeLine 241 South 242
+EdgeLine 242 South 100
+EdgeLine 242 North 241
+EdgeLine 243 North 130
+EdgeLine 244 South 5
+EdgeLine 245 North 47
+EdgeLine 245 South 246
+EdgeLine 246 South 101
+EdgeLine 246 North 245
+EdgeLine 247 North 131
+EdgeLine 248 South 48
+EdgeLine 249 North 90
+EdgeLine 249 South 250
+EdgeLine 250 South 132
+EdgeLine 250 North 249
+EdgeLine 251 North 162
+EdgeLine 252 South 49
+EdgeLine 253 North 91
+EdgeLine 253 South 254
+EdgeLine 254 South 133
+EdgeLine 254 North 253
+EdgeLine 255 North 163
+EdgeLine 256 South 50
+EdgeLine 257 North 92
+EdgeLine 257 South 258
+EdgeLine 258 South 134
+EdgeLine 258 North 257
+EdgeLine 259 North 164
+EdgeLine 260 South 51
+EdgeLine 261 North 93
+EdgeLine 261 South 262
+EdgeLine 262 South 135
+EdgeLine 262 North 261
+EdgeLine 263 North 165
+EdgeLine 264 South 52
+EdgeLine 265 North 94
+EdgeLine 265 South 266
+EdgeLine 266 South 136
+EdgeLine 266 North 265
+EdgeLine 267 North 166
+EdgeLine 268 South 53
+EdgeLine 269 North 95
+EdgeLine 269 South 270
+EdgeLine 270 South 137
+EdgeLine 270 North 269
+EdgeLine 271 North 167
+EdgeLine 272 South 6
+EdgeLine 272 North 0
+EdgeLine 272 East 276
+EdgeLine 273 West 0
+EdgeLine 273 East 1
+EdgeLine 273 South 278
+EdgeLine 274 North 1
+EdgeLine 274 South 7
+EdgeLine 274 West 277
+EdgeLine 275 East 7
+EdgeLine 275 West 6
+EdgeLine 276 West 272
+EdgeLine 277 East 274
+EdgeLine 278 North 273
+EdgeLine 279 South 10
+EdgeLine 279 North 4
+EdgeLine 279 East 283
+EdgeLine 280 West 4
+EdgeLine 280 East 5
+EdgeLine 280 South 285
+EdgeLine 281 North 5
+EdgeLine 281 South 11
+EdgeLine 281 West 284
+EdgeLine 282 East 11
+EdgeLine 282 West 10
+EdgeLine 283 West 279
+EdgeLine 284 East 281
+EdgeLine 285 North 280
+EdgeLine 286 South 56
+EdgeLine 286 North 50
+EdgeLine 286 East 290
+EdgeLine 287 West 50
+EdgeLine 287 East 51
+EdgeLine 287 South 292
+EdgeLine 288 North 51
+EdgeLine 288 South 57
+EdgeLine 288 West 291
+EdgeLine 289 East 57
+EdgeLine 289 West 56
+EdgeLine 290 West 286
+EdgeLine 291 East 288
+EdgeLine 292 North 287
+EdgeLine 293 South 18
+EdgeLine 293 North 12
+EdgeLine 293 East 297
+EdgeLine 294 West 12
+EdgeLine 294 East 13
+EdgeLine 294 South 299
+EdgeLine 295 North 13
+EdgeLine 295 South 19
+EdgeLine 295 West 298
+EdgeLine 296 East 19
+EdgeLine 296 West 18
+EdgeLine 297 West 293
+EdgeLine 298 East 295
+EdgeLine 299 North 294
+EdgeLine 300 South 22
+EdgeLine 300 North 16
+EdgeLine 300 East 304
+EdgeLine 301 West 16
+EdgeLine 301 East 17
+EdgeLine 301 South 306
+EdgeLine 302 North 17
+EdgeLine 302 South 23
+EdgeLine 302 West 305
+EdgeLine 303 East 23
+EdgeLine 303 West 22
+EdgeLine 304 West 300
+EdgeLine 305 East 302
+EdgeLine 306 North 301
+EdgeLine 307 South 68
+EdgeLine 307 North 62
+EdgeLine 307 East 311
+EdgeLine 308 West 62
+EdgeLine 308 East 63
+EdgeLine 308 South 313
+EdgeLine 309 North 63
+EdgeLine 309 South 69
+EdgeLine 309 West 312
+EdgeLine 310 East 69
+EdgeLine 310 West 68
+EdgeLine 311 West 307
+EdgeLine 312 East 309
+EdgeLine 313 North 308
+EdgeLine 314 South 30
+EdgeLine 314 North 24
+EdgeLine 314 East 318
+EdgeLine 315 West 24
+EdgeLine 315 East 25
+EdgeLine 315 South 320
+EdgeLine 316 North 25
+EdgeLine 316 South 31
+EdgeLine 316 West 319
+EdgeLine 317 East 31
+EdgeLine 317 West 30
+EdgeLine 318 West 314
+EdgeLine 319 East 316
+EdgeLine 320 North 315
+EdgeLine 321 South 34
+EdgeLine 321 North 28
+EdgeLine 321 East 325
+EdgeLine 322 West 28
+EdgeLine 322 East 29
+EdgeLine 322 South 327
+EdgeLine 323 North 29
+EdgeLine 323 South 35
+EdgeLine 323 West 326
+EdgeLine 324 East 35
+EdgeLine 324 West 34
+EdgeLine 325 West 321
+EdgeLine 326 East 323
+EdgeLine 327 North 322
+EdgeLine 328 South 80
+EdgeLine 328 North 74
+EdgeLine 328 East 332
+EdgeLine 329 West 74
+EdgeLine 329 East 75
+EdgeLine 329 South 334
+EdgeLine 330 North 75
+EdgeLine 330 South 81
+EdgeLine 330 West 333
+EdgeLine 331 East 81
+EdgeLine 331 West 80
+EdgeLine 332 West 328
+EdgeLine 333 East 330
+EdgeLine 334 North 329
+EdgeLine 335 South 42
+EdgeLine 335 North 36
+EdgeLine 335 East 339
+EdgeLine 336 West 36
+EdgeLine 336 East 37
+EdgeLine 336 South 341
+EdgeLine 337 North 37
+EdgeLine 337 South 43
+EdgeLine 337 West 340
+EdgeLine 338 East 43
+EdgeLine 338 West 42
+EdgeLine 339 West 335
+EdgeLine 340 East 337
+EdgeLine 341 North 336
+EdgeLine 342 South 46
+EdgeLine 342 North 40
+EdgeLine 342 East 346
+EdgeLine 343 West 40
+EdgeLine 343 East 41
+EdgeLine 343 South 348
+EdgeLine 344 North 41
+EdgeLine 344 South 47
+EdgeLine 344 West 347
+EdgeLine 345 East 47
+EdgeLine 345 West 46
+EdgeLine 346 West 342
+EdgeLine 347 East 344
+EdgeLine 348 North 343
+EdgeLine 349 South 92
+EdgeLine 349 North 86
+EdgeLine 349 East 353
+EdgeLine 350 West 86
+EdgeLine 350 East 87
+EdgeLine 350 South 355
+EdgeLine 351 North 87
+EdgeLine 351 South 93
+EdgeLine 351 West 354
+EdgeLine 352 East 93
+EdgeLine 352 West 92
+EdgeLine 353 West 349
+EdgeLine 354 East 351
+EdgeLine 355 North 350
+EdgeLine 356 South 102
+EdgeLine 356 North 96
+EdgeLine 356 East 360
+EdgeLine 357 West 96
+EdgeLine 357 East 97
+EdgeLine 357 South 362
+EdgeLine 358 North 97
+EdgeLine 358 South 103
+EdgeLine 358 West 361
+EdgeLine 359 East 103
+EdgeLine 359 West 102
+EdgeLine 360 West 356
+EdgeLine 361 East 358
+EdgeLine 362 North 357
+EdgeLine 363 South 106
+EdgeLine 363 North 100
+EdgeLine 363 East 367
+EdgeLine 364 West 100
+EdgeLine 364 East 101
+EdgeLine 364 South 369
+EdgeLine 365 North 101
+EdgeLine 365 South 107
+EdgeLine 365 West 368
+EdgeLine 366 East 107
+EdgeLine 366 West 106
+EdgeLine 367 West 363
+EdgeLine 368 East 365
+EdgeLine 369 North 364
+EdgeLine 370 South 140
+EdgeLine 370 North 134
+EdgeLine 370 East 374
+EdgeLine 371 West 134
+EdgeLine 371 East 135
+EdgeLine 371 South 376
+EdgeLine 372 North 135
+EdgeLine 372 South 141
+EdgeLine 372 West 375
+EdgeLine 373 East 141
+EdgeLine 373 West 140
+EdgeLine 374 West 370
+EdgeLine 375 East 372
+EdgeLine 376 North 371
+EdgeLine 377 South 114
+EdgeLine 377 North 108
+EdgeLine 377 East 381
+EdgeLine 378 West 108
+EdgeLine 378 East 109
+EdgeLine 378 South 383
+EdgeLine 379 North 109
+EdgeLine 379 South 115
+EdgeLine 379 West 382
+EdgeLine 380 East 115
+EdgeLine 380 West 114
+EdgeLine 381 West 377
+EdgeLine 382 East 379
+EdgeLine 383 North 378
+EdgeLine 384 South 118
+EdgeLine 384 North 112
+EdgeLine 384 East 388
+EdgeLine 385 West 112
+EdgeLine 385 East 113
+EdgeLine 385 South 390
+EdgeLine 386 North 113
+EdgeLine 386 South 119
+EdgeLine 386 West 389
+EdgeLine 387 East 119
+EdgeLine 387 West 118
+EdgeLine 388 West 384
+EdgeLine 389 East 386
+EdgeLine 390 North 385
+EdgeLine 391 South 152
+EdgeLine 391 North 146
+EdgeLine 391 East 395
+EdgeLine 392 West 146
+EdgeLine 392 East 147
+EdgeLine 392 South 397
+EdgeLine 393 North 147
+EdgeLine 393 South 153
+EdgeLine 393 West 396
+EdgeLine 394 East 153
+EdgeLine 394 West 152
+EdgeLine 395 West 391
+EdgeLine 396 East 393
+EdgeLine 397 North 392
+EdgeLine 398 South 126
+EdgeLine 398 North 120
+EdgeLine 398 East 402
+EdgeLine 399 West 120
+EdgeLine 399 East 121
+EdgeLine 399 South 404
+EdgeLine 400 North 121
+EdgeLine 400 South 127
+EdgeLine 400 West 403
+EdgeLine 401 East 127
+EdgeLine 401 West 126
+EdgeLine 402 West 398
+EdgeLine 403 East 400
+EdgeLine 404 North 399
+EdgeLine 405 South 130
+EdgeLine 405 North 124
+EdgeLine 405 East 409
+EdgeLine 406 West 124
+EdgeLine 406 East 125
+EdgeLine 406 South 411
+EdgeLine 407 North 125
+EdgeLine 407 South 131
+EdgeLine 407 West 410
+EdgeLine 408 East 131
+EdgeLine 408 West 130
+EdgeLine 409 West 405
+EdgeLine 410 East 407
+EdgeLine 411 North 406
+EdgeLine 412 South 164
+EdgeLine 412 North 158
+EdgeLine 412 East 416
+EdgeLine 413 West 158
+EdgeLine 413 East 159
+EdgeLine 413 South 418
+EdgeLine 414 North 159
+EdgeLine 414 South 165
+EdgeLine 414 West 417
+EdgeLine 415 East 165
+EdgeLine 415 West 164
+EdgeLine 416 West 412
+EdgeLine 417 East 414
+EdgeLine 418 North 413
+EdgeLine 419 South 8
+EdgeLine 419 North 2
+EdgeLine 419 East 423
+EdgeLine 420 West 2
+EdgeLine 420 East 3
+EdgeLine 421 North 3
+EdgeLine 421 South 9
+EdgeLine 421 West 424
+EdgeLine 422 East 9
+EdgeLine 422 West 8
+EdgeLine 422 North 425
+EdgeLine 423 West 419
+EdgeLine 424 East 421
+EdgeLine 425 South 422
+EdgeLine 426 South 54
+EdgeLine 426 North 48
+EdgeLine 426 East 430
+EdgeLine 427 West 48
+EdgeLine 427 East 49
+EdgeLine 428 North 49
+EdgeLine 428 South 55
+EdgeLine 428 West 431
+EdgeLine 429 East 55
+EdgeLine 429 West 54
+EdgeLine 429 North 432
+EdgeLine 430 West 426
+EdgeLine 431 East 428
+EdgeLine 432 South 429
+EdgeLine 433 South 58
+EdgeLine 433 North 52
+EdgeLine 433 East 437
+EdgeLine 434 West 52
+EdgeLine 434 East 53
+EdgeLine 435 North 53
+EdgeLine 435 South 59
+EdgeLine 435 West 438
+EdgeLine 436 East 59
+EdgeLine 436 West 58
+EdgeLine 436 North 439
+EdgeLine 437 West 433
+EdgeLine 438 East 435
+EdgeLine 439 South 436
+EdgeLine 440 South 20
+EdgeLine 440 North 14
+EdgeLine 440 East 444
+EdgeLine 441 West 14
+EdgeLine 441 East 15
+EdgeLine 442 North 15
+EdgeLine 442 South 21
+EdgeLine 442 West 445
+EdgeLine 443 East 21
+EdgeLine 443 West 20
+EdgeLine 443 North 446
+EdgeLine 444 West 440
+EdgeLine 445 East 442
+EdgeLine 446 South 443
+EdgeLine 447 South 66
+EdgeLine 447 North 60
+EdgeLine 447 East 451
+EdgeLine 448 West 60
+EdgeLine 448 East 61
+EdgeLine 449 North 61
+EdgeLine 449 South 67
+EdgeLine 449 West 452
+EdgeLine 450 East 67
+EdgeLine 450 West 66
+EdgeLine 450 North 453
+EdgeLine 451 West 447
+EdgeLine 452 East 449
+EdgeLine 453 South 450
+EdgeLine 454 South 70
+EdgeLine 454 North 64
+EdgeLine 454 East 458
+EdgeLine 455 West 64
+EdgeLine 455 East 65
+EdgeLine 456 North 65
+EdgeLine 456 South 71
+EdgeLine 456 West 459
+EdgeLine 457 East 71
+EdgeLine 457 West 70
+EdgeLine 457 North 460
+EdgeLine 458 West 454
+EdgeLine 459 East 456
+EdgeLine 460 South 457
+EdgeLine 461 South 32
+EdgeLine 461 North 26
+EdgeLine 461 East 465
+EdgeLine 462 West 26
+EdgeLine 462 East 27
+EdgeLine 463 North 27
+EdgeLine 463 South 33
+EdgeLine 463 West 466
+EdgeLine 464 East 33
+EdgeLine 464 West 32
+EdgeLine 464 North 467
+EdgeLine 465 West 461
+EdgeLine 466 East 463
+EdgeLine 467 South 464
+EdgeLine 468 South 78
+EdgeLine 468 North 72
+EdgeLine 468 East 472
+EdgeLine 469 West 72
+EdgeLine 469 East 73
+EdgeLine 470 North 73
+EdgeLine 470 South 79
+EdgeLine 470 West 473
+EdgeLine 471 East 79
+EdgeLine 471 West 78
+EdgeLine 471 North 474
+EdgeLine 472 West 468
+EdgeLine 473 East 470
+EdgeLine 474 South 471
+EdgeLine 475 South 82
+EdgeLine 475 North 76
+EdgeLine 475 East 479
+EdgeLine 476 West 76
+EdgeLine 476 East 77
+EdgeLine 477 North 77
+EdgeLine 477 South 83
+EdgeLine 477 West 480
+EdgeLine 478 East 83
+EdgeLine 478 West 82
+EdgeLine 478 North 481
+EdgeLine 479 West 475
+EdgeLine 480 East 477
+EdgeLine 481 South 478
+EdgeLine 482 South 44
+EdgeLine 482 North 38
+EdgeLine 482 East 486
+EdgeLine 483 West 38
+EdgeLine 483 East 39
+EdgeLine 484 North 39
+EdgeLine 484 South 45
+EdgeLine 484 West 487
+EdgeLine 485 East 45
+EdgeLine 485 West 44
+EdgeLine 485 North 488
+EdgeLine 486 West 482
+EdgeLine 487 East 484
+EdgeLine 488 South 485
+EdgeLine 489 South 90
+EdgeLine 489 North 84
+EdgeLine 489 East 493
+EdgeLine 490 West 84
+EdgeLine 490 East 85
+EdgeLine 491 North 85
+EdgeLine 491 South 91
+EdgeLine 491 West 494
+EdgeLine 492 East 91
+EdgeLine 492 West 90
+EdgeLine 492 North 495
+EdgeLine 493 West 489
+EdgeLine 494 East 491
+EdgeLine 495 South 492
+EdgeLine 496 South 94
+EdgeLine 496 North 88
+EdgeLine 496 East 500
+EdgeLine 497 West 88
+EdgeLine 497 East 89
+EdgeLine 498 North 89
+EdgeLine 498 South 95
+EdgeLine 498 West 501
+EdgeLine 499 East 95
+EdgeLine 499 West 94
+EdgeLine 499 North 502
+EdgeLine 500 West 496
+EdgeLine 501 East 498
+EdgeLine 502 South 499
+EdgeLine 503 South 104
+EdgeLine 503 North 98
+EdgeLine 503 East 507
+EdgeLine 504 West 98
+EdgeLine 504 East 99
+EdgeLine 505 North 99
+EdgeLine 505 South 105
+EdgeLine 505 West 508
+EdgeLine 506 East 105
+EdgeLine 506 West 104
+EdgeLine 506 North 509
+EdgeLine 507 West 503
+EdgeLine 508 East 505
+EdgeLine 509 South 506
+EdgeLine 510 South 138
+EdgeLine 510 North 132
+EdgeLine 510 East 514
+EdgeLine 511 West 132
+EdgeLine 511 East 133
+EdgeLine 512 North 133
+EdgeLine 512 South 139
+EdgeLine 512 West 515
+EdgeLine 513 East 139
+EdgeLine 513 West 138
+EdgeLine 513 North 516
+EdgeLine 514 West 510
+EdgeLine 515 East 512
+EdgeLine 516 South 513
+EdgeLine 517 South 142
+EdgeLine 517 North 136
+EdgeLine 517 East 521
+EdgeLine 518 West 136
+EdgeLine 518 East 137
+EdgeLine 519 North 137
+EdgeLine 519 South 143
+EdgeLine 519 West 522
+EdgeLine 520 East 143
+EdgeLine 520 West 142
+EdgeLine 520 North 523
+EdgeLine 521 West 517
+EdgeLine 522 East 519
+EdgeLine 523 South 520
+EdgeLine 524 South 116
+EdgeLine 524 North 110
+EdgeLine 524 East 528
+EdgeLine 525 West 110
+EdgeLine 525 East 111
+EdgeLine 526 North 111
+EdgeLine 526 South 117
+EdgeLine 526 West 529
+EdgeLine 527 East 117
+EdgeLine 527 West 116
+EdgeLine 527 North 530
+EdgeLine 528 West 524
+EdgeLine 529 East 526
+EdgeLine 530 South 527
+EdgeLine 531 South 150
+EdgeLine 531 North 144
+EdgeLine 531 East 535
+EdgeLine 532 West 144
+EdgeLine 532 East 145
+EdgeLine 533 North 145
+EdgeLine 533 South 151
+EdgeLine 533 West 536
+EdgeLine 534 East 151
+EdgeLine 534 West 150
+EdgeLine 534 North 537
+EdgeLine 535 West 531
+EdgeLine 536 East 533
+EdgeLine 537 South 534
+EdgeLine 538 South 154
+EdgeLine 538 North 148
+EdgeLine 538 East 542
+EdgeLine 539 West 148
+EdgeLine 539 East 149
+EdgeLine 540 North 149
+EdgeLine 540 South 155
+EdgeLine 540 West 543
+EdgeLine 541 East 155
+EdgeLine 541 West 154
+EdgeLine 541 North 544
+EdgeLine 542 West 538
+EdgeLine 543 East 540
+EdgeLine 544 South 541
+EdgeLine 545 South 128
+EdgeLine 545 North 122
+EdgeLine 545 East 549
+EdgeLine 546 West 122
+EdgeLine 546 East 123
+EdgeLine 547 North 123
+EdgeLine 547 South 129
+EdgeLine 547 West 550
+EdgeLine 548 East 129
+EdgeLine 548 West 128
+EdgeLine 548 North 551
+EdgeLine 549 West 545
+EdgeLine 550 East 547
+EdgeLine 551 South 548
+EdgeLine 552 South 162
+EdgeLine 552 North 156
+EdgeLine 552 East 556
+EdgeLine 553 West 156
+EdgeLine 553 East 157
+EdgeLine 554 North 157
+EdgeLine 554 South 163
+EdgeLine 554 West 557
+EdgeLine 555 East 163
+EdgeLine 555 West 162
+EdgeLine 555 North 558
+EdgeLine 556 West 552
+EdgeLine 557 East 554
+EdgeLine 558 South 555
+EdgeLine 559 South 166
+EdgeLine 559 North 160
+EdgeLine 559 East 563
+EdgeLine 560 West 160
+EdgeLine 560 East 161
+EdgeLine 561 North 161
+EdgeLine 561 South 167
+EdgeLine 561 West 564
+EdgeLine 562 East 167
+EdgeLine 562 West 166
+EdgeLine 562 North 565
+EdgeLine 563 West 559
+EdgeLine 564 East 561
+EdgeLine 565 South 562
