@@ -1,4 +1,8 @@
 #include "Utils.h"
+#include <sstream>
+
+#include <stdexcept>
+#include <string>
 
 namespace utils {
 

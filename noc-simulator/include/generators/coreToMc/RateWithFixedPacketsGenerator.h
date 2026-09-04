@@ -2,6 +2,7 @@
 #define RATE_WITH_FIXED_PACKETS_GENERATOR_H
 
 #include "Generator.h"
+#include <sstream>
 
 // WARNING: only generates READ requests
 class RateWithFixedPacketsGenerator : public Generator {

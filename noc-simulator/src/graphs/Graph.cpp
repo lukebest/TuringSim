@@ -1,15 +1,10 @@
 #include "Graph.h"
+#include <sstream>
 #include "Utils.h"
 
 Graph::Graph(const std::string &filepath) : name(filepath) {
 
-    name = filepath;
-    while (true) {
-        auto x = name.find('/');
-        if (x == name.npos)
-            break;
-        name = name.substr(x + 1);
-    }
+    name = filepath.substr(filepath.find_last_of("/\\") + 1);
 
     std::ifstream in(filepath);
 
@@ -89,8 +84,8 @@ int Graph::addNode(int id, int x, int y, utils::NodeType type) {
 }
 
 void Graph::writeToFile(const std::string &resultsDirectory) {
-    auto out = utils::getFileStream(std::filesystem::path(resultsDirectory) /
-                                    getName());
+    auto out = utils::getFileStream(
+        (std::filesystem::path(resultsDirectory) / getName()).string());
 
     out << "HeadLine " << n << ' ' << maxX << ' ' << maxY << '\n';
     for (int nid = 0; nid < n; nid++) {

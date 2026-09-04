@@ -2,6 +2,7 @@
 #define REQUEST_PROTOCOL_H
 
 #include "Metrics.h"
+#include <sstream>
 #include "Protocol.h"
 #include "Simulator.h"
 #include <memory>

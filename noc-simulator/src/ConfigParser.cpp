@@ -98,8 +98,8 @@ SimulationConfig::SimulationConfig(const std::string &filepath) {
             std::string file;
             stream >> file;
             graphCreators.push_back([file]() {
-                return std::make_unique<Graph>(std::filesystem::path("data") /
-                                               file);
+                return std::make_unique<Graph>(
+                    (std::filesystem::path("data") / file).string());
             });
         } else if (token == "TileGraph") {
             std::string file;
@@ -107,7 +107,8 @@ SimulationConfig::SimulationConfig(const std::string &filepath) {
             stream >> file >> tileN >> tileM;
             graphCreators.push_back([file, tileN, tileM]() {
                 return std::make_unique<TileGraph>(
-                    std::filesystem::path("data") / file, tileN, tileM);
+                    (std::filesystem::path("data") / file).string(), tileN,
+                    tileM);
             });
         } else if (token == "Mesh") {
             int maxX, maxY;

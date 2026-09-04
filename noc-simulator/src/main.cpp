@@ -72,8 +72,9 @@ int main(int argc, char **argv) {
     SimulationConfig config("config.txt");
     std::cerr << ">>> PARSED CONFIG" << std::endl;
 
-    std::filesystem::copy_file(
-        "config.txt", std::filesystem::path(resultsDirectory) / "config.txt");
+    std::filesystem::copy_file("config.txt",
+                               std::filesystem::path(resultsDirectory) / "config.txt",
+                               std::filesystem::copy_options::overwrite_existing);
 
 // #undef _OPENMP
 #ifdef _OPENMP

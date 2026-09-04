@@ -2,6 +2,7 @@
 #define RATE_WITH_FIXED_PACKETS_READ_PROBABILITY_GENERATOR_H
 
 #include "Generator.h"
+#include <sstream>
 
 class RateWithFixedPacketsReadProbabilityGenerator : public Generator {
   public:

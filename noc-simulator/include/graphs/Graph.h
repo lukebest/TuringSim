@@ -2,6 +2,7 @@
 #define GRAPH_H
 
 #include "Utils.h"
+#include <array>
 #include <cassert>
 #include <cmath>
 #include <functional>

@@ -2,6 +2,7 @@
 #define ROUTING_ALGORITHM_H
 
 #include "Graph.h"
+#include <array>
 #include "Packet.h"
 #include "Utils.h"
 #include <functional>
