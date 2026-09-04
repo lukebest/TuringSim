@@ -22,3 +22,6 @@ recovered-session/
 
 # Local working document — kept out of the repo by decision
 INTEGRATION_PLAN.md
+
+# Simulation results (regenerable NoC outputs)
+integration/results/

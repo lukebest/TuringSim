@@ -1,0 +1,254 @@
+# Wafer56 — 7x8 inter-node grid, one NoC node per WSE node
+# id = WSE node id, row-major: x = id % cols, y = id // cols
+# axis convention (as built-in Mesh): South = +x along row, East = +y next row
+HeadLine 56 7 6
+NodeLine 0 0 0 MeshCore
+NodeLine 1 1 0 MeshCore
+NodeLine 2 2 0 MeshCore
+NodeLine 3 3 0 MeshCore
+NodeLine 4 4 0 MeshCore
+NodeLine 5 5 0 MeshCore
+NodeLine 6 6 0 MeshCore
+NodeLine 7 7 0 MeshCore
+NodeLine 8 0 1 MeshCore
+NodeLine 9 1 1 MeshCore
+NodeLine 10 2 1 MeshCore
+NodeLine 11 3 1 MeshCore
+NodeLine 12 4 1 MeshCore
+NodeLine 13 5 1 MeshCore
+NodeLine 14 6 1 MeshCore
+NodeLine 15 7 1 MeshCore
+NodeLine 16 0 2 MeshCore
+NodeLine 17 1 2 MeshCore
+NodeLine 18 2 2 MeshCore
+NodeLine 19 3 2 MeshCore
+NodeLine 20 4 2 MeshCore
+NodeLine 21 5 2 MeshCore
+NodeLine 22 6 2 MeshCore
+NodeLine 23 7 2 MeshCore
+NodeLine 24 0 3 MeshCore
+NodeLine 25 1 3 MeshCore
+NodeLine 26 2 3 MeshCore
+NodeLine 27 3 3 MeshCore
+NodeLine 28 4 3 MeshCore
+NodeLine 29 5 3 MeshCore
+NodeLine 30 6 3 MeshCore
+NodeLine 31 7 3 MeshCore
+NodeLine 32 0 4 MeshCore
+NodeLine 33 1 4 MeshCore
+NodeLine 34 2 4 MeshCore
+NodeLine 35 3 4 MeshCore
+NodeLine 36 4 4 MeshCore
+NodeLine 37 5 4 MeshCore
+NodeLine 38 6 4 MeshCore
+NodeLine 39 7 4 MeshCore
+NodeLine 40 0 5 MeshCore
+NodeLine 41 1 5 MeshCore
+NodeLine 42 2 5 MeshCore
+NodeLine 43 3 5 MeshCore
+NodeLine 44 4 5 MeshCore
+NodeLine 45 5 5 MeshCore
+NodeLine 46 6 5 MeshCore
+NodeLine 47 7 5 MeshCore
+NodeLine 48 0 6 MeshCore
+NodeLine 49 1 6 MeshCore
+NodeLine 50 2 6 MeshCore
+NodeLine 51 3 6 MeshCore
+NodeLine 52 4 6 MeshCore
+NodeLine 53 5 6 MeshCore
+NodeLine 54 6 6 MeshCore
+NodeLine 55 7 6 MeshCore
+EdgeLine 0 South 1
+EdgeLine 1 North 0
+EdgeLine 0 East 8
+EdgeLine 8 West 0
+EdgeLine 1 South 2
+EdgeLine 2 North 1
+EdgeLine 1 East 9
+EdgeLine 9 West 1
+EdgeLine 2 South 3
+EdgeLine 3 North 2
+EdgeLine 2 East 10
+EdgeLine 10 West 2
+EdgeLine 3 South 4
+EdgeLine 4 North 3
+EdgeLine 3 East 11
+EdgeLine 11 West 3
+EdgeLine 4 South 5
+EdgeLine 5 North 4
+EdgeLine 4 East 12
+EdgeLine 12 West 4
+EdgeLine 5 South 6
+EdgeLine 6 North 5
+EdgeLine 5 East 13
+EdgeLine 13 West 5
+EdgeLine 6 South 7
+EdgeLine 7 North 6
+EdgeLine 6 East 14
+EdgeLine 14 West 6
+EdgeLine 7 East 15
+EdgeLine 15 West 7
+EdgeLine 8 South 9
+EdgeLine 9 North 8
+EdgeLine 8 East 16
+EdgeLine 16 West 8
+EdgeLine 9 South 10
+EdgeLine 10 North 9
+EdgeLine 9 East 17
+EdgeLine 17 West 9
+EdgeLine 10 South 11
+EdgeLine 11 North 10
+EdgeLine 10 East 18
+EdgeLine 18 West 10
+EdgeLine 11 South 12
+EdgeLine 12 North 11
+EdgeLine 11 East 19
+EdgeLine 19 West 11
+EdgeLine 12 South 13
+EdgeLine 13 North 12
+EdgeLine 12 East 20
+EdgeLine 20 West 12
+EdgeLine 13 South 14
+EdgeLine 14 North 13
+EdgeLine 13 East 21
+EdgeLine 21 West 13
+EdgeLine 14 South 15
+EdgeLine 15 North 14
+EdgeLine 14 East 22
+EdgeLine 22 West 14
+EdgeLine 15 East 23
+EdgeLine 23 West 15
+EdgeLine 16 South 17
+EdgeLine 17 North 16
+EdgeLine 16 East 24
+EdgeLine 24 West 16
+EdgeLine 17 South 18
+EdgeLine 18 North 17
+EdgeLine 17 East 25
+EdgeLine 25 West 17
+EdgeLine 18 South 19
+EdgeLine 19 North 18
+EdgeLine 18 East 26
+EdgeLine 26 West 18
+EdgeLine 19 South 20
+EdgeLine 20 North 19
+EdgeLine 19 East 27
+EdgeLine 27 West 19
+EdgeLine 20 South 21
+EdgeLine 21 North 20
+EdgeLine 20 East 28
+EdgeLine 28 West 20
+EdgeLine 21 South 22
+EdgeLine 22 North 21
+EdgeLine 21 East 29
+EdgeLine 29 West 21
+EdgeLine 22 South 23
+EdgeLine 23 North 22
+EdgeLine 22 East 30
+EdgeLine 30 West 22
+EdgeLine 23 East 31
+EdgeLine 31 West 23
+EdgeLine 24 South 25
+EdgeLine 25 North 24
+EdgeLine 24 East 32
+EdgeLine 32 West 24
+EdgeLine 25 South 26
+EdgeLine 26 North 25
+EdgeLine 25 East 33
+EdgeLine 33 West 25
+EdgeLine 26 South 27
+EdgeLine 27 North 26
+EdgeLine 26 East 34
+EdgeLine 34 West 26
+EdgeLine 27 South 28
+EdgeLine 28 North 27
+EdgeLine 27 East 35
+EdgeLine 35 West 27
+EdgeLine 28 South 29
+EdgeLine 29 North 28
+EdgeLine 28 East 36
+EdgeLine 36 West 28
+EdgeLine 29 South 30
+EdgeLine 30 North 29
+EdgeLine 29 East 37
+EdgeLine 37 West 29
+EdgeLine 30 South 31
+EdgeLine 31 North 30
+EdgeLine 30 East 38
+EdgeLine 38 West 30
+EdgeLine 31 East 39
+EdgeLine 39 West 31
+EdgeLine 32 South 33
+EdgeLine 33 North 32
+EdgeLine 32 East 40
+EdgeLine 40 West 32
+EdgeLine 33 South 34
+EdgeLine 34 North 33
+EdgeLine 33 East 41
+EdgeLine 41 West 33
+EdgeLine 34 South 35
+EdgeLine 35 North 34
+EdgeLine 34 East 42
+EdgeLine 42 West 34
+EdgeLine 35 South 36
+EdgeLine 36 North 35
+EdgeLine 35 East 43
+EdgeLine 43 West 35
+EdgeLine 36 South 37
+EdgeLine 37 North 36
+EdgeLine 36 East 44
+EdgeLine 44 West 36
+EdgeLine 37 South 38
+EdgeLine 38 North 37
+EdgeLine 37 East 45
+EdgeLine 45 West 37
+EdgeLine 38 South 39
+EdgeLine 39 North 38
+EdgeLine 38 East 46
+EdgeLine 46 West 38
+EdgeLine 39 East 47
+EdgeLine 47 West 39
+EdgeLine 40 South 41
+EdgeLine 41 North 40
+EdgeLine 40 East 48
+EdgeLine 48 West 40
+EdgeLine 41 South 42
+EdgeLine 42 North 41
+EdgeLine 41 East 49
+EdgeLine 49 West 41
+EdgeLine 42 South 43
+EdgeLine 43 North 42
+EdgeLine 42 East 50
+EdgeLine 50 West 42
+EdgeLine 43 South 44
+EdgeLine 44 North 43
+EdgeLine 43 East 51
+EdgeLine 51 West 43
+EdgeLine 44 South 45
+EdgeLine 45 North 44
+EdgeLine 44 East 52
+EdgeLine 52 West 44
+EdgeLine 45 South 46
+EdgeLine 46 North 45
+EdgeLine 45 East 53
+EdgeLine 53 West 45
+EdgeLine 46 South 47
+EdgeLine 47 North 46
+EdgeLine 46 East 54
+EdgeLine 54 West 46
+EdgeLine 47 East 55
+EdgeLine 55 West 47
+EdgeLine 48 South 49
+EdgeLine 49 North 48
+EdgeLine 49 South 50
+EdgeLine 50 North 49
+EdgeLine 50 South 51
+EdgeLine 51 North 50
+EdgeLine 51 South 52
+EdgeLine 52 North 51
+EdgeLine 52 South 53
+EdgeLine 53 North 52
+EdgeLine 53 South 54
+EdgeLine 54 North 53
+EdgeLine 54 South 55
+EdgeLine 55 North 54
