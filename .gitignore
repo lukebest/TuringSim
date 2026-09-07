@@ -25,3 +25,9 @@ INTEGRATION_PLAN.md
 
 # Simulation results (regenerable NoC outputs)
 integration/results/
+
+# Generated DAGs (regenerable by node_schedule.py)
+integration/ops/wafer*.dag
+
+# Adapter fixture tests — kept local for now
+integration/tests/
