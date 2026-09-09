@@ -267,6 +267,11 @@ def expand_all(ops: dict, graph: dict, bpp: int) -> dict:
     print(f"[expand] {n_rows} COMM rows -> {n_pairs} transfers, {n_packets} packets (bpp={bpp}); "
           f"a2a self-share excluded {self_total} B, floor-loss max {floor_max} B; "
           f"zero-split pairs skipped {n_zero}")
+    if n_packets > 100_000:
+        est_mb = 0.6 * n_packets ** 1.74 / 1e6  # calibrated: 11 MB @ bpp=65536, 958 MB @ bpp=4096
+        print(f"[expand] WARNING: {n_packets:,} packets -> DAG file will be ~{est_mb:,.0f} MB "
+              "and parsing it will need several GB of RAM; consider a larger bpp "
+              "(or the deferred range-syntax feature)")
     return transfers
 
 
@@ -424,12 +429,9 @@ def main() -> None:
     ap.add_argument("--nodes_dir", default="../wse-workload-generator/output/nodes/decode")
     ap.add_argument("--graph_dir", default="../wse-workload-generator/output/graph")
     ap.add_argument("--iter", default="decode0")
-    ap.add_argument("--bytes_per_packet", type=int, default=0,
-                    help="0 = one packet per pair (k=1); else k = ceil(bytes/bpp) packets")
-    ap.add_argument("--mac_rate", type=int, default=1024,
-                    help="placeholder: MACs per cycle for matmul-like COMPUTE ops")
-    ap.add_argument("--elem_rate", type=int, default=64,
-                    help="placeholder: elements per cycle for Add/Sum COMPUTE ops")
+    ap.add_argument("--bytes_per_packet", type=int, default=0, help="0 = one packet per pair (k=1); else k = ceil(bytes/bpp) packets")
+    ap.add_argument("--mac_rate", type=int, default=1024, help="placeholder: MACs per cycle for matmul-like COMPUTE ops")
+    ap.add_argument("--elem_rate", type=int, default=64, help="placeholder: elements per cycle for Add/Sum COMPUTE ops")
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
 

@@ -55,7 +55,7 @@ def validate(num_nodes, rows, cols, nodes, links):
     for (a, _), (b, _) in links:
         degree[a] = degree.get(a, 0) + 1
         degree[b] = degree.get(b, 0) + 1
-    worst = max(degree.values())
+    worst = max(degree.values(), default=0)  # default: 1x1 grid has no links
     assert worst <= 4, f"degree-{worst} node violates the degree-4 constraint"
     return max_x, max_y
 

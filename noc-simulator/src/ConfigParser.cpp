@@ -13,6 +13,7 @@
 #include "DirectionalArbiter.h"
 #include "Mesh.h"
 #include "MinimumAverageArbiter.h"
+#include "NoOpGenerator.h"
 #include "PermutationGenerator.h"
 #include "RateWithFixedCyclesGenerator.h"
 #include "RateWithFixedPacketsGenerator.h"
@@ -23,6 +24,7 @@
 #include "TileGraph.h"
 #include "TornadoGenerator.h"
 #include "Torus.h"
+#include "TraceProtocol.h"
 #include "TransposeGenerator.h"
 #include <iostream>
 #include <vector>
@@ -92,6 +94,18 @@ SimulationConfig::SimulationConfig(const std::string &filepath) {
                     const std::string &resultsDirectory) {
                     return std::make_unique<ReqRepProtocol>(
                         nSims, targetSims, g, algoc, arbc, gen, repeat,
+                        resultsDirectory);
+                });
+        } else if (token == "TraceProtocol") {
+            std::string dagFile;
+            stream >> dagFile;
+            protocolCreators.push_back(
+                [dagFile](const Graph &g,
+                          const RoutingAlgorithmCreator &algoc,
+                          const ArbiterCreator &arbc, Generator &gen,
+                          int repeat, const std::string &resultsDirectory) {
+                    return std::make_unique<TraceProtocol>(
+                        dagFile, g, algoc, arbc, gen, repeat,
                         resultsDirectory);
                 });
         } else if (token == "Graph") {
@@ -269,6 +283,10 @@ SimulationConfig::SimulationConfig(const std::string &filepath) {
                     return std::make_unique<RateWithFixedPacketsGenerator>(
                         packets, rate, g, seed);
                 });
+        } else if (token == "NoOpGenerator") {
+            generatorCreators.push_back([](const Graph &, int) {
+                return std::make_unique<NoOpGenerator>();
+            });
         } else {
             throw std::runtime_error("Invalid config line : " + line);
         }

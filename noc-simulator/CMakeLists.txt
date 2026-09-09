@@ -30,6 +30,7 @@ set(SIMULATOR_SOURCES
     src/protocols/CHIProtocol.cpp
     src/protocols/ReqRepProtocol.cpp
     src/protocols/RequestProtocol.cpp
+    src/protocols/TraceProtocol.cpp
     # src/protocols/RTTProtocol.cpp
 
     src/Simulator.cpp
