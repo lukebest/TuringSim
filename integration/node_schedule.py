@@ -10,7 +10,10 @@ import glob
 import math
 import os
 import re
+import sys
 from typing import NamedTuple, Optional
+
+csv.field_size_limit(sys.maxsize)  # prefill CSVs carry input/output lists > 128 KB
 
 # canonical names for the spelling drift between the two CSV families
 _OP_ALIASES = {
@@ -117,6 +120,7 @@ def validate(nodes: dict, graph: dict) -> None:
 
 COMM_OPS = {"AllReduce", "AllToAll", "Multicast"}                     # -> COMM ops
 COMP_OPS = {"Linear", "GroupedLinear", "MLAAbsorbAttention",          # -> COMPUTE ops
+            "MLANaiveAttention",                                      # (prefill attention form)
             "Add", "Sum"}                                             # (Add/Sum: element-wise)
 NOOP_OPS = {"Slice", "Concat", "View", "Transpose", "Split"}          # dropped, edge-contracted
 
@@ -136,7 +140,7 @@ def classify(row: NodeRow) -> str:
     if row.op == "Barrier":
         return "BARRIER"
     if row.op in COMM_OPS:
-        assert row.network_data > 0, f"{row.uid}: {row.op} with network_data=0"
+        assert row.network_data >= 0, f"{row.uid}: {row.op} with network_data<0"
         return "COMM"
     if row.op in COMP_OPS:
         assert row.network_data == 0, f"{row.uid}: {row.op} with network_data>0"
@@ -152,7 +156,8 @@ def join_ops(nodes: dict) -> dict:
 
 
 _EXEMPT_RES = (re.compile(r"^\d+:queries$"),
-               re.compile(r"^\d+:decode10_moe_empty_tensor_\d+$"))
+               re.compile(r"^\d+:decode\d+_moe_empty_tensor_\d+$"),
+               re.compile(r"^\d+:decode\d+_moe_empty_combine_out_concat_\d+$"))
 
 
 def build_edges(graph: dict):
@@ -174,7 +179,7 @@ def build_edges(graph: dict):
                     preds.add(producers[t])
                 elif _EXEMPT_RES[0].match(t):
                     exempt["queries"].add(t)
-                elif _EXEMPT_RES[1].match(t):
+                elif _EXEMPT_RES[1].match(t) or _EXEMPT_RES[2].match(t):
                     exempt["empty_tensor"].add(t)
                 else:
                     bad.append(t)
@@ -207,6 +212,8 @@ def _prefix(t: str) -> int:
 def expand_comm(node: int, op: Op, grow: GraphRow, bpp: int):
     """One COMM row -> (per-pair transfers, self-share bytes), cross-checked."""
     g = op.group
+    if op.network_data == 0:
+        return [], 0                            # zero-byte collective: nothing moves
     if op.op == "AllToAll":
         assert node in g, f"{op.uid}: node {node} not in group {g}"
         brackets = re.findall(r"\[[^\]]*\]", op.dims)

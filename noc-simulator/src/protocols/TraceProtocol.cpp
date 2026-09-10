@@ -176,6 +176,18 @@ void TraceProtocol::run() {
         }
 
         step();
+
+        // heatmap accounting (same occupancy semantics as ReqRepProtocol)
+        for (int pid : sim.activePackets) {
+            int nid = sim.currentNode[pid];
+            int neigh = 0;
+            for (auto x : sim.g.adjacencyList[nid])
+                neigh += x != -1;
+            metrics.nodeUsage[nid] += 1.0 / neigh;
+            metrics.edgeUsage[0][nid]
+                               [utils::opposite(
+                                   sim.packets[pid].previousDirection)]++;
+        }
     }
 }
 
