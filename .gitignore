@@ -31,3 +31,10 @@ integration/ops/wafer*.dag
 
 # Adapter fixture tests — kept local for now
 integration/tests/
+
+# Wrapper scratch (generated system.json/WSE outputs/DAGs) and run results
+wrapper/generated/
+wrapper/results/
+
+# Wrapper example configs — kept local
+wrapper/examples/
