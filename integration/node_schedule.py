@@ -17,6 +17,7 @@ csv.field_size_limit(sys.maxsize)  # prefill CSVs carry input/output lists > 128
 
 # canonical names for the spelling drift between the two CSV families
 _OP_ALIASES = {
+    "allgather": "AllGather",
     "allreduce": "AllReduce",
     "alltoall": "AllToAll",
     "alltoallv": "AllToAll",
@@ -118,9 +119,9 @@ def validate(nodes: dict, graph: dict) -> None:
 
 # --- Step 2: op classification + global tensor map --------------------------
 
-COMM_OPS = {"AllReduce", "AllToAll", "Multicast"}                     # -> COMM ops
+COMM_OPS = {"AllReduce", "AllToAll", "Multicast", "AllGather"}        # -> COMM ops
 COMP_OPS = {"Linear", "GroupedLinear", "MLAAbsorbAttention",          # -> COMPUTE ops
-            "MLANaiveAttention",                                      # (prefill attention form)
+            "MLANaiveAttention", "SelfAttention",                     # (prefill / llama attention forms)
             "Add", "Sum"}                                             # (Add/Sum: element-wise)
 NOOP_OPS = {"Slice", "Concat", "View", "Transpose", "Split"}          # dropped, edge-contracted
 
@@ -157,7 +158,9 @@ def join_ops(nodes: dict) -> dict:
 
 _EXEMPT_RES = (re.compile(r"^\d+:queries$"),
                re.compile(r"^\d+:decode\d+_moe_empty_tensor_\d+$"),
-               re.compile(r"^\d+:decode\d+_moe_empty_combine_out_concat_\d+$"))
+               re.compile(r"^\d+:decode\d+_moe_empty_combine_out_concat_\d+$"),
+               re.compile(r"^\d+:decode\d+_attn_absorb_ar_tp_out_empty_dispatch_tensor$"),
+               re.compile(r"^\d+:decode\d+_moe_empty_combine_concat$"))
 
 
 def build_edges(graph: dict):
@@ -179,7 +182,7 @@ def build_edges(graph: dict):
                     preds.add(producers[t])
                 elif _EXEMPT_RES[0].match(t):
                     exempt["queries"].add(t)
-                elif _EXEMPT_RES[1].match(t) or _EXEMPT_RES[2].match(t):
+                elif any(rx.match(t) for rx in _EXEMPT_RES[1:]):
                     exempt["empty_tensor"].add(t)
                 else:
                     bad.append(t)
@@ -248,6 +251,11 @@ def expand_comm(node: int, op: Op, grow: GraphRow, bpp: int):
         assert node not in g, f"{op.uid}: multicast group contains source"
         assert {_prefix(t) for t in grow.outputs} == set(g), f"{op.uid}: multicast outputs != group"
         return [Transfer(node, dst, op.network_data, _n_packets(op.network_data, bpp)) for dst in g], 0
+    if op.op == "AllGather":
+        assert node in g, f"{op.uid}: node {node} not in group {g}"
+        assert {_prefix(t) for t in grow.outputs} == set(g), f"{op.uid}: allgather outputs != group"
+        return [Transfer(node, dst, op.network_data, _n_packets(op.network_data, bpp))
+                for dst in g if dst != node], op.network_data  # self copy stays intra-node
     raise AssertionError(f"{op.uid}: unexpected COMM op {op.op}")
 
 
