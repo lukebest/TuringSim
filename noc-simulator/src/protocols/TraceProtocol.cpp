@@ -9,10 +9,10 @@
 
 TraceProtocol::TraceProtocol(const std::string &dagFile, const Graph &g,
                              const RoutingAlgorithmCreator &algoc,
-                             const ArbiterCreator &arbc, Generator &, int,
+                             const ArbiterCreator &arbc, Generator &, int repeat,
                              const std::string &resultsDirectory)
     : dagName(std::filesystem::path(dagFile).stem().string()),
-      _algo(algoc(g)), _arb(arbc(*_algo)), sim(*_arb),
+      repeat(repeat), _algo(algoc(g)), _arb(arbc(*_algo)), sim(*_arb),
       metrics(1, g, resultsDirectory) {
     loadDag(dagFile);
     metrics.addName(getName());

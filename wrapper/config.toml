@@ -58,3 +58,8 @@ routing = ["DijkstraRouting"]
 #   MinimumAverageArbiter | DirectionalArbiter <permutation of ESWN, e.g. ESWN>
 arbiters = ["MinimumAverageArbiter"]
 num_repeats = 1               # >= 1; every routing x arbiter combo runs this many times
+                              # (repeat 0: plain filenames; repeats >=1 get a _Repeat<N> suffix).
+                              # NOTE: num_repeats > 1 is useless TODAY - no routing algorithm or
+                              # arbiter uses randomization, so repeats are bit-identical reruns.
+                              # Supported so future stochastic components (random tie-breaking
+                              # arbiter, Valiant routing, ...) work out of the box.

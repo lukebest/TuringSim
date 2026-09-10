@@ -40,8 +40,11 @@ class TraceProtocol : public Protocol {
     void writeMetrics() override;
 
     std::string getName() const override {
-        return "TraceProtocol_" + dagName + '_' + sim.g.getName() + '_' +
-               sim.algo.getName() + '_' + sim.arb.getName();
+        std::string name = "TraceProtocol_" + dagName + '_' + sim.g.getName() +
+                           '_' + sim.algo.getName() + '_' + sim.arb.getName();
+        if (repeat > 0) // repeat 0 keeps the plain name (num_repeats=1 unchanged)
+            name += "_Repeat" + std::to_string(repeat);
+        return name;
     }
 
   private:
@@ -50,6 +53,7 @@ class TraceProtocol : public Protocol {
     void completeOp(int id);
 
     std::string dagName;
+    int repeat = 0;
     std::unique_ptr<RoutingAlgorithm> _algo;
     std::unique_ptr<Arbiter> _arb;
     Simulator sim;

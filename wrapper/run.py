@@ -397,11 +397,6 @@ def stage_adapt(p: dict) -> None:
 def stage_noc(p: dict) -> None:
     ensure_simulator_built(p, force=p.get("build_sim", False))
     sim = NOC / "build" / "Release" / "simulator.exe"
-    if p["num_repeats"] != 1:
-        raise StageError(
-            "[noc] num_repeats > 1 is not supported yet: TraceProtocol::getName() has no "
-            "repeat index, so repeats of a combo would overwrite each other's statistics files. "
-            "Keep num_repeats = 1 (the run is deterministic anyway: no RNG on this path).")
     cfg = NOC / "config.txt"
     backup = cfg.read_bytes()
     lines = [f"TraceProtocol {p['dag_path'].as_posix()}",
@@ -461,14 +456,22 @@ def _norm(s: str) -> str:
     return re.sub(r'[^a-z0-9]', '', s.lower())
 
 
-def _combo_file(p: dict, kind: str, r_entry: str, a_entry: str) -> Path:
+def _combo_file(p: dict, kind: str, r_entry: str, a_entry: str, rep: int) -> Path:
     prefix = f"{kind}_TraceProtocol_{p['dag_path'].stem}_{p['graph_name']}_"
     nr, na = _norm(r_entry), _norm(a_entry)
-    hits = [f for f in p["results_dir"].glob(prefix + "*")
-            if nr in _norm(f.name) and na in _norm(f.name)]
+    hits = []
+    for f in p["results_dir"].glob(prefix + "*"):
+        nf = _norm(f.name)
+        if nr not in nf or na not in nf:
+            continue
+        if rep == 0 and re.search(r"repeat\d+$", nf):  # repeat 0 has no suffix
+            continue
+        if rep > 0 and not nf.endswith(f"repeat{rep}"):
+            continue
+        hits.append(f)
     if len(hits) != 1:
-        raise StageError(f"[validate] {r_entry} + {a_entry}: expected 1 {kind} file, "
-                         f"found {len(hits)}")
+        raise StageError(f"[validate] {r_entry} + {a_entry} (repeat {rep}): "
+                         f"expected 1 {kind} file, found {len(hits)}")
     return hits[0]
 
 
@@ -494,11 +497,13 @@ def _asap_bound(ops: dict, deps: dict) -> int:
     return best
 
 
-def _validate_combo(p: dict, r_entry: str, a_entry: str, ops: dict, deps: dict) -> dict:
+def _validate_combo(p: dict, r_entry: str, a_entry: str, rep: int, ops: dict, deps: dict) -> dict:
     """All DAG-vs-trace checks for one combo; returns its statistics row."""
     name = f"{r_entry} + {a_entry}"
-    rows = _parse_timing(_combo_file(p, "trace_timing", r_entry, a_entry))
-    stats = dict(line.split() for line in open(_combo_file(p, "statistics", r_entry, a_entry)))
+    if p["num_repeats"] > 1:
+        name += f" [rep {rep}]"
+    rows = _parse_timing(_combo_file(p, "trace_timing", r_entry, a_entry, rep))
+    stats = dict(line.split() for line in open(_combo_file(p, "statistics", r_entry, a_entry, rep)))
     errs = []
 
     if set(rows) != set(ops):
@@ -549,7 +554,8 @@ def stage_validate(p: dict) -> None:
     rows = []
     for r in p["routing"]:
         for a in p["arbiters"]:
-            rows.append(_validate_combo(p, r, a, ops, deps))
+            for rep in range(p["num_repeats"]):
+                rows.append(_validate_combo(p, r, a, rep, ops, deps))
     bound = _asap_bound(ops, deps)
     w = max(len(r["name"]) for r in rows)
     print(f"=== VALIDATION SUMMARY: {p['run_name']} ===")
