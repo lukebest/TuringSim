@@ -119,7 +119,7 @@ def validate(nodes: dict, graph: dict) -> None:
 
 # --- Step 2: op classification + global tensor map --------------------------
 
-COMM_OPS = {"AllReduce", "AllToAll", "Multicast", "AllGather"}        # -> COMM ops
+COMM_OPS = {"AllReduce", "AllToAll", "Multicast", "AllGather", "Unicast"}  # -> COMM ops
 COMP_OPS = {"Linear", "GroupedLinear", "MLAAbsorbAttention",          # -> COMPUTE ops
             "MLANaiveAttention", "SelfAttention",                     # (prefill / llama attention forms)
             "Add", "Sum"}                                             # (Add/Sum: element-wise)
@@ -159,7 +159,7 @@ def join_ops(nodes: dict) -> dict:
 _EXEMPT_RES = (re.compile(r"^\d+:queries$"),
                re.compile(r"^\d+:decode\d+_moe_empty_tensor_\d+$"),
                re.compile(r"^\d+:decode\d+_moe_empty_combine_out_concat_\d+$"),
-               re.compile(r"^\d+:decode\d+_attn_absorb_ar_tp_out_empty_dispatch_tensor$"),
+               re.compile(r"^\d+:decode\d+_attn_(absorb|naive)_ar_tp_out_empty_dispatch_tensor$"),
                re.compile(r"^\d+:decode\d+_moe_empty_combine_concat$"))
 
 
@@ -215,6 +215,15 @@ def _prefix(t: str) -> int:
 def expand_comm(node: int, op: Op, grow: GraphRow, bpp: int):
     """One COMM row -> (per-pair transfers, self-share bytes), cross-checked."""
     g = op.group
+    if op.op == "Unicast":                  # point-to-point; group field = dst node id
+        assert isinstance(g, int), f"{op.uid}: unicast dst is not a single node: {g!r}"
+        assert len(grow.outputs) == 1 and _prefix(grow.outputs[0]) == g, \
+            f"{op.uid}: unicast outputs {grow.outputs} != dst {g}"
+        if g == node:
+            return [], op.network_data      # self-send: intra-node, not inter-node traffic
+        if op.network_data > 0:
+            return [Transfer(node, g, op.network_data, _n_packets(op.network_data, bpp))], 0
+        return [], 0
     if op.network_data == 0:
         return [], 0                            # zero-byte collective: nothing moves
     if op.op == "AllToAll":

@@ -458,17 +458,11 @@ def _norm(s: str) -> str:
 
 def _combo_file(p: dict, kind: str, r_entry: str, a_entry: str, rep: int) -> Path:
     prefix = f"{kind}_TraceProtocol_{p['dag_path'].stem}_{p['graph_name']}_"
-    nr, na = _norm(r_entry), _norm(a_entry)
-    hits = []
-    for f in p["results_dir"].glob(prefix + "*"):
-        nf = _norm(f.name)
-        if nr not in nf or na not in nf:
-            continue
-        if rep == 0 and re.search(r"repeat\d+$", nf):  # repeat 0 has no suffix
-            continue
-        if rep > 0 and not nf.endswith(f"repeat{rep}"):
-            continue
-        hits.append(f)
+    # exact match on the normalized full name: routing names can be prefixes of
+    # each other (DijkstraRouting vs DijkstraRoutingPropagate*), so substring
+    # matching is ambiguous. norm(entry-with-args) == norm(sim getName()).
+    want = _norm(prefix + r_entry + "_" + a_entry) + (f"repeat{rep}" if rep else "")
+    hits = [f for f in p["results_dir"].glob(prefix + "*") if _norm(f.name) == want]
     if len(hits) != 1:
         raise StageError(f"[validate] {r_entry} + {a_entry} (repeat {rep}): "
                          f"expected 1 {kind} file, found {len(hits)}")
