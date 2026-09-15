@@ -7,11 +7,13 @@
 # =============================================================================
 
 [run]
-# name        = optional label for the results dir; default: auto "<iter>_<moe_comm>"
-# outdir      = advanced: where WSE CSVs live; default wrapper/generated/wse_output
+# name        = optional override for the run folder name; default: derived
+#             "<model>_<iter>_<moe_comm>_bpp<bytes_per_packet>" under wrapper/run/
+#             NOTE: bsz/lengths are NOT in the name - same tuple => overwrite (set name to keep both)
+# outdir      = advanced: where WSE CSVs live; default <run folder>/wse_wg/out
 #             (generate_nodes WIPES <outdir>/nodes and <outdir>/graph on startup)
-skip_generation = false   # true: reuse existing CSVs under generated/wse_output (saves 4-40+ min)
-skip_mapper     = false   # true: reuse existing noc-simulator/data/Wafer{num_nodes}
+skip_generation = false   # true: reuse existing CSVs under wse_wg/out (saves 4-40+ min)
+skip_mapper     = false   # true: reuse existing <run folder>/mapper/Wafer{num_nodes}
 
 [workload]
 model_config = "deepseekv3"   # deepseekv3 | llama3   (resolved to wse-workload-generator/configs/<name>.json)

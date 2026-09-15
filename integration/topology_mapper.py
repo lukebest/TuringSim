@@ -81,7 +81,7 @@ def main():
     ap.add_argument("--system_config", default="../wse-workload-generator/configs/system.json")
     ap.add_argument("--section", default="decode", choices=["decode", "prefill"])
     ap.add_argument("--mode", default="internode", choices=["internode"])
-    ap.add_argument("--out", default=None, help="default: ../noc-simulator/data/Wafer<num_nodes>")
+    ap.add_argument("--out", default=None, help="default: graphs/Wafer<num_nodes> (integration-local)")
     args = ap.parse_args()
 
     cfg = json.loads(Path(args.system_config).read_text(encoding="utf-8"))[args.section]
@@ -91,7 +91,7 @@ def main():
     nodes, links = build_grid(num_nodes, rows, cols)
     max_x, max_y = validate(num_nodes, rows, cols, nodes, links)
 
-    out = Path(args.out or f"../noc-simulator/data/Wafer{num_nodes}")
+    out = Path(args.out or f"graphs/Wafer{num_nodes}")
     write_graph(out, num_nodes, max_x, max_y, rows, cols, nodes, links)
     print(f"[{args.mode}] {num_nodes} nodes ({rows}x{cols}), "
           f"{len(links)} links = {2 * len(links)} EdgeLines -> {out}")

@@ -27,14 +27,16 @@ INTEGRATION_PLAN.md
 integration/results/
 
 # Generated DAGs (regenerable by node_schedule.py)
-integration/ops/wafer*.dag
+integration/dag/wafer*.dag
+
+# Generated graph files (regenerable by topology_mapper.py)
+integration/graphs/
 
 # Adapter fixture tests — kept local for now
 integration/tests/
 
-# Wrapper scratch (generated system.json/WSE outputs/DAGs) and run results
-wrapper/generated/
-wrapper/results/
+# Wrapper run outputs (per-run wse_wg/mapper/adapter/noc_sim folders)
+wrapper/run/
 
 # Wrapper example configs — kept local
 wrapper/examples/

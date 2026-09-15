@@ -1,9 +1,16 @@
 #!/usr/bin/env python3
 """Wrapper: one config file -> full integration flow in one command.
 
-Phase 0: loads config.toml, validates every field, resolves all derived
-values, and prints the run plan (dry run). Later phases execute the stages:
-generate -> map -> adapt -> noc -> validate.
+Loads config.toml, validates every field, resolves all derived values, then
+executes the stages: generate -> map -> adapt -> noc -> validate.
+
+Every run creates/overwrites one folder per parameter tuple:
+
+    wrapper/run/{model}_{iter}_{moe_comm}_bpp{B}/
+    ├── wse_wg/in/system.json + wse_wg/out/{nodes/,graph/,...}   (WG outdir)
+    ├── mapper/Wafer{N}            (Graph line gets this absolute path)
+    ├── adapter/wafer{N}_{iter}[_bpp{B}].dag
+    └── noc_sim/in/config.txt + noc_sim/out/{statistics_*,trace_timing_*,logs/}
 
 Fixed by design (not configurable): pp=1, core_grid=[6,6], dp_ffn=1, tp_ffn=1,
 ep=num_nodes, n_redundant_shared_exp=4, expert_workload_model=empirical_mmlu,
@@ -24,9 +31,7 @@ WSE = REPO / "wse-workload-generator"
 NOC = REPO / "noc-simulator"
 INTEGRATION = REPO / "integration"
 
-GENERATED = WRAPPER / "generated"
-OUTDIR = GENERATED / "wse_output"          # wrapper-owned: generate_nodes wipes nodes/+graph/ on startup
-SYSTEM_JSON = GENERATED / "system.json"
+RUNS = WRAPPER / "run"  # one folder per parameter tuple (see module docstring)
 
 DTYPES = {"fp16", "fp8"}
 MOE_COMMS = {"alltoall", "multicast", "allgather"}
@@ -93,7 +98,7 @@ def load_and_validate(path: Path) -> dict:
     skip_generation = bool(get("run", "skip_generation"))
     skip_mapper = bool(get("run", "skip_mapper"))
     run_name = get("run", "name", required=False)
-    outdir = get("run", "outdir", required=False)  # advanced: default wrapper/generated/wse_output
+    outdir = get("run", "outdir", required=False)  # advanced: default <run folder>/wse_wg/out
     if outdir:
         outdir = Path(outdir)
         if not outdir.is_absolute():
@@ -214,23 +219,26 @@ def load_and_validate(path: Path) -> dict:
     iter_phase = "prefill" if iteration == "prefill" else "decode"
     moe_comm = phases[iter_phase]["moe_comm"]
     if not run_name:
-        run_name = f"{iter_file}_{moe_comm}"
+        run_name = f"{model_path.stem}_{iter_file}_{moe_comm}_bpp{bpp}"
+    run_dir = RUNS / run_name
+    graph_name = f"Wafer{num_nodes}"
     dag_name = f"wafer{num_nodes}_{iter_file}" + (f"_bpp{bpp}" if bpp else "") + ".dag"
     return {
-        "run_name": run_name,
+        "run_name": run_name, "run_dir": run_dir,
         "skip_generation": skip_generation, "skip_mapper": skip_mapper,
         "model_path": model_path, "dtype": dtype, "bsz": bsz,
         "prefill_len": prefill_len, "decode_len": decode_len,
         "only_decode": only_decode, "only_prefill": only_prefill, "simplified_decode": simplified,
         "iteration": iteration, "iter_file": iter_file, "iter_phase": iter_phase,
         "grid": grid, "num_nodes": num_nodes, "phases": phases, "moe_comm": moe_comm,
-        "graph_name": f"Wafer{num_nodes}",
+        "graph_name": graph_name, "graph_path": run_dir / "mapper" / graph_name,
         "bpp": bpp, "mac_rate": mac_rate, "elem_rate": elem_rate,
-        "dag_path": GENERATED / dag_name,
+        "dag_path": run_dir / "adapter" / dag_name,
         "routing": routing, "arbiters": arbiters, "num_repeats": num_repeats,
-        "results_dir": WRAPPER / "results" / run_name,
-        "system_json": SYSTEM_JSON,
-        "outdir": outdir if outdir else OUTDIR,
+        "noc_in_dir": run_dir / "noc_sim" / "in",
+        "results_dir": run_dir / "noc_sim" / "out",
+        "system_json": run_dir / "wse_wg" / "in" / "system.json",
+        "outdir": outdir if outdir else run_dir / "wse_wg" / "out",
     }
 
 
@@ -349,15 +357,15 @@ def stage_generate(p: dict) -> None:
 
 
 def stage_map(p: dict) -> None:
-    graph_path = NOC / "data" / p["graph_name"]
+    graph_path = p["graph_path"]
     if p["skip_mapper"]:
         if not graph_path.is_file():
             raise StageError(f"[map] skip_mapper=true but {graph_path} does not exist - "
                              "run once without skip_mapper")
         print(f"[map] SKIPPED (skip_mapper=true): reusing {graph_path.relative_to(REPO)}")
         return
-    tmp = p["results_dir"] / "logs" / p["graph_name"]
-    tmp.parent.mkdir(parents=True, exist_ok=True)
+    tmp = graph_path.parent / (p["graph_name"] + ".tmp")
+    graph_path.parent.mkdir(parents=True, exist_ok=True)
     cmd = [sys.executable, str(INTEGRATION / "topology_mapper.py"),
            "--system_config", str(p["system_json"]),
            "--section", p["iter_phase"],
@@ -400,10 +408,12 @@ def stage_noc(p: dict) -> None:
     cfg = NOC / "config.txt"
     backup = cfg.read_bytes()
     lines = [f"TraceProtocol {p['dag_path'].as_posix()}",
-             f"Graph {p['graph_name']}",
+             f"Graph {p['graph_path'].as_posix()}",  # absolute: sim prefixes relative names with data/
              *p["routing"], *p["arbiters"],
              f"numRepeats {p['num_repeats']}",
              "NoOpGenerator"]
+    p["noc_in_dir"].mkdir(parents=True, exist_ok=True)
+    (p["noc_in_dir"] / "config.txt").write_text("\n".join(lines) + "\n")  # traceability copy
     p["results_dir"].mkdir(parents=True, exist_ok=True)
     log = p["results_dir"] / "logs" / "noc.log"
     log.parent.mkdir(parents=True, exist_ok=True)
@@ -586,7 +596,7 @@ def print_plan(p: dict) -> None:
           f"decode {par['decode']['dp_attn']}/{par['decode']['tp_attn']}/{par['decode']['sp']} "
           f"moe_comm={par['decode']['moe_comm']}")
     print(f"Iteration: {p['iteration']} -> --iter {p['iter_file']} (phase: {p['iter_phase']})")
-    print(f"Mapper:   data/{p['graph_name']} (mode internode)")
+    print(f"Mapper:   {p['graph_path'].relative_to(WRAPPER)} (mode internode)")
     print(f"Adapter:  bpp={p['bpp']} mac_rate={p['mac_rate']} elem_rate={p['elem_rate']} "
           f"-> {p['dag_path'].relative_to(WRAPPER)}")
     print(f"system.json: {p['system_json'].relative_to(WRAPPER)}; outdir: {p['outdir'].relative_to(WRAPPER)}")

@@ -473,7 +473,7 @@ def main() -> None:
     print("[ops] " + " ".join(f"{k}={v}" for k, v in sorted(kinds.items())))
     _, deps = build_edges(graph)
     transfers = expand_all(ops, graph, args.bytes_per_packet)
-    out = args.out or f"ops/wafer{len(nodes)}_{args.iter}.dag"
+    out = args.out or f"dag/wafer{len(nodes)}_{args.iter}.dag"
     emit_dag(ops, deps, transfers, out, args.mac_rate, args.elem_rate, header=f"iter={args.iter} bpp={args.bytes_per_packet} mac_rate={args.mac_rate} elem_rate={args.elem_rate}")
 
 
