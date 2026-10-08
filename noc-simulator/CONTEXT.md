@@ -209,6 +209,8 @@ Node types (from `Utils.h`): `LargeRouter`, `LargeRouterLeft`, `LargeRouterRight
 
 **Packet** = `{destination, previousDirection, source}` — a plain struct; the packet ID is its index into parallel vectors (`packets`, `currentNode`, `generationCycle`, `injectionCycle`, `deliveryCycle`, `deflections`). There is no lifecycle state machine and no drop path.
 
+All active cycle and timestamp fields use `utils::Cycle` (`std::int64_t`), including Simulator timestamps/current cycle, protocol clocks, generator schedule indices, and cycle/latency metrics. Packet, node, and operation IDs remain `int`.
+
 **Per-node state:** `entering[node]` (packets that arrived this cycle — invariant: no two share an entry direction), `exiting[node]` (swap buffer used during routing), `injectionQueue[node]` + FIFO index, `deflectionsAtNode[node]`.
 
 **`step()` — one cycle, four phases:**

@@ -29,7 +29,11 @@ class Core:
         return str(self.core_id)
 
     def add_instruction(self, tile_op: "TileGemmOp"):
-        self.instruction_queue.append(tile_op)
+        # C4a.5 OOM fix: the op is NOT retained. Traces are rendered below;
+        # keeping every op (and its Tile/Tensor references) in
+        # instruction_queue held the whole run's ops in memory (~1 MB/op,
+        # 63 GB RSS at decode23/61 on a 62 GB machine). Nothing reads the
+        # queue - export uses core.traces only.
         # Each tile-op emits Instructions with local ids contiguous from 0.
         # Rebase them to this core's file-wide id space on append, shifting
         # both local_id and local_deps by the same constant offset.
@@ -108,6 +112,26 @@ class Wafer:
 
                 out_fname = dir_path + "/node_{}/{}/core_{}.csv".format(node_id, iter, core_id)
                 write_to_csv(traces[node_id][core_id], out_fname)
+
+    def export_traces_for_node(self, node_id: int, iter: int, dir_path: str):
+        """Write ONE node's core trace files, then release that node's
+        in-memory state (rendered traces, tile-op queues, bank tile lists).
+
+        Memory-saving counterpart of export_traces for long multi-node runs:
+        generate_traces calls this as soon as a node's ops are all mapped, so
+        peak memory stays at ~one node instead of growing across all of them.
+        The written files are byte-identical to what export_traces produces
+        (same per-core trace lists, same order)."""
+        for core_id in range(self.num_cores_per_node):
+            core = self.cores[node_id][core_id]
+            out_fname = dir_path + "/node_{}/{}/core_{}.csv".format(node_id, iter, core_id)
+            write_to_csv(core.traces, out_fname)
+            core.traces = []
+            core.instruction_queue = []
+        for bank_id in range(self.num_banks_per_node):
+            # allocated_tiles is an append-only debug log (nothing reads it);
+            # clearing it drops the last references to the node's Tile objects
+            self.banks[node_id][bank_id].allocated_tiles = []
 
     def load_traces(self, iter: int, dir_path: str, filter_by_uid: str = None):
         traces = {}

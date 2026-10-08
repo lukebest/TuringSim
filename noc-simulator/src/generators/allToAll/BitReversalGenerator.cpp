@@ -37,7 +37,7 @@ BitReversalGenerator::BitReversalGenerator(int packets, float rate,
     int generatedPackets = 0;
     std::uniform_real_distribution<float> dist(0, 1);
 
-    for (int cycle = 0;; cycle++) {
+    for (utils::Cycle cycle = 0;; cycle++) {
         for (int i = 0; i < g.n; i++) {
             if (dst[i] == -1)
                 continue;

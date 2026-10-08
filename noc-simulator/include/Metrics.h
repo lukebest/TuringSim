@@ -4,15 +4,17 @@
 #include "Graph.h"
 #include "Utils.h"
 #include <array>
+#include <cstdint>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <string>
 #include <vector>
 
 struct PacketInfo {
-    int packetLatency = 0;
-    int injectionDelay = 0;
-    int networkLatency = 0;
+    utils::Cycle packetLatency = 0;
+    utils::Cycle injectionDelay = 0;
+    utils::Cycle networkLatency = 0;
     int deflections = 0;
     int source = 0;
 };
@@ -24,28 +26,28 @@ struct Metrics {
     const Graph &g;
 
     // regular statistics
-    int totalCycles = 0;
-    int totalPackets = 0;
-    int deliveredPackets = 0;
+    utils::Cycle totalCycles = 0;
+    std::int64_t totalPackets = 0;
+    std::int64_t deliveredPackets = 0;
     double sumNetworkLatency = 0;
-    int minNetworkLatency = utils::INF;
-    int maxNetworkLatency = 0;
+    utils::Cycle minNetworkLatency = std::numeric_limits<utils::Cycle>::max();
+    utils::Cycle maxNetworkLatency = 0;
     double sumPacketLatency = 0;
-    int minPacketLatency = utils::INF;
-    int maxPacketLatency = 0;
+    utils::Cycle minPacketLatency = std::numeric_limits<utils::Cycle>::max();
+    utils::Cycle maxPacketLatency = 0;
     double sumInjectionDelay = 0;
-    int minInjectionDelay = utils::INF;
-    int maxInjectionDelay = 0;
+    utils::Cycle minInjectionDelay = std::numeric_limits<utils::Cycle>::max();
+    utils::Cycle maxInjectionDelay = 0;
     double sumDeflections = 0;
     int maxDeflections = 0;
     int minDeflections = utils::INF;
 
     // heatmap
     std::vector<double> nodeUsage;
-    std::vector<std::vector<std::array<int, 4>>> edgeUsage;
-    std::vector<int> totalPacketsPerSource;
+    std::vector<std::vector<std::array<std::int64_t, 4>>> edgeUsage;
+    std::vector<std::int64_t> totalPacketsPerSource;
     std::vector<double> sumPacketLatencyPerSource;
-    std::vector<int> maxPacketLatencyPerSource;
+    std::vector<utils::Cycle> maxPacketLatencyPerSource;
 
     // animation
     std::ofstream animationStream;

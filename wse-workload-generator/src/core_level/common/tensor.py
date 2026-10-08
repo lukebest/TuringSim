@@ -9,6 +9,10 @@ def reset_tensor_registry():
 
 class TensorRegistry:
     _registry = {}
+    # Canary for last-consumer dropping (C4a.5 OOM fix): uids of dropped
+    # tensors. If a dropped uid is ever re-created, a consumer was missed
+    # and Tensor.__new__ logs a loud warning.
+    _dropped = set()
 
     @classmethod
     def register(cls, tensor):
@@ -24,8 +28,36 @@ class TensorRegistry:
         return uid in cls._registry
 
     @classmethod
+    def drop(cls, uid):
+        """Remove one tensor whose consumers have all been processed.
+
+        Last-consumer dropping (C4a.5 OOM fix): generate_traces precomputes
+        per-tensor consumer counts from the compute graph and calls this as
+        soon as a tensor's last consumer has run, so the registry stays
+        bounded at the live frontier instead of growing across all layers.
+        Re-creation of a dropped uid is caught by the _dropped canary."""
+        if cls._registry.pop(uid, None) is not None:
+            cls._dropped.add(uid)
+
+    @classmethod
+    def drop_node(cls, node_id):
+        """Remove all tensors of one WSE node (uid prefix '<node_id>:').
+
+        This is safe only when all explicit AND implicit cross-node users have
+        finished.  Finishing a node's graph-declared operations is not enough:
+        collective layers can look up peer tensors without graph edges.  The
+        trace generator therefore uses its layer-completion lifetime sweep and
+        does not call this method from per-node export.
+        """
+        prefix = f"{node_id}:"
+        for uid in [u for u in cls._registry if u.startswith(prefix)]:
+            del cls._registry[uid]
+            cls._dropped.add(uid)
+
+    @classmethod
     def reset(cls):
         cls._registry = {}
+        cls._dropped = set()
 
 '''
 Tensor class representing a multi-dimensional array.
@@ -46,6 +78,12 @@ class Tensor:
             assert existing_tensor.prec == prec, "Tensor precision does not match for uid {}. existing prec: {} new prec: {}".format(uid, existing_tensor.prec, prec)
             return existing_tensor
         
+        if uid in TensorRegistry._dropped:
+            # Canary for last-consumer dropping: this uid was dropped after
+            # its (supposedly) last consumer ran - a consumer was missed.
+            logging.warning("CANARY: tensor {} re-created after being dropped - a consumer was missed".format(uid))
+            TensorRegistry._dropped.discard(uid)
+
         if assert_exist:
             raise ValueError("assert_exist flag is set but tensor with uid {} does not exist.".format(uid))
         

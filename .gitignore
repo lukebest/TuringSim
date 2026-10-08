@@ -16,24 +16,36 @@ bless-vs-bed/
 
 # Editor settings
 .vscode/
+.roo/
 
 # Local session-recovery artifacts
 recovered-session/
 
-# Local working document — kept out of the repo by decision
+# Local working documents — kept out of the repo by decision
 INTEGRATION_PLAN.md
+AGENTS.md
+AI_CONTEXT.md
+local-comm.md
+opt_map.md
+CORE_INTEGRATION_PLAN.md
+catch_up.md
+mem_opt_noc_sim.md
 
 # Simulation results (regenerable NoC outputs)
-integration/results/
+integration/node_level/results/
+integration/core_level/results/
 
-# Generated DAGs (regenerable by node_schedule.py)
-integration/dag/wafer*.dag
+# Generated DAGs (regenerable by node_schedule.py / trace_schedule.py)
+integration/node_level/dag/
+integration/core_level/dag/
 
 # Generated graph files (regenerable by topology_mapper.py)
-integration/graphs/
+integration/core_level/graphs/
 
-# Adapter fixture tests — kept local for now
-integration/tests/
+# Adapter test fixtures — kept local (mini traces + WG output snapshots)
+integration/*/tests/adapter/mini/
+integration/*/tests/fixtures/
+wse-workload-generator/src/core_level/tests/fixtures/
 
 # Wrapper run outputs (per-run wse_wg/mapper/adapter/noc_sim folders)
 wrapper/run/

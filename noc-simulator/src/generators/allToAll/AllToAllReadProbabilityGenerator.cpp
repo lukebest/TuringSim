@@ -21,7 +21,7 @@ AllToAllReadProbabilityGenerator::AllToAllReadProbabilityGenerator(
     std::uniform_real_distribution<float> dist(0, 1);
     std::uniform_int_distribution<int> randomPE(0, (int)pes.size() - 1);
 
-    for (int cycle = 0;; cycle++) {
+    for (utils::Cycle cycle = 0;; cycle++) {
         for (int src : pes) {
 
             float random = dist(rng);

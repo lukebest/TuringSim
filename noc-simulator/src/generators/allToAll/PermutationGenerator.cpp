@@ -25,7 +25,7 @@ PermutationGenerator::PermutationGenerator(int packets, float rate,
 
     std::uniform_real_distribution<float> dist(0, 1);
 
-    for (int cycle = 0;; cycle++) {
+    for (utils::Cycle cycle = 0;; cycle++) {
         for (int i = 0; i < m; i++) {
 
             float random = dist(rng);

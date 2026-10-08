@@ -2,6 +2,8 @@
 #define GENERATOR_H
 
 #include "Graph.h"
+#include "Utils.h"
+#include <cstddef>
 #include <functional>
 #include <memory>
 #include <string>
@@ -25,16 +27,18 @@ class Generator {
 
     virtual ~Generator() = default;
 
-    int generationLimit = 0;
+    utils::Cycle generationLimit = 0;
 
     int totalGeneratedPackets = 0;
 
-    void loadPacket(int destination, int node, RequestType type, int cycle) {
+    void loadPacket(int destination, int node, RequestType type,
+                    utils::Cycle cycle) {
         if (cycle >= generationLimit) {
-            toGenerateAtCycle.resize(cycle + 1);
+            toGenerateAtCycle.resize(static_cast<std::size_t>(cycle + 1));
             generationLimit = cycle + 1;
         }
-        toGenerateAtCycle[cycle].push_back({destination, node, type});
+        toGenerateAtCycle[static_cast<std::size_t>(cycle)].push_back(
+            {destination, node, type});
         totalGeneratedPackets++;
     }
 };

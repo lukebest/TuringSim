@@ -202,7 +202,7 @@ SimulationConfig::SimulationConfig(const std::string &filepath) {
                 return std::make_unique<DirectionalArbiter>(algo, order);
             });
         } else if (token == "RateWithFixedCyclesGenerator") {
-            int cycles;
+            utils::Cycle cycles;
             float rate;
             stream >> cycles >> rate;
             generatorCreators.push_back(

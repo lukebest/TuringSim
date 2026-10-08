@@ -35,9 +35,9 @@ class Simulator {
     std::vector<int> currentNode;
     std::unordered_set<int> activePackets;
 
-    std::vector<int> generationCycle;
-    std::vector<int> injectionCycle;
-    std::vector<int> deliveryCycle;
+    std::vector<utils::Cycle> generationCycle;
+    std::vector<utils::Cycle> injectionCycle;
+    std::vector<utils::Cycle> deliveryCycle;
 
     // Generation Logistics
     std::vector<std::vector<int>> injectionQueue;
@@ -48,7 +48,7 @@ class Simulator {
     std::unordered_set<int> activeQueues;
     std::vector<int> deactivatedQueues;
 
-    int currentCycle = 0;
+    utils::Cycle currentCycle = 0;
 
     inline bool canInject(int node) const {
         int validNeighbors = 0;

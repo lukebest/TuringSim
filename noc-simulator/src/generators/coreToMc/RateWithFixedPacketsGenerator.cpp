@@ -15,7 +15,7 @@ RateWithFixedPacketsGenerator::RateWithFixedPacketsGenerator(int packets,
     std::uniform_int_distribution<int> random_mc(0, g.memoryControllers.size() -
                                                         1);
 
-    for (int cycle = 0;; cycle++) {
+    for (utils::Cycle cycle = 0;; cycle++) {
         for (int core : g.cores) {
 
             float random = dist(rng);

@@ -4,10 +4,12 @@
 #include "Metrics.h"
 #include "Protocol.h"
 #include "Simulator.h"
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <queue>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -17,18 +19,26 @@
 // (so a successor of k packet ops waits for all k deliveries).
 class TraceProtocol : public Protocol {
   public:
-    enum class OpType { COMM, COMPUTE, BARRIER };
+    enum class OpType : std::uint8_t { COMM, COMPUTE, BARRIER };
+
+    struct CommEndpoints {
+        int src;
+        int dst;
+    };
 
     struct Op {
-        OpType type;
-        int src = -1;
-        int dst = -1;
-        int cycles = 0;
+        utils::Cycle fireCycle = -1;
+        utils::Cycle endCycle = -1;
+        // Only COMM uses endpoints; only COMPUTE uses a duration. Sharing
+        // their storage keeps all cycle fields 64-bit without a per-op vector.
+        union {
+            utils::Cycle cycles = 0;
+            CommEndpoints comm;
+        };
         int pendingCount = 0; // predecessors not yet completed
-        std::vector<int> succs;
-        int fireCycle = -1;
-        int endCycle = -1;
+        OpType type = OpType::BARRIER;
     };
+    static_assert(sizeof(Op) <= 32, "TraceProtocol operation record grew");
 
     TraceProtocol(const std::string &dagFile, const Graph &g,
                   const RoutingAlgorithmCreator &algoc,
@@ -49,6 +59,7 @@ class TraceProtocol : public Protocol {
 
   private:
     void loadDag(const std::string &path);
+    std::string_view uidName(int id) const;
     void fireOp(int id);
     void completeOp(int id);
 
@@ -60,19 +71,28 @@ class TraceProtocol : public Protocol {
     Metrics metrics;
 
     std::vector<Op> ops;
-    std::vector<std::string> uids;
+    // Names are concatenated without terminators. Offsets delimit each name;
+    // the byte buffer is immutable before any lookup string_views are formed.
+    std::vector<char> uidBytes;
+    std::vector<std::uint64_t> uidOffsets{0};
+    // CSR adjacency: successors of id occupy [offsets[id], offsets[id + 1]).
+    // Edge offsets are 64-bit even though individual operation ids are ints.
+    std::vector<std::uint64_t> successorOffsets;
+    std::vector<int> successors;
     std::vector<int> pidToOp;
 
     // (finishCycle, opId) min-heap of running COMPUTE ops
-    std::priority_queue<std::pair<int, int>,
-                        std::vector<std::pair<int, int>>,
-                        std::greater<std::pair<int, int>>>
+    std::priority_queue<std::pair<utils::Cycle, int>,
+                        std::vector<std::pair<utils::Cycle, int>>,
+                        std::greater<std::pair<utils::Cycle, int>>>
         computeDone;
 
-    int currentCycle = 0;
+    utils::Cycle currentCycle = 0;
     int completedOps = 0;
     int inFlight = 0;
     int runningComputes = 0;
+    std::int64_t rootOps = 0;
+    std::int64_t rootViolations = 0;
 };
 
 #endif

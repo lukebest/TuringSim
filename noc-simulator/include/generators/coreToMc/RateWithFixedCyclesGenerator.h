@@ -7,11 +7,11 @@
 // WARNING: only generates READ requests
 class RateWithFixedCyclesGenerator : public Generator {
   public:
-    int cycles;
+    utils::Cycle cycles;
     float rate;
 
-    RateWithFixedCyclesGenerator(int cycles, float rate, const Graph &g,
-                                 int seed);
+    RateWithFixedCyclesGenerator(utils::Cycle cycles, float rate,
+                                 const Graph &g, int seed);
 
     ~RateWithFixedCyclesGenerator() override = default;
 

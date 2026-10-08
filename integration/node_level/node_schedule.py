@@ -450,8 +450,8 @@ def emit_dag(ops: dict, deps: dict, transfers: dict, out_path: str, mac_rate: in
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--nodes_dir", default="../wse-workload-generator/output/nodes/decode")
-    ap.add_argument("--graph_dir", default="../wse-workload-generator/output/graph")
+    ap.add_argument("--nodes_dir", default="../../wse-workload-generator/output/nodes/decode")
+    ap.add_argument("--graph_dir", default="../../wse-workload-generator/output/graph")
     ap.add_argument("--iter", default="decode0")
     ap.add_argument("--bytes_per_packet", type=int, default=0, help="0 = one packet per pair (k=1); else k = ceil(bytes/bpp) packets")
     ap.add_argument("--mac_rate", type=int, default=1024, help="placeholder: MACs per cycle for matmul-like COMPUTE ops")

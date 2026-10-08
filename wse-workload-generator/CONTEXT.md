@@ -402,13 +402,29 @@ Attention-block comm pattern (both GQA and MLA): SP-allreduce on the attention o
       - AllReduce → AllreduceLayer
       - AlltoAll → AlltoAllv
       - Sum → Sum (from reduce.py)
+      - Add → AddLayer (tiled READ/ADD/WRITE; singleton-only shape views preserve input mappings)
+      - Barrier → scheduling gate (stats-only rows, not tensor-graph operations)
       - View/Split/Transpose/Concat/Slice → metadata layers (no instructions emitted)
-      - AllGather → NotImplementedError
+      - AllGather or any unknown operation → NotImplementedError with
+        operation, UID, node, iteration, and source CSV context; fail during
+        registration, before layer mapping/export. Layer filtering occurs
+        first, so unsupported operations outside the selection stay excluded.
       The CSV "Dimensions" column is the stage-1→2 contract, with a different
       mini-format per op type (e.g. "[M, K] x [K, N] -> [M, N]" for Linear,
       "dims -> axis -> start:end" for Slice, "..., PE: [...]" for MLA).
-5. Walk the DAG in topological order; instantiate each registered layer —
+5. Build a temporary synchronization overlay on the tensor DAG. Stage-1
+   Barrier rows join all selected operations before each local CSV boundary
+   and gate those after it, without chaining ordinary operations within a
+   phase. Bind by (uid, sorted node group, occurrence); validate complete
+   participant rows and acyclic ordering before emitting instructions.
+   Walk this augmented DAG in topological order; instantiate each registered layer —
    instruction emission happens during layer __init__
+   At each Stage-1 gate, emit one shared-hash BARRIER on ALL cores of the
+   declared participating nodes, including idle cores. Disjoint groups with
+   the same UID remain separate; repeated gates retain occurrence ordering.
+   The overlay is released before mapping. Tensor lifetime accounting still
+   uses only the original tensor graph; node export also waits for pending
+   gates, including trailing gates on nodes with no further instructions.
 6. Insert cross-layer barriers between instruction-producing layers during
    the topological traversal: before each such layer, a Barrier spanning
    ALL cores of that node (tracked per node). NOTE: MHALayer is missing
@@ -558,11 +574,15 @@ Tests are organized into:
   - Block-level (`test_ffn`, `test_mla_naive_block`, `test_mla_absorb_block`, `test_moe`): verified against `calc_expected()`; `test_moe` runs 36 parametrized cases (3 comm modes × 12 configs: EP 1/8/56, redundant shared experts, uneven splits, fp8, seqlen > 1).
   - End-to-end (`test_dsv3_decode`, `test_dsv3_prefill`): full 61-layer runs over all ranks asserting summed MACs/HBM against hardcoded analytic totals — **30 decode cases** (3 comm modes × 10, incl. fp8 and spec-dec) and **12 prefill cases**. The decode e2e also round-trips the compute graph through the core-level `Graph` loader. Output goes to `/tmp/wse_workload_test`.
   - `test_scaling.py`: parallelism-invariance of global totals. `test_llama` is **disabled** (early `return` — its configs use `tp_ffn`/`dp_ffn` > 1, which current constraints forbid); only `test_deepseek` runs.
-- **`src/core_level/tests/`** (10 files):
+- **`src/core_level/tests/`**:
   - `test_tensor.py`: FRACTAL_Z placement — exact bank ids and byte sizes for partial tile intersections, offsets, rectangular tiles; squeeze/unsqueeze footprint preservation.
   - Metadata ops (`test_view/split/transpose/concat/slice`): exhaustive per-element address equality between input and output maps.
   - `test_linear`, `test_attention` (MLA), `test_allreduce`, `test_multicast`: traffic/flop totals against analytic formulas.
-  - **No tests for**: GroupedLinearLayer, UnicastLayer, AlltoAllv, Sum/TileReduceOp (standalone), Remap, Barrier, or MHALayer — which is why the MHA bugs in §12 went unnoticed. There is also no end-to-end test driving `generate_traces.py` from real stage-1 CSVs.
+  - `test_allreduce_chunks.py`: ordered-group ring roles and logical chunk-content execution against a reference sum for singleton, offset, strided and reordered groups (including `[0, 4]`), fp16/fp8 placement, and a wrong-gather mutation control. This is not numerical execution of the bank-only ISA.
+  - `test_add.py`: elementwise work and exact bank/byte addressing for 1-D to 4-D tensors, edge tiles, unequal input layouts, singleton shape views, fp16/fp8, empty inputs, and invalid operands. Inputs are not remapped; missing/unmapped operands fail explicitly.
+  - `test_stage2_semantics.py`: tiny stage-1 CSV fixtures drive the stage-2 CLI and streaming adapter. Add, metadata, node-group Barrier, and unsupported-operation rejection controls pass without expected failures. Unknown operations (including MLANaiveAttention) and AllGather fail before mapping/export with input context, but remain ignored outside the selected layers. Optional already-built simulator runs check actual Add timing, slow-participant waits, subgroup independence, and All-to-All dispatch/combine packet delivery. This does not establish full-model fidelity.
+  - `test_barrier_schedule.py`: synchronization-overlay validation, phase independence, canonical/disjoint groups, complete participant/occurrence audits, and cycle rejection.
+  - **No tests for**: GroupedLinearLayer, UnicastLayer, AlltoAllv, Sum/TileReduceOp (standalone), Remap, or MHALayer — which is why the MHA bugs in §12 went unnoticed.
 
 ---
 
@@ -593,7 +613,7 @@ These are issues discovered during code review that may affect development:
 
 5. **`pandas` and `torch` not in `setup.py`**: These are imported at module level in `wafer.py`, `visualize_traces.py`, and `workload.py` respectively. If you run the scripts without installing them, you'll get `ModuleNotFoundError`. Install them manually: `pip install pandas torch`.
 
-6. **Core-level AllGather not implemented**: `generate_traces.py` line 234 raises `NotImplementedError("AllGather operation is not implemented yet")` — only alltoall and multicast MoE communication are supported at the core level.
+6. **Core-level AllGather not implemented**: `generate_traces.py` raises a contextual `NotImplementedError` during registration — only alltoall and multicast MoE communication are supported at the core level. `MLANaiveAttention` and all other unhandled operation labels also fail explicitly; they are never treated as implicit metadata no-ops.
 
 7. **`get_dist_manager()` is not a true singleton**: In `src/node_level/layers/dist.py`, the module-level `dist_manager` variable is initialized to `None` but the `get_dist_manager()` function never assigns to it — it always returns a new `DistManager()` instance. The `register_op()` / `self.dist_ops` pattern is effectively dead code since no caller ever reads back from the registry. Functionally harmless but misleading.
 
@@ -611,7 +631,7 @@ These are issues discovered during code review that may affect development:
 
 12. **Core-level `Sum` swallows its `NotImplementedError`**: `reduce.py` `create_tiles()` has `else: NotImplementedError` — an expression statement, not a `raise`. Reduction over any axis other than 0 silently produces no ops. (MoE's weighted sum always uses axis 0, so this is latent.)
 
-13. **`AllreduceLayer` chunk indexing uses the raw node id, not the comm-group position**: `send_chunk_id = (self.node_id - i) % len(comm_group)` (and likewise in the gather stage). Correct only when `node_id` equals its position in the group — i.e. contiguous groups starting at 0 (typical TP groups). For strided groups (e.g. an SP group `[0, 4]`), both members compute identical chunk ids, so the ring schedule is semantically wrong. Byte counts are unaffected, so stats and the existing tests (which only use `comm_group=[0,1]`/`[0,1,2,3]`) don't catch it.
+13. **`AllreduceLayer` group-rank chunk indexing (FIXED 2026-10-06)**: reduce-send, reduce-receive and gather-send now use `comm_group.index(node_id)` rather than the global node ID. Previously, strided groups such as `[0, 4]` could select identical chunks while byte-count tests still passed. New tests execute the constructed ring operations on distinguishable small arrays and compare every node with a reference sum; they also cover offset/reordered groups and an intentionally wrong gather. This establishes logical chunk routing for the tested divisible shapes, not numerical execution of the bank-only ISA or whole-model numerical fidelity.
 
 14. **`AlltoAllv._create2d` has a typo**: references `self.output_tensor[d]` (missing `s`) — 2D inputs crash with `AttributeError`. MoE uses 3D tensors, so the bug is latent.
 

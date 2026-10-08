@@ -1,14 +1,26 @@
 # Wrapper — one config, one command, full flow
 
-Runs the complete WSE WG × NoC integration flow from a single config file:
+Runs the complete WSE WG × NoC integration flow from a single config file, at
+either granularity (`[run].level`):
 
 ```
-config.toml → validate → system.json → WSE generation → mapper → adapter → NoC sweep → validation summary
+config.toml → validate → system.json → WSE generation → adapter → mapping optimization → mapper → NoC sweep → validation summary
 ```
 
-Nothing in `wse-workload-generator/` or `noc-simulator/` is edited (the NoC
-`config.txt` is swapped with backup/restore; every generated file lives under
-`wrapper/run/<run>/`).
+- **`level = "node_level"`** (default): WG stage 1 → `node_schedule` adapter →
+  `Wafer{N}` graph (one NoC node per WSE node).
+- **`level = "core_level"`**: WG stage 1 **+ stage 2** (core traces) →
+  `trace_schedule` adapter → `Cores{N×36}` graph (one NoC node per core+bank
+  pair). Restrictions: iteration must be decode*, model `deepseekv3`, decode
+  `moe_comm` alltoall|multicast (WG stage-2 envelope). The optimize stage runs
+  the core-level mapping-optimizer **placeholder** (identity mapping + placement
+  diagram, no optimization).
+
+The wrapper does not edit either source tree at runtime. It temporarily swaps
+`noc-simulator/config.txt` with backup/restore, and generated files live under
+`wrapper/run/<run>/<level>/`. The repository itself does contain documented,
+user-authorized WG correctness/memory fixes and the approved NoC timing-type and
+`TraceProtocol` fixes; see `CORE_INTEGRATION_PLAN.md` and `AI_CONTEXT.md`.
 
 ## Getting started (from zero)
 
@@ -18,7 +30,7 @@ You need, on the machine:
 2. **CMake** (`winget install Kitware.CMake`, or cmake.org — check "add to PATH")
 3. **A C++ compiler** — Visual Studio / Build Tools with the
    "Desktop development with C++" workload
-4. The three repos side by side under one parent folder:
+4. The four projects side by side under one parent folder:
    `wse-workload-generator/`, `integration/`, `noc-simulator/`, plus this `wrapper/`
 
 Then, from the `wrapper/` folder:
@@ -29,8 +41,8 @@ python run.py --config examples\decode_alltoall.toml
 ```
 
 The **first run builds the simulator for you** (CMake configure + Release build,
-streamed to console and to `run\<run>\noc_sim\out\logs\build.log`), then runs the whole
-flow. Later runs skip the build unless the exe is missing or the C++ sources
+streamed to console and to `run\<run>\<level>\noc_sim\out\logs\build.log`), then runs the whole
+flow. Later runs skip the build unless the executable is missing or the C++ sources
 changed.
 
 ## Everyday commands
@@ -53,22 +65,55 @@ cmake -S . -B build                      # once: creates build\
 cmake --build build --config Release     # creates build\Release\simulator.exe
 ```
 
+On Linux with the usual single-config generator, the same commands create
+`build/simulator` (adding `-DCMAKE_BUILD_TYPE=Release` at configure time is
+recommended). The wrapper detects both layouts automatically.
+
 ## What a run does
 
 | stage | action | skip flag |
 |---|---|---|
-| validate | checks every config field (iteration validity matrix, `dp×tp×sp = grid product`, enum values, paths) before spending a minute | — |
-| generate | writes `run/<run>/wse_wg/in/system.json`, runs `generate_nodes` (streams progress to `run/<run>/noc_sim/out/logs/generation.log`) | `skip_generation` |
-| map | runs `topology_mapper` → `run/<run>/mapper/Wafer{num_nodes}` (writes only if changed) | `skip_mapper` |
-| adapt | runs `node_schedule` → `run/<run>/adapter/wafer{num_nodes}_{iter}.dag` | — |
-| noc | auto-builds the simulator if missing/stale, composes `config.txt` (copy kept in `run/<run>/noc_sim/in/`), runs every routing × arbiter combo | — |
-| validate | per combo: every DEP edge, COMPUTE durations, packet accounting, ASAP bound + summary table | — |
+| validate | checks every config field (iteration validity matrix, `dp×tp×sp = grid product`, enum values, paths, core-level restrictions) before spending a minute | — |
+| generate | writes `run/<run>/<level>/wse_wg/in/system.json`, runs `generate_nodes` (streams progress to `.../noc_sim/out/logs/generation.log`). **core_level:** then runs WG stage 2 `generate_traces --layers <core_level.trace_layers>` (log-only, `.../logs/traces.log`) → `.../wse_wg/out/traces/decode/`. A successful complete run writes `.wrapper_generation_manifest.json`. | `skip_generation` reuses outputs only when their manifest exactly matches the generation inputs; it skips both WG stages at core level. |
+| adapt | node_level: `node_schedule` → `.../adapter/wafer{num_nodes}_{iter}.dag`. core_level: `trace_schedule` → `.../adapter/cores{num_nodes×36}_{iter}.dag` | — |
+| optimize | node_level: `mapping_optimizer` → `.../map_opt/mapping.json` (+ placement `.svg`); deterministic for fixed `[mapping_opt]` params. core_level: the **placeholder** optimizer → identity `mapping.json` + placement `.svg` (per-WSE-node colors, SE highlights; the `[mapping_opt]` knobs are no-ops there). `mapping_opt.enabled = false` skips it and the mapper uses the identity placement | `skip_mapping` |
+| map | node_level: `topology_mapper` (with `--mapping` when enabled) → `.../mapper/Wafer{num_nodes}`. core_level: the core-level `topology_mapper` → `.../mapper/Cores{num_nodes×36}` (writes only if changed) | `skip_mapper` |
+| noc | auto-builds the simulator if missing/stale, composes `config.txt` (copy kept in `.../noc_sim/in/`), runs every routing × arbiter combo | — |
+| validate | per combo: streams the DAG and timing rows in lockstep; checks UIDs, types, endpoints, COMPUTE/BARRIER timing, packet/cycle accounting, and the TraceProtocol dependency audit; memory stays bounded independently of DAG size | — |
 
-Exit codes: `0` all stages passed; `1` a stage failed (message + log tail); `2` invalid config.
+Before executing the stages, the wrapper clears artifacts that the new
+invocation will replace. `adapter/` and old NoC inputs/results are always cleared;
+`wse_wg/`, `map_opt/`, and `mapper/` are retained only when their corresponding
+reuse/skip setting requires them. Cleanup is confined to the selected
+`node_level/` or `core_level/` folder, never its sibling. The append-only
+`wrapper.log` is preserved, and `--dry-run` performs no cleanup. When generation
+is explicitly reused, its `generation.log`/`traces.log` evidence is retained
+while old NoC configs and results are still removed.
 
-Results land in `run\<run>\noc_sim\out\`: `statistics_*` (headline metrics),
-`trace_timing_*` (per-op cycles), `heatmap_*`, the exact `config.txt` used, and
-`logs\` (generation / build / simulator output).
+For core-level runs, both generation and the standalone adapter require the
+complete `num_nodes x 36` trace-file set. A core with no instructions must have
+an empty `core_<id>.csv`; missing, extra, malformed, or duplicate core entries
+are errors rather than implicit empty cores. Once that trace set passes
+generation validation, its provenance manifest is written before the adapter
+size preflight. Therefore a `max_trace_gib` rejection does not force an
+expensive regeneration: the same traces can be reused with
+`skip_generation = true` after adjusting downstream settings.
+
+The complete console transcript (wrapper messages plus all stdout/stderr that is
+shown from child processes) is appended live to
+`run/<run>/<level>/wrapper.log`. Each invocation has timestamped start/end
+markers, so rerunning the same configuration preserves earlier sessions, and
+each write is flushed immediately to retain progress if the wrapper or machine
+stops unexpectedly. Invalid configuration errors cannot use this log because a
+respective run directory has not yet been resolved.
+
+Exit codes: `0` all stages passed; `1` a stage failed (message + log tail); `2`
+invalid config; `130` interrupted with Ctrl+C.
+
+Results land in `run\<run>\<level>\noc_sim\out\`: `statistics_*` (headline metrics),
+`trace_timing_*` (per-op cycles), `trace_validation_*` (small dependency/timing
+audit), `heatmap_*`, the exact `config.txt` used, and `logs\` (generation /
+build / simulator output).
 
 ## Where each stage reads/writes during a wrapper run
 
@@ -77,14 +122,17 @@ relative to the repos' parent folder (`DEV/`):
 
 | step | reads (inputs) | writes (outputs) |
 |---|---|---|
-| WSE WG | `wrapper/run/<run>/wse_wg/in/system.json` (assembled by the wrapper from `config.toml`)<br>`wse-workload-generator/configs/<model>.json` (model config stays in the WG repo) | `wrapper/run/<run>/wse_wg/out/nodes/{decode,prefill}/*.csv`<br>`wrapper/run/<run>/wse_wg/out/graph/*.csv`<br>`wrapper/run/<run>/wse_wg/out/footprint.json` |
-| Mapper | `wrapper/run/<run>/wse_wg/in/system.json` | `wrapper/run/<run>/mapper/Wafer{num_nodes}` |
-| Adapter | `wrapper/run/<run>/wse_wg/out/nodes/<phase>/*.csv` (`<phase>` = `decode` or `prefill`, follows the chosen iteration)<br>`wrapper/run/<run>/wse_wg/out/graph/*.csv` | `wrapper/run/<run>/adapter/wafer{num_nodes}_{iter}[_bpp{B}].dag` |
-| NoC sim | `noc-simulator/config.txt` (hardcoded sim path — the wrapper swaps in its composed config with backup/restore; its `Graph` line carries the absolute path of `wrapper/run/<run>/mapper/Wafer{num_nodes}`, its `TraceProtocol` line the DAG `wrapper/run/<run>/adapter/*.dag`) | `wrapper/run/<run>/noc_sim/out/`: `statistics_*`, `trace_timing_*`, `heatmap_*`, graph dump, `logs/`<br>`wrapper/run/<run>/noc_sim/in/config.txt` (traceability copy of the composed config) |
+| WSE WG | `.../wse_wg/in/system.json` (assembled from `config.toml`)<br>`wse-workload-generator/configs/<model>.json` | `.../wse_wg/out/nodes/{decode,prefill}/*.csv`, `graph/*.csv`, `footprint.json`; core_level also writes the complete `traces/decode/node_*/<iter>/core_*.csv` tree; both write `.wrapper_generation_manifest.json` |
+| Adapter | node_level: `.../wse_wg/out/{nodes,graph}/`; core_level: complete `.../wse_wg/out/traces/decode/node_*/<iter>/core_*.csv` tree | node_level: `.../adapter/wafer{num_nodes}_{iter}[_bpp{B}].dag`; core_level: `.../adapter/cores{num_nodes×36}_{iter}[_bpp{B}].dag` |
+| Mapping optimizer | `.../adapter/*.dag` (traffic source)<br>`.../wse_wg/in/system.json`<br>`[mapping_opt]` params from `config.toml` | `.../map_opt/mapping.json` + `mapping.svg`; at core level this is explicitly an identity placeholder |
+| Mapper | `.../wse_wg/in/system.json`<br>`.../map_opt/mapping.json` (when `mapping_opt.enabled`) | node_level: `.../mapper/Wafer{num_nodes}`; core_level: `.../mapper/Cores{num_nodes×36}` |
+| NoC sim | `noc-simulator/config.txt` (temporarily composed with absolute graph/DAG paths) | `.../noc_sim/out/`: `statistics_*`, `trace_timing_*`, `heatmap_*`, graph dump, `logs/`<br>`.../noc_sim/in/config.txt` (traceability copy) |
 
-Exceptions: `run.outdir` relocates the whole `wse_wg/out/` folder (e.g. to
-reuse repo CSVs with `skip_generation`); `skip_generation` / `skip_mapper`
-skip creating the corresponding folders.
+Exceptions: `run.outdir` relocates the whole `wse_wg/out/` folder.
+`skip_generation` requires the colocated provenance manifest from a prior
+successful wrapper generation; unverified legacy/repo CSV trees must be
+regenerated once before they can be reused. `skip_mapper` / `skip_mapping`
+reuse their corresponding artifacts.
 
 ## Running each step individually
 
@@ -96,8 +144,9 @@ to the repos' parent folder (`DEV/`) and show the **defaults** (no extra flags):
 | WSE WG | `cd wse-workload-generator`<br>`python -m src.generate_nodes --model_config configs/deepseekv3.json --system_config configs/system.json --bsz 8 --prefill_len 32 --decode_len 10 --dtype fp16 --outdir ./output` | `wse-workload-generator/configs/system.json`<br>`wse-workload-generator/configs/deepseekv3.json` | `wse-workload-generator/output/nodes/{prefill,decode}/*.csv`<br>`wse-workload-generator/output/graph/*.csv`<br>`wse-workload-generator/output/footprint.json` |
 | Mapper | `cd integration`<br>`python topology_mapper.py` | `wse-workload-generator/configs/system.json` | `integration/graphs/Wafer{num_nodes}`<br>(pass `--out ../noc-simulator/data/Wafer{N}` to place it for a standalone sim run) |
 | Adapter | `cd integration`<br>`python node_schedule.py --iter decode0` | `wse-workload-generator/output/nodes/decode/*.csv`<br>`wse-workload-generator/output/graph/*.csv` | `integration/dag/wafer{num_nodes}_{iter}.dag` |
-| NoC sim | `cd noc-simulator`<br>`cmake --build build --config Release`<br>`.\build\Release\simulator.exe --results-dir results\run1` | `noc-simulator/config.txt` (hardcoded path; its `Graph` line points at the mapper file, e.g. `data/Wafer56`, and `TraceProtocol` line at the DAG, e.g. `../integration/dag/wafer56_decode0.dag`) | `noc-simulator/results/run1/`: `statistics_*`, `trace_timing_*`, `heatmap_*`, `logs/`, graph dump, + a copy of the `config.txt` used |
-| **Wrapper** | `cd wrapper`<br>`python run.py --config config.toml` | `wrapper/config.toml`<br>`wse-workload-generator/configs/<model>.json` (model config stays in the WG repo) | `wrapper/run/{model}_{iter}_{moe_comm}_bpp{B}/` with one subfolder per stage (`wse_wg/`, `mapper/`, `adapter/`, `noc_sim/`) — see Layout below |
+| Mapping optimizer | `cd integration`<br>`python mapping_optimizer.py` | `integration/dag/wafer56_decode0.dag` (default matches the adapter's standalone output)<br>`wse-workload-generator/configs/system.json` | `integration/results/map_opt/mapping.json`<br>`integration/results/map_opt/mapping.svg` |
+| NoC sim | `cd noc-simulator`<br>`cmake --build build --config Release`<br>Windows: `.\build\Release\simulator.exe --results-dir results\run1`<br>Linux: `./build/simulator --results-dir results/run1` | `noc-simulator/config.txt` (hardcoded path; its `Graph` line points at the mapper file, e.g. `data/Wafer56`, and `TraceProtocol` line at the DAG, e.g. `../integration/dag/wafer56_decode0.dag`) | `noc-simulator/results/run1/`: `statistics_*`, `trace_timing_*`, `heatmap_*`, `logs/`, graph dump, + a copy of the `config.txt` used |
+| **Wrapper** | `cd wrapper`<br>`python run.py --config config.toml` | `wrapper/config.toml`<br>`wse-workload-generator/configs/<model>.json` (model config stays in the WG repo) | `wrapper/run/{model}_{iter}_{moe_comm}_bpp{B}/<level>/` with one subfolder per stage (`wse_wg/`, `map_opt/`, `mapper/`, `adapter/`, `noc_sim/`) — see Layout below |
 
 ## Layout
 
@@ -107,25 +156,68 @@ wrapper/
 ├── run.py                 # the runner
 ├── examples/              # ready-made configs (decode alltoall/allgather, prefill, llama3)
 └── run/<model>_<iter>_<moe_comm>_bpp<B>/     # one folder per run  [gitignored]
-    ├── wse_wg/in/system.json       # input assembled by the wrapper
-    ├── wse_wg/out/                 # WSE WG outdir: nodes/, graph/, footprint.json
-    ├── mapper/Wafer{N}             # topology graph (sim reads it via absolute path)
-    ├── adapter/*.dag               # dependency DAG for the TraceProtocol
-    ├── noc_sim/in/config.txt       # copy of the exact sim config used
-    └── noc_sim/out/                # statistics_*, trace_timing_*, heatmap_*, logs/
+    ├── node_level/                 # [run].level picks ONE of the two subfolders
+    │   └── (same stage subfolders as core_level, minus traces)
+    └── core_level/
+        ├── wse_wg/in/system.json   # input assembled by the wrapper
+        ├── wse_wg/out/             # nodes/, graph/, traces/, footprint.json
+        │   └── .wrapper_generation_manifest.json  # exact reusable-input provenance
+        ├── adapter/*.dag           # dependency DAG for the TraceProtocol
+        ├── map_opt/                # optimized node map or core identity placeholder
+        ├── mapper/Wafer{N} | Cores{N*36}   # topology graph (sim reads it via absolute path)
+        ├── noc_sim/in/config.txt   # copy of the exact sim config used
+        ├── noc_sim/out/            # statistics_*, trace_timing_*, trace_validation_*, heatmap_*, logs/
+        └── wrapper.log             # append-only, live console transcript
 ```
 
-Same parameter tuple ⇒ same folder ⇒ **overwritten** (`bsz`/lengths are not in
-the folder name — set `run.name` to keep two variants apart).
+Same parameter tuple ⇒ same folder ⇒ previous stage artifacts are **cleared
+before execution** (`bsz`/lengths are not in the folder name — set `run.name` to
+keep two variants apart). Explicit skip settings preserve only the artifact
+trees they are meant to reuse, while `wrapper.log` remains append-only. The
+provenance manifest prevents `skip_generation=true` from silently reusing a
+different variant even when two configurations resolve to the same folder.
 
 ## Notes & current limits
 
+- **core_level restrictions** (WG stage-2 envelope, enforced at config
+  validation): `iteration` must be decode* (stage 2 hardcodes `nodes/decode/`
+  input paths and asserts `seqlen_q == 1`); `model_config` must be
+  `deepseekv3` (llama3 core-level tracing is broken — MHALayer);
+  `parallelism.decode.moe_comm` must be alltoall|multicast (core-level
+  AllGather is `NotImplementedError`). `dtype = "fp8"` is accepted (stage-2
+  CLI supports it) but unverified at core level.
+- **core_level DAG scale**: set `core_level.trace_layers` (default `"decode10"`)
+  to `"all"` or a comma-separated list of WG uid prefixes. Use one
+  representative layer for end-to-end validation. A measured bsz=8 all-layer
+  run produced 228.8 million trace instructions and 14.22 GiB of CSVs. For
+  `bytes_per_packet = 0`, `trace_schedule` performs a two-pass,
+  one-core-at-a-time conversion and spools operations, dependencies, and barrier
+  contributions to disk; packetized runs retain the legacy in-memory path. This
+  removes the adapter's whole-model RAM expansion. The measured all-layer DAG
+  was 11.70 GiB; NoC simulation peaked at 56.63 GiB RSS on a 62.43-GiB RAM
+  machine, leaving 2.14 GiB available. `core_level.max_trace_gib` (default
+  1 GiB) remains a preflight input-size gate, not a RAM limit. See
+  `memory_report.md` before larger runs or NoC sweeps. The streaming adapter creates hidden
+  `.trace_schedule_*` spools beside the requested DAG and atomically replaces the
+  final output only after success; reserve several times the expected DAG size
+  as temporary disk space. Normal exits clean the spools, while a hard machine
+  stop may require removing a leftover spool directory manually.
+- **large-run validation**: TraceProtocol audits its already-resident integer
+  dependency graph after the run and writes `trace_validation_*`; the wrapper
+  then compares DAG `OP` records with `trace_timing_*` sequentially and counts
+  `DEP` edges without retaining them. The optional zero-latency ASAP lower bound
+  is omitted in this bounded-memory mode. On the measured all-layer run, the old
+  dictionary validator was OOM-killed near 60.3 GiB RSS; the replacement scanned
+  139,470,918 ops and 412,784,897 edges in 185 seconds at 18 MiB peak RSS.
 - `num_repeats` > 1 runs each combo that many times (repeat N ≥ 1 gets a
   `_Repeat<N>` filename suffix) — **bit-identical reruns today**, since no
   routing/arbiter uses randomization yet.
 - `outdir` (WSE CSVs) defaults to the run-owned `run/<run>/wse_wg/out/` —
   `generate_nodes` **wipes** `<outdir>/nodes` and `<outdir>/graph` on startup.
-  Point it at `../wse-workload-generator/output` + `skip_generation` to reuse repo CSVs.
+  Reuse with `skip_generation` is allowed only when the outdir's manifest
+  matches the workload/system/model inputs, relevant WG source fingerprints,
+  and (at core level) trace iteration/layers and `tiling.json`. Adapter, mapping,
+  and NoC knobs are intentionally excluded because they do not affect WSE outputs.
 - Prefill at large `bsz × prefill_len` is heavy (single-threaded; ~90 min/node at 2M tokens,
   can exceed 16 GB RAM) — the wrapper warns when > 100k tokens.
 - `pp` is fixed to 1 (forced by the generator's own constraints); `ep = num_nodes` is derived.

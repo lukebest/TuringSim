@@ -1,3 +1,4 @@
+import ast
 import csv
 import os 
 import shutil
@@ -10,17 +11,40 @@ from src.node_level.common.utils import byte_to_str
 
 from src.core_level.common import Wafer
 from src.core_level.layers import LinearLayer, GroupedLinearLayer, MLALayer, MHALayer, UnicastLayer, MulticastLayer, AllreduceLayer
+from src.core_level.common.tensor import TensorRegistry
 from src.core_level.layers.view import View
 from src.core_level.layers.split import Split
 from src.core_level.layers.transpose import Transpose
 from src.core_level.layers.concat import Concat
 from src.core_level.layers.slice import Slice
 from src.core_level.layers.reduce import Sum
+from src.core_level.layers.add import AddLayer
 from src.core_level.layers.alltoallv import AlltoAllv
 from src.core_level.layers.barrier import Barrier
 
 from src.core_level.common.graph import init_graph
+from src.core_level.common.barrier_schedule import BarrierSchedule, Stage1Barrier
 from src.core_level.common.tile import load_tiling_config
+
+
+def _raise_unsupported_operation(row, node_id, iteration, csv_fname):
+    """Fail during registration, before any layers are mapped or exported."""
+    raise NotImplementedError(
+        f"Unsupported stage-1 operation {row['operation']!r}: "
+        f"uid={row['uid']!r}, node_id={node_id}, iteration={iteration!r}, "
+        f"input={csv_fname!r}. No stage-2 implementation is available; "
+        "refusing to skip it."
+    )
+
+
+def _export_finished_node(wafer, node_id, iteration, outdir,
+                          layer_attrs, last_producing_uid, exported):
+    """Export and release trace-building state, but keep peer-visible tensors."""
+    wafer.export_traces_for_node(node_id, iteration, f"{outdir}/traces/decode")
+    layer_attrs.pop(node_id, None)
+    last_producing_uid.pop(node_id, None)
+    exported.add(node_id)
+
 
 def generate_traces(args):
     init_logger(level=args.log.upper(), path='logs/generate_traces.log')
@@ -46,6 +70,7 @@ def generate_traces(args):
     wafer = Wafer(node_grid, core_grid)
 
     graph = init_graph(args.iter, wafer.num_nodes, dir=f"{args.outdir}/graph")
+    barrier_schedule = BarrierSchedule(graph.graph, wafer.num_nodes)
 
     # clear logs
     log_dir = "logs/core_level"
@@ -67,14 +92,16 @@ def generate_traces(args):
             for row in csv_reader:
                 data.append(row)
 
+        if args.layers != "all":
+            data = [row for row in data
+                    if row["uid"].split("_")[0] in layers_to_process]
+
         layer_attrs[node_id] = {}
         for row in data:
-            if args.layers != "all":
-                if row["uid"].split("_")[0] not in layers_to_process:
-                    continue
-
-            # Skip the root node
-            if row["uid"].split("_")[0] in ["queries"]:
+            # Preserve boundary-query metadata exclusion, but never let a
+            # queries_* UID hide an unsupported computation or collective.
+            if (row["uid"].split("_")[0] == "queries"
+                    and row["operation"] in {"View", "Split", "Transpose", "Concat", "Slice"}):
                 continue
 
             if row["operation"] == "Linear":
@@ -93,6 +120,20 @@ def generate_traces(args):
                 layer_attrs[node_id][uid] = {
                     "type": LinearLayer, 
                     "attrs":{"uid": uid, "node_id": node_id, "graph": graph, "dims": dims, "tile_size": tile_size, "wafer": wafer, "prec": prec}
+                }
+
+            elif row["operation"] == "Barrier":
+                # Stats-only rows have no tensor-graph node. The scheduling
+                # overlay below restores their original phase boundaries.
+                continue
+
+            elif row["operation"] == "Add":
+                uid = row["uid"]
+                dims = ast.literal_eval(row["Dimensions"])
+                layer_attrs[node_id][uid] = {
+                    "type": AddLayer,
+                    "attrs": {"uid": uid, "node_id": node_id, "dims": dims,
+                              "graph": graph, "wafer": wafer, "prec": prec}
                 }
 
             elif row["operation"] == "Sum":
@@ -231,7 +272,7 @@ def generate_traces(args):
                 }
 
             elif row["operation"] == "AllGather":
-                raise NotImplementedError("AllGather operation is not implemented yet, ask for support.")
+                _raise_unsupported_operation(row, node_id, args.iter, csv_fname)
 
             elif row["operation"] == "View":
                 uid = row["uid"]
@@ -298,24 +339,132 @@ def generate_traces(args):
                 }
 
             else:
-                # raise NotImplementedError
-                logging.warning("Operation {} not recognized.".format(row["operation"]))
+                _raise_unsupported_operation(row, node_id, args.iter, csv_fname)
+
+        barrier_schedule.add_node_rows(node_id, data, layer_attrs[node_id])
 
     # Layer categories for cross-layer barrier insertion
     INSTRUCTION_PRODUCING_LAYERS = {
-        LinearLayer, GroupedLinearLayer, MLALayer, Sum,
+        LinearLayer, GroupedLinearLayer, MLALayer, Sum, AddLayer,
         AllreduceLayer, UnicastLayer, MulticastLayer, AlltoAllv,
     }
     METADATA_LAYERS = {View, Split, Transpose, Concat, Slice}
 
     # Run layers from the compute graph in topological order
-    topo_queue = graph.get_topological_order()
+    topo_queue = barrier_schedule.get_topological_order()
+    # No instruction objects are stored in this overlay. Release its graph
+    # copy now, before mapping large layers; the ordered events suffice.
+    del barrier_schedule
 
     # Per-node tracking for cross-layer barriers
     last_producing_uid = {}  # node_id → uid of last instruction-producing layer
     barrier_counter = 0
 
+    # Per-node completion tracking: export + free each node as soon as ALL of
+    # its ops are mapped, so peak memory stays at ~one node instead of growing
+    # across all nodes x layers (the old single export at the end held every
+    # tensor, tile and instruction in memory simultaneously).
+    remaining = {}
     for node in topo_queue:
+        if isinstance(node, Stage1Barrier):
+            for node_id in node.group:
+                remaining[node_id] = remaining.get(node_id, 0) + 1
+            continue
+        if node.op_type not in ["root"] and node.uid in layer_attrs[node.node_id]:
+            remaining[node.node_id] = remaining.get(node.node_id, 0) + 1
+    exported = set()
+
+    # C4a.5 OOM fix (round 2): the topo order is layer-synchronized across
+    # nodes, so per-node exports fire only in the FINAL layers - during
+    # layers 0..60 nothing is released and the process accumulates ~1 MB/op
+    # (measured: 63 GB RSS at 58,885 ops = decode23/61, kernel OOM kill on
+    # a 62 GB machine). Release tensors mid-run instead: precompute
+    # per-tensor consumer counts from the compute graph and drop each
+    # tensor as soon as its last consumer has run.
+    pending = {}
+    for t_uid, edge in graph.edges.items():
+        pending[t_uid] = len({(nid, op) for (nid, op) in edge["dsts"]
+                              if op in layer_attrs.get(nid, {})})
+
+    # Layer-completion gate: comm layers implicitly fetch peer tensors that
+    # are NOT graph-declared inputs (e.g. AllreduceLayer fetches the ring
+    # successor's input as next_tensor). All such fetches are same-layer,
+    # so a tensor is only dropped once (a) all its graph-declared consumers
+    # have run AND (b) every op of its birth layer has completed.
+    layer_remaining = {}
+    for node in topo_queue:
+        if isinstance(node, Stage1Barrier):
+            continue  # synchronization does not consume or create tensors
+        if node.op_type not in ["root"] and node.uid in layer_attrs[node.node_id]:
+            lname = node.uid.split("_")[0]
+            layer_remaining[lname] = layer_remaining.get(lname, 0) + 1
+    birth_layer = {}   # tensor uid -> layer name it was created in
+
+    def _rss_mb():
+        """Current RSS in MB (Linux /proc, Windows psapi, best effort)."""
+        try:
+            with open("/proc/self/status") as fh:
+                for line in fh:
+                    if line.startswith("VmRSS:"):
+                        return int(line.split()[1]) / 1024.0
+        except OSError:
+            pass
+        try:
+            import ctypes
+            class PMC(ctypes.Structure):
+                _fields_ = [("cb", ctypes.c_uint32), ("PageFaultCount", ctypes.c_uint32),
+                            ("PeakWorkingSetSize", ctypes.c_size_t), ("WorkingSetSize", ctypes.c_size_t),
+                            ("QuotaPeakPagedPoolUsage", ctypes.c_size_t), ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                            ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t), ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                            ("PagefileUsage", ctypes.c_size_t), ("PeakPagefileUsage", ctypes.c_size_t)]
+            pmc = PMC()
+            pmc.cb = ctypes.sizeof(pmc)
+            k32 = ctypes.windll.kernel32
+            k32.GetCurrentProcess.restype = ctypes.c_void_p
+            gpmi = ctypes.windll.psapi.GetProcessMemoryInfo
+            gpmi.argtypes = [ctypes.c_void_p, ctypes.POINTER(PMC), ctypes.c_uint32]
+            if gpmi(k32.GetCurrentProcess(), ctypes.byref(pmc), ctypes.sizeof(pmc)):
+                return pmc.WorkingSetSize / (1024.0 * 1024.0)
+        except Exception:
+            pass
+        return -1.0
+
+    processed = 0
+
+    def _finish_node(node_id):
+        # Do not drop this node's tensors here.  A node can finish all of its
+        # graph-declared operations before another node executes an implicit
+        # collective access to one of its tensors.  AllreduceLayer, for
+        # example, reads the ring successor's input tensor even though that
+        # peer access is not represented in graph.edges.  Dropping by node at
+        # this point caused the final LM-head allreduce to re-create tensors
+        # that had already been freed (the TensorRegistry CANARY warning).
+        #
+        # Rendered traces are still released by export_traces_for_node(),
+        # which is the large per-node allocation.  Tensor lifetime remains
+        # governed by the layer-completion sweep below, where all implicit
+        # same-layer collective users are known to have finished.
+        _export_finished_node(wafer, node_id, args.iter, args.outdir,
+                              layer_attrs, last_producing_uid, exported)
+        print(f"Exported traces for node {node_id}.")
+
+    for node in topo_queue:
+        if isinstance(node, Stage1Barrier):
+            print(f"Mapping Barrier {node.uid} group={node.group} "
+                  f"occurrence={node.occurrence}")
+            all_cores = [wafer.get_core(node_id, core_id)
+                         for node_id in node.group
+                         for core_id in range(wafer.num_cores_per_node)]
+            for core in all_cores:
+                Barrier(node.uid, all_cores).map_to_core(core)
+            # Pending gates count as work: never export/release a node's
+            # traces before its trailing or otherwise instruction-free gates.
+            for node_id in node.group:
+                remaining[node_id] -= 1
+                if remaining[node_id] == 0:
+                    _finish_node(node_id)
+            continue
+
         print(f"Mapping {node.uid} in node_id {node.node_id}")
 
         if node.op_type in ["root"]:
@@ -324,7 +473,10 @@ def generate_traces(args):
         node_id = node.node_id
         uid = node.uid
 
-        if uid not in layer_attrs[node_id]:
+        if uid not in layer_attrs.get(node_id, {}):
+            # (.get: finished nodes have their layer_attrs popped by
+            #  _finish_node; their remaining queue entries are always
+            #  filtered-out ops and must be skipped, not KeyError'd)
             continue
 
         layer_class = layer_attrs[node_id][uid]["type"]
@@ -340,13 +492,67 @@ def generate_traces(args):
                 for core in all_cores:
                     Barrier(barrier_id, all_cores).map_to_core(core)
 
+        registry_before = set(TensorRegistry._registry.keys())
+
         layer = layer_class(**layer_params)
         layer.log_stats()
 
         if layer_class in INSTRUCTION_PRODUCING_LAYERS:
             last_producing_uid[node_id] = uid
 
-    wafer.export_traces(args.iter, f"{args.outdir}/traces/decode")
+        # Release memory (C4a.5 OOM fix): decrement this op's input consumer
+        # counts, then drop (a) tensors it created that no later op consumes
+        # and (b) input tensors whose consumers are all done - in both cases
+        # only once the tensor's birth layer has fully completed (guards
+        # implicit same-layer peer fetches, e.g. allreduce ring successors).
+        for t_uid in set(node.input_tensors):
+            if t_uid in pending:
+                pending[t_uid] -= 1
+
+        lname = uid.split("_")[0]
+        layer_remaining[lname] -= 1
+        if layer_remaining[lname] == 0:
+            # Layer complete: sweep all its tensors whose consumers are done.
+            # Tensors whose last consumer ran mid-layer were skipped by the
+            # per-op check below (the layer was still incomplete then), and
+            # per-op weights are never consumed at all - without this sweep
+            # they would leak until node completion and re-accumulate across
+            # all 61 layers of a full run.
+            for t_uid in [u for u in TensorRegistry._registry
+                          if birth_layer.get(u) == lname and pending.get(u, 0) <= 0]:
+                TensorRegistry.drop(t_uid)
+        for t_uid in set(TensorRegistry._registry.keys()) - registry_before:
+            birth_layer[t_uid] = lname
+            if pending.get(t_uid, 0) <= 0 and layer_remaining[lname] == 0:
+                TensorRegistry.drop(t_uid)
+        for t_uid in set(node.input_tensors):
+            if (pending.get(t_uid, 0) <= 0
+                    and layer_remaining.get(birth_layer.get(t_uid, ""), 1) == 0):
+                TensorRegistry.drop(t_uid)
+        layer_attrs[node_id].pop(uid, None)
+
+        processed += 1
+        if processed % 1000 == 0:
+            total_traces = sum(len(core.traces)
+                               for n in wafer.cores for core in wafer.cores[n].values())
+            print(f"[mem] ops={processed} layer={uid.split('_')[0]} "
+                  f"rss={_rss_mb():.0f}MB tensors={len(TensorRegistry._registry)} "
+                  f"traces={total_traces} exported={len(exported)}")
+
+        remaining[node_id] -= 1
+        if remaining[node_id] == 0:
+            _finish_node(node_id)
+
+    # Safety net: nodes with no processable ops still get their (empty) core
+    # files, exactly as the old export-everything call did.
+    for node_id in range(wafer.num_nodes):
+        if node_id not in exported:
+            _finish_node(node_id)
+
+    # The generator is finished and no peer collective can access a tensor
+    # after this point.  Clear any roots or bookkeeping leftovers that were
+    # intentionally kept alive because their birth layer was unknown.
+    TensorRegistry.reset()
 
 import argparse
 if __name__=="__main__":

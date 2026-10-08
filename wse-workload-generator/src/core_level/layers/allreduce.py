@@ -108,8 +108,6 @@ class AllreduceLayer:
             dims=dims,
             prec=prec,
         )
-        assert self.input_tensor.tile_size is not None, "Input tensor {} of Allreduce operation {} on node {} does not have tile size.".format(self.input_tensor.uid, uid, self.node_id)
-        self.tile_size = list(self.input_tensor.tile_size)
 
         self.output_tensor = self.input_tensor.clone(self.graph_op["outputs"][0])
         
@@ -134,6 +132,15 @@ class AllreduceLayer:
         self.stage2_ops = {}
         
         self.stats = Stats()
+
+        if self.input_tensor.is_empty():
+            # Zero-token placeholder: an allreduce of zero bytes emits no
+            # instructions (same convention as AlltoAllv's empty-input handling).
+            self.tile_size = None
+            return
+
+        assert self.input_tensor.tile_size is not None, "Input tensor {} of Allreduce operation {} on node {} does not have tile size.".format(self.input_tensor.uid, uid, self.node_id)
+        self.tile_size = list(self.input_tensor.tile_size)
 
         self.create_tiles()
         self.create_ops()
@@ -202,11 +209,14 @@ class AllreduceLayer:
         At the end of Round 2, each node has the complete reduced vector.
         '''
 
+        # Ring chunks are numbered by position in the ordered group, not by
+        # global node ID. SP groups can be strided (e.g. [0, 4]) or reordered.
+        rank = self.comm_group.index(self.node_id)
         num_rounds = len(self.comm_group) - 1
         # Reduce stage
         for i in range(num_rounds):
-            send_chunk_id = (self.node_id - i) % len(self.comm_group)
-            recv_chunk_id = (self.node_id - i - 1) % len(self.comm_group)
+            send_chunk_id = (rank - i) % len(self.comm_group)
+            recv_chunk_id = (rank - i - 1) % len(self.comm_group)
             logging.debug("Reduce round {}: chunk{} node{} -> node{}".format(i, send_chunk_id, self.node_id, self.next_node))
 
             # Op to copy a chunk to the next node
@@ -217,7 +227,7 @@ class AllreduceLayer:
         
         # Gather stage
         for i in range(num_rounds):
-            send_chunk_id = (self.node_id - i + 1) % len(self.comm_group)
+            send_chunk_id = (rank - i + 1) % len(self.comm_group)
             logging.debug("Gather round {}: chunk{} node{} -> node{}".format(i, send_chunk_id, self.node_id, self.next_node))
             
             # Op to copy the final chunk to the next node in the gather stage

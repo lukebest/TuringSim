@@ -89,8 +89,6 @@ class UnicastLayer:
             dims=dims,
             prec=self.prec,
         )
-        assert self.input_tensor.tile_size is not None, "Input tensor {} of Multicast operation {} on node {} does not have tile size.".format(self.input_tensor.uid, uid, src)
-        self.tile_size = list(self.input_tensor.tile_size)
 
         self.output_tensor = Tensor(
             uid=self.graph_op["outputs"][0],
@@ -103,6 +101,15 @@ class UnicastLayer:
         self.tile_ops = {}
 
         self.stats = Stats()
+
+        if self.input_tensor.is_empty():
+            # Zero-token placeholder: a unicast of zero bytes emits no
+            # instructions (same convention as AlltoAllv's empty-input handling).
+            self.tile_size = None
+            return
+
+        assert self.input_tensor.tile_size is not None, "Input tensor {} of Multicast operation {} on node {} does not have tile size.".format(self.input_tensor.uid, uid, src)
+        self.tile_size = list(self.input_tensor.tile_size)
 
         self.create_tiles()
         self.create_ops()

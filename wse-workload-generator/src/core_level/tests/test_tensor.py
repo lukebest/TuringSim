@@ -1,6 +1,9 @@
 
+import logging
+
 import pytest
-from src.core_level.common.tensor import Tensor, reset_tensor_registry
+from src.core_level.common.tensor import Tensor, TensorRegistry, reset_tensor_registry
+from src.generate_traces import _export_finished_node
 
 @pytest.mark.parametrize(
         "tile_size,addr_offset,node_id,dims,ind_rng,expected",
@@ -103,6 +106,30 @@ def test_expand_dims(orig_dims, target_dims, tile_size):
     tensor_a.expand_dims(target_dims)
 
     assert tensor_a.get_mem_footprint() == initial_footprint, "Memory footprint changed after expanding dims."
+
+
+def test_finished_node_export_keeps_tensors_for_implicit_peer_consumers(tmp_path, caplog):
+    """A graph-finished node may still feed a later collective ring peer."""
+    from src.core_level.common.wafer import Wafer
+
+    reset_tensor_registry()
+    wafer = Wafer([1, 2], [1, 1])
+    original = Tensor("0:ring_input", [1], "fp16")
+    layer_attrs = {0: {"finished": object()}, 1: {"peer": object()}}
+    last_producing_uid = {0: "finished", 1: "peer"}
+    exported = set()
+
+    _export_finished_node(wafer, 0, "decode0", str(tmp_path),
+                          layer_attrs, last_producing_uid, exported)
+
+    assert TensorRegistry.get("0:ring_input") is original
+    assert 0 not in layer_attrs and 0 not in last_producing_uid
+    assert exported == {0}
+    with caplog.at_level(logging.WARNING):
+        peer_lookup = Tensor("0:ring_input", [1], "fp16")
+    assert peer_lookup is original
+    assert "CANARY" not in caplog.text
+    reset_tensor_registry()
 
 if __name__=="__main__":
     test_tensor_memory_layout(

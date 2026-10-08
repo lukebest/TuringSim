@@ -1,37 +1,30 @@
-# =============================================================================
-# Wrapper configuration — single source for the full integration flow:
-#   WSE WG Stage 1 (generate_nodes) -> mapper -> adapter -> NoC sim -> validate
-# Everything not listed here is fixed inside run.py (pp=1, core_grid=[6,6],
-# dp_ffn=1, tp_ffn=1, ep=num_nodes, spec_dec=0, nodes=all, layers=all,
-# log=info, protocol=TraceProtocol, generator=NoOpGenerator, mode=internode).
-# =============================================================================
+# Wrapper: generate -> adapt -> optimize placement -> map topology -> simulate -> validate.
+# Unlisted settings use fixed values from run.py.
 
 [run]
-# name        = optional override for the run folder name; default: derived
-#             "<model>_<iter>_<moe_comm>_bpp<bytes_per_packet>" under wrapper/run/
-#             NOTE: bsz/lengths are NOT in the name - same tuple => overwrite (set name to keep both)
-# outdir      = advanced: where WSE CSVs live; default <run folder>/wse_wg/out
-#             (generate_nodes WIPES <outdir>/nodes and <outdir>/graph on startup)
-skip_generation = false   # true: reuse existing CSVs under wse_wg/out (saves 4-40+ min)
-skip_mapper     = false   # true: reuse existing <run folder>/mapper/Wafer{num_nodes}
+# Optional: level = "core_level" (default: node_level; DeepSeek decode alltoall/multicast).
+# Optional: name = "my_run" (default name omits bsz/lengths; same name overwrites).
+# Optional: outdir = "..." (default: run's wse_wg/out; generation replaces nodes/graph/).
+skip_generation = false   # true: reuse WSE output with a matching manifest
+skip_mapper     = false   # true: reuse the existing NoC graph
+skip_mapping    = false   # true: reuse map_opt/mapping.json (requires enabled=true)
 
 [workload]
-model_config = "deepseekv3"   # deepseekv3 | llama3   (resolved to wse-workload-generator/configs/<name>.json)
+model_config = "deepseekv3"   # deepseekv3 | llama3
 dtype = "fp16"                # fp16 | fp8
 bsz = 1024
 prefill_len = 2048
-decode_len = 10               # last decode iteration = decode{decode_len-1}
-only_decode = 1               # 0 | 1   (1: skip prefill)  — not both 1 with only_prefill
-only_prefill = 0              # 0 | 1   (1: skip decode)
-simplified_decode = 1         # 0 | 1   (1: generate only first+last decode iterations)
+decode_len = 10
+only_decode = 1               # 1: skip prefill
+only_prefill = 0              # 1: skip decode; cannot combine with only_decode=1
+simplified_decode = 1         # 1: generate first and last decode iterations only
 
 # prefill | decode_first | decode_last | decode<N>
-#   decode<N> requires simplified_decode=0 and 0 <= N <= decode_len-1.
-# decode phases require only_prefill=0; prefill requires only_decode=0.
+# decode<N> requires simplified_decode=0.
 iteration = "decode_first"
 
 [parallelism]
-node_grid = [7, 8]            # shared; num_nodes = grid product = dp_attn*tp_attn*sp (pp=1)
+node_grid = [7, 8]            # rows x columns; must match dp_attn * tp_attn * sp
 
 [parallelism.prefill]
 dp_attn = 7
@@ -46,22 +39,32 @@ sp = 2
 moe_comm = "alltoall"         # alltoall | multicast | allgather
 
 [adapter]
-bytes_per_packet = 0          # 0 = one packet per transfer; >0 = k = ceil(bytes/bpp) packets
-mac_rate = 1024               # placeholder compute model: MACs/cycle for matmul-like COMPUTE ops
-elem_rate = 64                # placeholder compute model: elements/cycle for Add/Sum COMPUTE ops
+bytes_per_packet = 0          # 0: one packet/transfer; >0: ceil(bytes/value) packets
+mac_rate = 1024               # node-level MACs/cycle
+elem_rate = 64                # node-level elements/cycle
+
+[core_level]
+# Used only when run.level = "core_level". Rates below apply per core.
+gemm_rate = 1024              # MACs/cycle/core for GEMM COMPUTE ops
+elem_rate = 64                # elements/cycle/core for ADD COMPUTE ops
+trace_layers = "decode10"     # "all" or comma-separated layer prefixes
+max_trace_gib = 1.0           # max input trace GiB; NoC RAM use can be much higher
+
+[mapping_opt]
+# Node level optimizes placement; core level currently uses ID-order placement.
+enabled = true               # false: use ID-order placement without optimization
+beam = 32                     # placement search width (node level)
+top_k = 4                     # candidates refined (node level)
+sa_iters = 120000             # refinement iterations (node level)
+compact_factor = 1.20          # placement compactness limit (node level)
+se_weight = 1.0                # shared-expert traffic weight (node level)
+seed = 42                     # optimizer seed (node level)
 
 [noc]
-# list of routing algorithms, one per combo. Each entry:
-#   DijkstraRouting | BestEffortXYRouting [XY|YX]
-#   DijkstraRoutingPropagateQueueSize <d> | DijkstraRoutingPropagateDeflectionValues <d>
-#   DijkstraRoutingThresholdPropagation <t1> [<t2> ...]
+# Routing: DijkstraRouting | BestEffortXYRouting [XY|YX]
+# DijkstraRoutingPropagateQueueSize <d> | DijkstraRoutingPropagateDeflectionValues <d>
+# DijkstraRoutingThresholdPropagation <t1> [<t2> ...]
 routing = ["DijkstraRouting"]
-# list of arbiters, one per combo. Each entry:
-#   MinimumAverageArbiter | DirectionalArbiter <permutation of ESWN, e.g. ESWN>
+# Arbiters: MinimumAverageArbiter | DirectionalArbiter <ESWN permutation>
 arbiters = ["MinimumAverageArbiter"]
-num_repeats = 1               # >= 1; every routing x arbiter combo runs this many times
-                              # (repeat 0: plain filenames; repeats >=1 get a _Repeat<N> suffix).
-                              # NOTE: num_repeats > 1 is useless TODAY - no routing algorithm or
-                              # arbiter uses randomization, so repeats are bit-identical reruns.
-                              # Supported so future stochastic components (random tie-breaking
-                              # arbiter, Valiant routing, ...) work out of the box.
+num_repeats = 1               # runs per routing x arbiter pair; repeats are identical today

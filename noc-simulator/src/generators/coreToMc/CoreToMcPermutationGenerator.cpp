@@ -26,7 +26,7 @@ CoreToMcPermutationGenerator::CoreToMcPermutationGenerator(int packets,
 
     std::uniform_real_distribution<float> dist(0, 1);
 
-    for (int cycle = 0;; cycle++) {
+    for (utils::Cycle cycle = 0;; cycle++) {
         for (int c = 0; c < nCores; c++) {
 
             float random = dist(rng);

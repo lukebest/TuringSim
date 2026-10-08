@@ -43,7 +43,7 @@ class ReqRepProtocol : public Protocol {
     int pureGenerated = 0;
     int pureDelivered = 0;
 
-    int currentCycle = 0;
+    utils::Cycle currentCycle = 0;
 
     Metrics metrics;
 

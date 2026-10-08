@@ -1,6 +1,7 @@
 #ifndef UTILS_H
 #define UTILS_H
 
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -17,6 +18,9 @@
     } while (0)
 
 namespace utils {
+
+using Cycle = std::int64_t;
+static_assert(sizeof(Cycle) == 8, "Cycle must remain a 64-bit signed integer");
 
 struct PropagationInfo {
     int injectionQueueSize = 0;
