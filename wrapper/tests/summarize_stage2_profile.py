@@ -243,10 +243,22 @@ def plot_native(campaign, output):
     plt.close(fig)
 
 
-def compare(reference, candidate):
+def compare(reference, candidate, *, source_hash_pair=None):
+    """Require identical sources, or an explicitly supplied old/new hash pair.
+
+    A pair is for intentional production changes only. Callers must inspect the
+    frozen source diff; inputs, configuration, outputs and checkpoints still
+    undergo the same strict checks. There is no generic 'ignore source' flag.
+    """
     left = json.loads((reference/'metadata.json').read_text())
     right = json.loads((candidate/'metadata.json').read_text())
-    for field in ('python', 'source_sha256', 'system', 'input_hashes', 'OMP_NUM_THREADS'):
+    actual_sources = left['source_sha256'], right['source_sha256']
+    if source_hash_pair is None:
+        if actual_sources[0] != actual_sources[1]:
+            raise ValueError(f'Mismatched source_sha256: {reference.name}, {candidate.name}')
+    elif tuple(source_hash_pair) != actual_sources:
+        raise ValueError('Explicit production source hash pair does not match frozen sources')
+    for field in ('python', 'system', 'input_hashes', 'OMP_NUM_THREADS'):
         if left[field] != right[field]:
             raise ValueError(f'Mismatched {field}: {reference.name}, {candidate.name}')
     if ((reference/'source/configs/tiling.json').read_bytes()

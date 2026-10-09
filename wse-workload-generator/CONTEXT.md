@@ -455,6 +455,26 @@ These are measured native processes, not an object-size subtraction. The timing
 is one unpinned pair, not a guaranteed speedup. Detailed allocation profiling:
 [the consolidated memory report](../wrapper/memory_report.md#wse-stage-2-full-model-investigation).
 
+**Incremental registration update (2026-10-09):** Each selected operation now
+uses `TensorRegistry.track_registrations()` around construction/statistics.
+Successful registrations record only new names, including private tensors
+and implicitly created collective-peer tensors. Drops during capture remember
+preexisting names so drop/recreation does not incorrectly reset a birth layer.
+After the unchanged consumer/layer-completion sweep, `take_surviving()` consumes
+only captured names still in the registry. The two full-registry snapshots per
+operation are gone; the layer-completion sweep itself remains. Exceptions
+detach the capture, nesting is rejected, and a reset invalidates an active
+capture. No tensor objects are retained by the tracker. Tensor lifetimes,
+canary warnings, trace IDs/dependencies, banks and byte counts are unchanged.
+History/canary compaction, integer-product and DEBUG optimizations are not part
+of this change. Measurements and validation are recorded in
+[`wrapper/memory_report.md`](../wrapper/memory_report.md).
+Full DSv3 bsz=8 Stage-2 replay: **51m17.71s**, **6.686 GiB peak RSS**, versus
+the historical streaming reference's 2h12m04s / 6.710 GiB. All 2,016 traces
+and 56 node-stat files were byte-identical; zero warnings/canaries. The full
+reference was unpinned and the candidate CPU-0-affined, so timing is not a
+tightly controlled A/B measurement.
+
 ### 7.2 Layer → Tile → Instruction Flow
 
 Using `LinearLayer` as an example:

@@ -51,6 +51,7 @@ class Profiler:
         self.snapshot_keys = Counter()
         self.operation_snapshot_keys = Counter()
         self.stage1_gates = 0
+        self.discovery_algorithm = 'snapshot'
         self.methods = defaultdict(lambda:{'calls':0,'wall_s':0.0,'cpu_s':0.0,
             'net_new_registry_tensors':0,'max_rss_after_kib':0})
         self.phase = None
@@ -280,6 +281,7 @@ class Profiler:
             'constructor_methods':dict(self.methods),
             'stage1_gate_count':self.stage1_gates,
             'registry_keys_copied_to_snapshot_sets':dict(self.snapshot_keys),
+            'discovery_algorithm':self.discovery_algorithm,
             'name_accounting':dict(self.names)},indent=2)+'\n')
         with self.stack_lock:
             samples = self.stack_samples.most_common()
@@ -335,19 +337,38 @@ def instrument(profiler):
     replace('        # Insert cross-layer barrier before instruction-producing layers\n',
             '        _stage2_prof.begin(uid, node_id, layer_class.__name__)\n'
             '        # Insert cross-layer barrier before instruction-producing layers\n')
-    replace('        registry_before = set(TensorRegistry._registry.keys())\n',
-            '        _stage2_prof.mark("registry_before", True)\n'
-            '        registry_before = set(TensorRegistry._registry.keys())\n')
-    replace('        layer = layer_class(**layer_params)\n        layer.log_stats()\n',
-            '        _stage2_prof.mark("constructor", True)\n'
-            '        layer = layer_class(**layer_params)\n'
-            '        _stage2_prof.mark("stats", True)\n'
-            '        _stage2_prof.constructed(locals())\n'
-            '        layer.log_stats()\n        _stage2_prof.mark("lifetime")\n')
-    replace('        for t_uid in set(TensorRegistry._registry.keys()) - registry_before:\n'
+    incremental = 'with TensorRegistry.track_registrations() as registrations:' in source
+    if incremental:
+        profiler.discovery_algorithm = 'incremental'
+        replace('        with TensorRegistry.track_registrations() as registrations:\n'
+                '            layer = layer_class(**layer_params)\n'
+                '            layer.log_stats()\n',
+                '        _stage2_prof.mark("constructor", True)\n'
+                '        with TensorRegistry.track_registrations() as registrations:\n'
+                '            layer = layer_class(**layer_params)\n'
+                '            _stage2_prof.mark("stats", True)\n'
+                '            _stage2_prof.constructed(locals())\n'
+                '            layer.log_stats()\n        _stage2_prof.mark("lifetime")\n')
+        discovery = '        for t_uid in registrations.take_surviving():\n'
+        expression = 'registrations.take_surviving()'
+        phase = 'new_name_filter'
+    else:
+        replace('        registry_before = set(TensorRegistry._registry.keys())\n',
+                '        _stage2_prof.mark("registry_before", True)\n'
+                '        registry_before = set(TensorRegistry._registry.keys())\n')
+        replace('        layer = layer_class(**layer_params)\n        layer.log_stats()\n',
+                '        _stage2_prof.mark("constructor", True)\n'
+                '        layer = layer_class(**layer_params)\n'
+                '        _stage2_prof.mark("stats", True)\n'
+                '        _stage2_prof.constructed(locals())\n'
+                '        layer.log_stats()\n        _stage2_prof.mark("lifetime")\n')
+        discovery = '        for t_uid in set(TensorRegistry._registry.keys()) - registry_before:\n'
+        expression = 'set(TensorRegistry._registry.keys()) - registry_before'
+        phase = 'registry_difference'
+    replace(discovery +
             '            birth_layer[t_uid] = lname\n',
-            '        _stage2_prof.mark("registry_difference", True)\n'
-            '        _stage2_new_tensors = set(TensorRegistry._registry.keys()) - registry_before\n'
+            f'        _stage2_prof.mark("{phase}", True)\n'
+            f'        _stage2_new_tensors = {expression}\n'
             '        _stage2_prof.mark("birth_records", True)\n'
             '        for t_uid in _stage2_new_tensors:\n'
             '            if t_uid not in birth_layer:\n                _stage2_prof.birth(t_uid)\n'

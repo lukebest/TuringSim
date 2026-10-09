@@ -9,8 +9,9 @@ optimizations, configuration sensitivity, and future opportunities.
 
 | Component / experiment | Peak process RAM | Wall time | Scope |
 |---|---:|---:|---|
-| WSE Stage 2, buffered streaming | **6.710 GiB** | **2h 12m 04s** | Fresh full Stage-2 mapping, all 61 layers + LM head, bsz=8, decode0; cached Stage 1 |
-| Same Stage-2 source/input, retained text | 33.521 GiB | 2h 26m 40s | Paired reference: **26.811 GiB / 80%** peak saving |
+| WSE Stage 2, streaming + incremental registration | **6.686 GiB** | **51m 17.71s** | Fresh full Stage-2 mapping, all 61 layers + LM head, bsz=8, decode0; cached Stage 1 |
+| Streaming before incremental registration | 6.710 GiB | 2h 12m 04s | Same full inputs/output; historical timing reference, **61.2% runtime reduction** |
+| Retained-text reference before incremental registration | 33.521 GiB | 2h 26m 40s | Paired with the preceding streaming version: **26.811 GiB / 80%** peak saving |
 | Numeric bpp=0 core adapter | 0.952 GiB | 15m 12.26s | Older saved 14.22-GiB trace tree |
 | NoC with numeric dependencies | **13.641 GiB** | **4m 36.48s** | Older saved 139.47-million-op DAG; generation/mapping skipped |
 | Independent streaming validation | Historically 18–22 MiB | About 3 minutes | Full named-DAG validations; numeric replay passed in 179.35s without an independent new RSS measurement |
@@ -31,6 +32,8 @@ Do not extrapolate these bsz=8 measurements to the default bsz=1024 configuratio
 
 - [Implemented optimizations and examples](#implemented-memory-optimizations-with-examples)
 - [Stage-2 representative-layer validation](#wse-stage-2--buffered-instruction-output-2026-10-08)
+- [Production incremental registration validation](#wse-stage-2-incremental-registration-2026-10-09)
+- [Stage-2 runtime investigation and isolated prototypes](#wse-stage-2-runtime-investigation-2026-10-09)
 - [Full Stage-2 memory/runtime investigation](#wse-stage-2-full-model-investigation)
 - [Current numeric NoC replay and remaining breakdown](#numeric-dependency-ids--measured-saved-run-replay-2026-10-08)
 - [Historical measurements and optimization checkpoints](#historical-measurements-and-optimization-checkpoints)
@@ -208,6 +211,23 @@ Full independent validation has measured **18–22 MiB** and roughly **3 minutes
 This prevents a post-simulation memory spike; it is not a reduction to NoC's
 own process peak.
 
+### 11. WSE Stage 2: incremental tensor-registration discovery
+
+Before and after every operation, the generator copied all live tensor names
+into sets and computed their difference. It now records successful new
+registrations as they happen, then checks only those names after cleanup.
+
+Example: with 500,000 live tensors and a constructor creating 100 tensors,
+discovery records/checks those 100 names instead of copying 500,000 names twice.
+Preexisting-name drop/recreation is tracked separately to preserve the old
+snapshot-difference result. The original layer-completion lifetime sweep and
+birth/canary histories remain unchanged; no tensor objects are retained.
+
+The full native replay took **2h12m04s → 51m17.71s**, a **61.2% runtime
+reduction** against a historical unpinned reference. Peak RSS changed only
+**6.710 → 6.686 GiB** (23.82 MiB): this mainly removes repeated scanning,
+not the persistent tensor/history storage. All traces/statistics matched.
+
 ### Measured NoC progression and boundaries
 
 | Semantic-regression checkpoint | Peak RSS |
@@ -316,6 +336,403 @@ source change, even though the paired trace contents match.
 Raw paired logs, resource measurements, hashes, DAGs, NoC results and audit JSON
 are under `/tmp/wse-streaming.W92RlY/` (temporary, not durable). No validation
 artifacts were added to `wrapper/run/` or `wrapper/examples/`.
+
+## WSE Stage 2: incremental registration, 2026-10-09
+
+Status: production implementation, partial validation and full-model
+validation complete. This implements **only registration discovery**, not integer-product,
+logging, address-caching or tensor-history optimizations. The historical
+prototype timings below are not measurements of this new production version.
+
+`src/core_level/common/tensor.py` provides operation-scoped captures, and
+`src/generate_traces.py` uses them around layer construction and statistics.
+Successful registrations add existing UID references to a per-operation set;
+ordinary existing-tensor lookups add nothing. This also observes private
+partials/weights and peer tensors created inside collective constructors.
+After the original lifetime sweep, the generator filters those names against
+the live registry and performs the original birth-layer/drop bookkeeping.
+Neither tensor objects nor a full-registry snapshot are kept by the capture.
+
+Example: if A/B already exist and a layer creates D/E, discovery records D/E
+directly. If cleanup drops E, the birth bookkeeping processes only D. If an
+existing A is dropped/re-created inside construction, an exceptional-path
+set records its initial presence and excludes it from the new-name result,
+matching the old snapshot difference. Missing-name drops do not exclude a
+later genuine creation. Canary behavior is unchanged. `drop_node` routes its
+deletions through the same tracking-aware drop method. Reset invalidates an
+active capture, nesting/reuse is rejected, and exceptions release global
+tracking state without masking the original error. Outside capture, the
+registry carries only a disabled-tracking branch, not accumulated records.
+
+The production tracker uses a **set**, rather than the diagnostic prototype's
+list, to deduplicate new names and support recreation handling. Its set table
+can cost tens of bytes per registration, plus a second usually empty set for
+preexisting drops. It scales with **one operation's changed names**, not all
+live tensors or the entire run. Filtering consumes/clears the creation set.
+The two large snapshot sets disappear; precise net RAM saving is measured
+below rather than inferred from the earlier 8-byte list-pointer model.
+
+The consumer counts, layer-completion sweep, implicit-peer protection,
+completed-node export and dropped-name history are unchanged. The retained
+birth/canary histories still grow; this is principally a runtime change.
+
+Tests cover snapshot-difference equivalence, 200 deterministic randomized
+mutation sequences, new/preexisting-name recreation, peer/private registrations,
+node drops, duplicate registration failures, constructor/statistics exceptions,
+reset/nesting behavior, absence of tensor-object retention, operation-bounded
+records and an explicit registry that rejects iteration/key snapshots.
+Profiling helpers support the new path; the runtime driver also offers an
+explicit diagnostic `snapshot` reference for small differential tests.
+Cross-version comparison requires the exact reviewed source hash pair and
+still checks Python, inputs, system, tiling, scope, every trace/stat file and
+memory checkpoints. It never has a generic source-validation bypass.
+
+### Production partial-run results
+
+All cases use cached DSv3 bsz=8 Stage-1 inputs, decode0/fp16/INFO/stream,
+56 nodes and 2,016 cores. Native children run on CPU 0; verification tests
+ran separately, with incidental concurrent test work early in the campaign.
+The dense/alltoall controls are the preserved CPU-0 native runs above; the
+multicast control is a fresh native replay of the same frozen old source.
+Only `src/core_level/common/tensor.py` and `src/generate_traces.py` differ
+between the frozen old/new production sources. Hash pair:
+`506221539397055f0a5ddb344118f27e9ca3057679ba2fcd2f598d827449c1c6` →
+`839098ba35d6984ce8cffb93af2d76d9cb672443705c60a8bddb54fcc4a512a3`.
+
+| Native partial case | Before wall | After wall | Reduction | Before peak RSS | After peak RSS |
+|---|---:|---:|---:|---:|---:|
+| Alltoall MoE `decode10` | 134.15 s | **51.01 s** | **62.0%** | 1.896 GiB | **1.863 GiB** |
+| Alltoall dense `decode0` | 89.66 s | **47.28 s** | **47.3%** | 1.820 GiB | **1.786 GiB** |
+| Multicast MoE `decode10` | 125.38 s | **52.76 s** | **57.9%** | 1.530 GiB | **1.496 GiB** |
+
+Each candidate matched **all 2,016 traces and 56 node-stat files**, including
+two checkpoints for MoE and one for dense. Instruction counts respectively
+3,801,104 / 3,534,752 / 3,797,900; all 58 candidate logs were audited with
+zero warnings/canaries/errors, and sampled child swap was zero. Net peak
+savings were **34.03 / 35.26 / 34.88 MiB**, not a large GiB reduction.
+Core-level tests: **264 passed**, including the 21 new capture tests.
+Node-level tests: **121 passed**. Wrapper tests: **101 passed**.
+
+### Production full-model result
+
+The full-model native candidate used the same frozen inputs as the earlier
+full streaming reference: all 61 DSv3 layers plus LM head, bsz=8, fp16 decode0,
+56 nodes and 2,016 cores. Only Stage 2 ran; Stage 1, adapter, mapping and NoC
+were not rerun in this campaign.
+
+| Native full Stage 2 | Before | After | Change |
+|---|---:|---:|---:|
+| Wall time | 2h 12m 04s | **51m 17.71s** | **80m 46.29s / 61.16% shorter** |
+| Peak RSS, GNU time | 6.7096 GiB | **6.6864 GiB** | **23.82 MiB lower** |
+| Instructions | 229,758,768 | 229,758,768 | Identical |
+| Trace bytes | 15,329,788,588 | 15,329,788,588 | Identical |
+
+The generator exited successfully. **All 2,016 core traces and 56 node-stat
+files were byte-identical**, and all **143** progress checkpoints matched
+instruction/live-tensor counts. All 58 candidate logs were audited: zero
+warnings, canaries or errors. Once-second sampling observed one child thread,
+at most 70 file descriptors and zero child swap. Sampled RAM reached roughly
+6.6866 GiB near `lm_head_head` at 3,071.5 seconds; it closely agrees with GNU
+time's peak (the tiny difference is OS accounting). The checkpoint labels are
+progress context, not fine-grained allocation attribution.
+
+The reference was unpinned whereas this candidate was CPU-0-affined. The
+timing comparison is a **historical replay, not a tightly controlled full A/B
+benchmark**; three representative native partial comparisons also support the
+speedup. Inputs/tiling/output comparisons remain strict. Parity demonstrates
+unchanged Stage-2 output for this workload, not independent proof of every
+hardware-model assumption or validation of a new downstream NoC run.
+
+This optimization saves repeated discovery work, not persistent histories.
+The existing layer-completion sweep still scans live tensors. Integer-product
+evaluation, suppressed DEBUG formatting, tile/address work, and retained
+birth/dropped-name histories remain potential next targets; none was changed
+in production by this campaign.
+
+Isolated validation campaign: `/tmp/wse-stage2-registration.eTzJt2/`.
+Durable local evidence (gitignored):
+[`profiling/wse_stage2_registration_20261009/measurements.json`](profiling/wse_stage2_registration_20261009/measurements.json),
+with once-second samples, GNU-time results, frozen sources and trace hashes.
+Saved wrapper run/examples, NoC and adapter code/configurations are untouched.
+Production WG source changes alter wrapper provenance fingerprints. Existing
+saved manifests are intentionally not rewritten/blessed by these direct
+Stage-2 experiments; normal wrapper regeneration is required before reusing
+an old run with `skip_generation=true` under the changed source fingerprint.
+
+## WSE Stage 2: runtime investigation, 2026-10-09
+
+Historical diagnostic results before production incremental registration was
+implemented; see the production validation section above for current status.
+
+**Result: the main measured slowdown is repeatedly scanning all live tensor
+names, not numerical GEMM execution or waiting for trace files to reach disk.**
+Native MoE-layer generation took **132–134 seconds**. A registration-tracking
+prototype took **51.46 seconds**; adding integer products took **34–35 seconds**;
+also avoiding suppressed DEBUG work took **28.53 seconds**. These are isolated,
+in-memory counterfactuals, **not changes to production Stage 2** and not a
+guaranteed full-model speedup. No full-model generation was launched for this
+investigation.
+
+### Scope and measurement method
+
+Eleven successful partial runs reused the frozen, previously validated full
+DSv3 Stage-1 graphs: **bsz=8, decode0, fp16, alltoall, 56 nodes, 36 cores/node**.
+Each maps either the single `decode10` prefix (MoE) or `decode0` prefix (dense),
+not all 61 model layers. All runs used the same production Python-source hash,
+112 input-file hashes, system configuration and tiling configuration, with
+INFO logging and buffered trace streaming. Frozen source hash (test directories
+and bytecode caches excluded):
+`506221539397055f0a5ddb344118f27e9ca3057679ba2fcd2f598d827449c1c6`.
+The frozen tiling file declares Linear defaults `[16, 1024, 64]` and
+GroupedLinear `[1, 16, 128, 64]`, but these entries and the Linear-specific
+overrides are not consumed by the current mapper: it passes `tile_size=None`
+and those classes autotile. MLAQ/MLAKV attention tiling is read from the file.
+The same tiling file and actual autotiling behavior were used for every pair.
+
+Runs were sequential and pinned to **CPU 0** of this i7-14700, using Python
+3.12.3 and `OMP_NUM_THREADS=1`. GNU time measures child-process wall time and
+peak RSS; external sampling once a second records RAM, swap, CPU and I/O.
+Launcher input hashing, trace comparison and sampling tail are excluded from
+the reported child times. Page caches were warm; CPU frequency and Python
+hash seeds were not experimentally fixed. Native controls bracket the main
+prototype comparisons; their 1.46% difference gives an indication of drift,
+not a statistical confidence interval.
+
+### Native and counterfactual results
+
+| Selected prefix / algorithm | Child wall time | Peak RSS | Core instructions | What changed in the isolated process |
+|---|---:|---:|---:|---|
+| MoE `decode10`, native first | 134.15 s | 1.896 GiB | 3,801,104 | Nothing |
+| MoE `decode10`, native repeat | 132.19 s | 1.896 GiB | 3,801,104 | Nothing |
+| MoE, incremental registration | **51.46 s** | 1.866 GiB | 3,801,104 | Per-operation registration list instead of two registry snapshots |
+| MoE, integer products only | **116.40 s** | 1.904 GiB | 3,801,104 | Targeted `eval` dimension products replaced with `math.prod` |
+| MoE, both prototypes | **34.78 s** | 1.864 GiB | 3,801,104 | Both changes above |
+| MoE, both prototypes repeat | **34.19 s** | 1.866 GiB | 3,801,104 | Repeated combined test |
+| MoE, both + no suppressed DEBUG work | **28.53 s** | 1.864 GiB | 3,801,104 | INFO-only removal of selected DEBUG calls and their argument formatting |
+| Dense `decode0`, native | 89.66 s | 1.820 GiB | 3,534,752 | Nothing |
+
+Relative to the mean native MoE control (**133.17 s**), registration alone
+reduced wall time **61.4%**, products alone **12.6%**, both together **74.1%**
+(mean 34.485 s), and the DEBUG counterfactual **78.6%**. Removing DEBUG work
+saved a further **5.96 s / 17.3%** relative to the combined-prototype mean.
+These savings overlap; **do not add percentages**. Snapshot elimination also
+changes allocation, teardown and cache behavior, so its measured end-to-end
+saving need not equal the isolated phase timer exactly. This primarily saves
+time: removing snapshots lowered peak memory by only about **31 MiB** here.
+
+### Non-cProfile time breakdown: where native time goes
+
+A separate baseline-algorithm run with scalar phase timers took **132.63 s**
+and 1.897 GiB. It also produced identical output. Unlike the older full-run
+diagnostic, this observer never materializes `locals()` or retains a preceding
+layer for object walks. Constructor time includes release of the preceding
+layer on assignment; that teardown is also present in native execution.
+
+| Timed phase | Seconds | Share of child wall time |
+|---|---:|---:|
+| First full-registry key snapshot | 29.56 | 22.3% |
+| Second key snapshot + set difference | 41.70 | 31.4% |
+| Constructor + previous-layer teardown | 52.61 | 39.7% |
+| Cross-operation barriers | 1.18 | 0.9% |
+| Lifetime / birth / input / finish bookkeeping | 0.66 | 0.5% |
+| Per-operation statistics calls | 0.095 | 0.07% |
+| Other child time outside these brackets | 6.83 | 5.2% |
+
+The final row includes imports, whole-graph loading/filtering/topological
+ordering, Stage-1 gates, export and shutdown; it is not a separately timed
+single function. The phase brackets total 125.80 s. Of the 52.61 s constructor
+boundary, ordinary Linear accounts for **36.86 s** and GroupedLinear **11.53 s**,
+together **92%**. Statistics file logging itself is small, not an 8-minute
+full-model bottleneck: the older `locals()` observer shifted layer/set teardown
+into its statistics boundary, as documented in the historical diagnostic below.
+
+### Bottleneck 1: rediscovering new tensors by scanning every tensor
+
+At `src/generate_traces.py:507` and `:536`, the current generator does the
+equivalent of:
+
+```python
+before = set(TensorRegistry._registry.keys())
+layer = layer_class(**layer_params)
+# Consumer/layer completion bookkeeping and eligible drops happen here.
+new_names = set(TensorRegistry._registry.keys()) - before
+```
+
+For the MoE prefix, **2,373 mapped graph operations** copy
+**757,455,180 + 757,455,181 = 1,514,910,361 keys**. A cheap Slice creating
+one output still scans the complete live frontier twice. Views, splits,
+transposes, concatenations and slices together spent **42.30 s** on discovery
+versus only **2.92 s** in their constructors. Slice alone: **15.16 s** discovery
+versus **0.26 s** construction. These operations may emit no instructions but
+still pay this generator bookkeeping cost.
+
+The relevant scaling is approximately **sum of live-frontier sizes over
+mapped operations**, not just final trace bytes. With A operations and typical
+R live names, discovery is roughly O(A × R), plus set difference/allocation
+costs. The old full-model diagnostic counted **93.54 billion copied keys**.
+
+The prototype hooks `TensorRegistry.register`, collects registrations only
+during the current operation and filters them against the surviving registry
+after the existing lifetime sweep. It **does not shorten tensor lifetimes**,
+remove checks or ignore implicitly created peer tensors. Work then follows
+new registrations instead of the whole frontier. The current constructors do
+not drop registry entries; general equivalence would additionally need tests
+for preexisting-name drop/recreation and exceptional paths before production
+adoption. It is not a substitute for the separate canary/history memory fix.
+
+A synthetic, warm-hash microbenchmark illustrates the algorithmic problem:
+two snapshots + difference + teardown took **1.47 ms** at 10,000 live names,
+**18.58 ms** at 100,000 and **129.05 ms** at 550,000, even when only **one**
+name was new. Filtering 1,024 new names stayed about **25–43 microseconds**
+across these sizes. This primitive excludes the new registration callback and
+list-append cost; it is not a prediction of whole-stage time.
+
+### Bottleneck 2: repeated address/layout work and string-based arithmetic
+
+Call-level profiling of the unchanged MoE run found:
+
+| Hot path | Calls for this one prefix | Meaning |
+|---|---:|---|
+| `Tensor.get_physical_address` | **3,467,472** | Recompute the bank-to-byte-count dictionary for a requested tile range |
+| `eval` | **3,991,735** | Predominantly compile/evaluate textual dimension products in size checks |
+| `Tensor.map_to_memory` | 550,576 | Materialize bank layouts, especially split-K private partial tensors |
+| `Tensor.slice` | 1,198,496 | Create tile descriptors |
+| Root `logging.debug` | **7,772,579** | Suppressed dispatch still runs at INFO; argument formatting happens first |
+| `Instruction.render` / `TraceWriter.write` | **3,801,104 each** | Format and submit every emitted line |
+
+Address resolution in `src/core_level/common/tensor.py:278` intersects a tile
+range with bank blocks, clips each dimension, accumulates bytes by bank, then
+asserts that the byte total matches the requested range. For example,
+`eval("*".join(map(str, [8, 1024])))` constructs `"8*1024"`, compiles it and
+evaluates it just to obtain 8192. `math.prod([8, 1024])` performs integer
+arithmetic directly; the bounds and byte-total assertion can remain intact.
+About **3.47 million** profiled eval calls originate in the address helpers,
+and another **502,800** in reduction instruction generation. The isolated
+product prototype retains assertions; it does not run Python with `-O`.
+It rewrites only the exact dimension-product pattern, not arbitrary eval or
+the separate View/Transpose list-comprehension expressions. Valid integer,
+nonempty dimensions are an important equivalence precondition.
+
+Weight addresses are recomputed in Linear `create_tiles`, again in `map_ops`
+to choose the core, and again while generating READ instructions. Input tiles
+are reused across output-column tiles too. `Tile.get_physical_address` simply
+delegates to its parent, without a cache. A **bounded operator-local** reuse
+scheme or direct regular-layout arithmetic could remove work. It must account
+for remapping/aliasing and avoid turning millions of address dictionaries into
+a persistent memory cache. No address-caching prototype was tested here.
+
+The cProfile address path took 39.06 s inclusive and eval 18.48 s inclusive;
+those times **overlap**, include profiler overhead and are not native seconds
+to subtract. A separate primitive product test was 53–61× faster, while the
+actual products-only stage improvement was only 12.6%, because other work
+remains.
+
+### Bottleneck 3: building DEBUG messages that will never be displayed
+
+Code such as `logging.debug("Read {} bytes from bank {}".format(size, bank))`
+formats the message **before** logging checks whether DEBUG is enabled.
+This repeats in instruction factories, tile creation, mapping and barriers.
+Group formatting can be expensive too. Separately, repeated barrier-group
+hashing stringifies participating cores; the profile records **11.72 million
+`Core.__str__` calls**. These are not all DEBUG-formatting calls. Root and
+Logger DEBUG timings are nested, so they must not be added.
+
+The INFO-only counterfactual removes selected `logging.debug` statements from
+source-backed, closure-free core methods in memory, avoiding both argument
+formatting and suppressed dispatch. Its extra 5.96-second saving is measured,
+not a claim that all logging time disappears. A real implementation should
+use lazy logging arguments and guard expensive group formatting, **retaining
+DEBUG behavior when enabled**. Warning/error/canary logging must stay intact.
+
+### What is not the main cause, and what changes the cost
+
+- **Numerical inference:** Stage 2 models work by generating metadata and
+  instructions. The tile GEMMs are not numerical GPU/CPU matrix multiplications.
+- **Disk writes:** native controls used about 97–99% of one CPU, under 1 second
+  of kernel CPU and zero major page faults/child swap. The profiled buffered
+  file-write method itself used 0.55 s; the full Python writer path used 7.78 s
+  inclusive. Formatting, encoding and per-line bookkeeping can be improved,
+  but disk waiting did not dominate these warm-cache local-disk experiments.
+  Slow remote storage or synchronous durability requirements can change this.
+- **Autotile search:** profiled Linear + GroupedLinear autotiling totalled
+  0.79 s inclusive, versus expensive tile/layout materialization and emission.
+  The earlier full diagnostic likewise measured only 14.55 s of autotiling.
+- **Instruction count alone:** the dense prefix emits just 7.0% fewer
+  instructions relative to MoE, but maps only **1,568 vs 2,373** operations
+  and copies **791 million vs 1,515 million** registry keys. Its 89.66-second
+  native time versus 132–134 seconds reflects substantially different
+  bookkeeping, not just fewer output lines. These prefixes also differ in
+  fixed/preamble work; this is an observation, not an isolated MoE causal test.
+
+Configuration sensitivity follows the actual tensor decomposition. For a
+Linear of local dimensions M × K × N with tile sizes Tm/Tk/Tn, tile GEMMs
+number approximately `ceil(M/Tm) * ceil(K/Tk) * ceil(N/Tn)`. When split-K is
+used, that is also the private-partial tensor count. More tiles increase
+construction, address queries, instructions **and** the live registry scanned
+by later metadata operations. GroupedLinear sums this work over groups/experts.
+
+`bsz`, hidden/expert dimensions, attention sequence/context length, selected
+layers/iteration, DP/TP/SP/EP partitioning, routed expert occupancy, communication
+mode and active MLAQ/MLAKV settings in `configs/tiling.json` affect these counts.
+Changing the currently unused Linear/GroupedLinear defaults in that file does
+not change their autotiled decomposition. Increasing batch size
+may initially remain within the same ceil-based tile count, then jump at tile
+boundaries. Reducing Tk can multiply partials/address work; its effect on the
+global frontier can amplify registry scanning too. More nodes split some work
+but also duplicate weights/control operations and expand collective groups:
+they do not automatically speed this single Python mapper. `gemm_rate`,
+`elem_rate`, `bytes_per_packet` and NoC routing affect downstream stages, **not
+this Stage-2 generator's tile-emission throughput**. Memory pressure/swapping
+can amplify runtime, but neither explains these measured runs.
+
+### Recommended implementation order and validation boundary
+
+1. **Incremental registration discovery:** largest demonstrated benefit.
+   Preserve the existing layer/last-consumer gate and canary; test implicit
+   collective peer creation, UID reuse, duplicate/recreated names and failures.
+2. **Integer dimension products:** small, localized change with a separately
+   measured benefit. Preserve bounds/byte checks and reject invalid dimensions;
+   cover empty/zero dimensions, ragged boundaries and supported integer types.
+3. **Lazy/guarded DEBUG work:** measured additional saving; test INFO and DEBUG
+   output separately, with warnings/canaries unchanged.
+4. **Bounded address-result reuse / regular layout descriptors:** likely the
+   next construction hotspot, but no native isolated saving quantified yet.
+   Preserve bank ordering, byte counts, aliasing and invalidation on remap.
+5. **Reduce short-lived instruction/container work and repeated barrier-group
+   hashing:** lower-priority candidates after the above. Share only safe,
+   bounded data; do not restore full-run instruction retention or alter IDs,
+   dependencies, barrier membership or output order.
+
+All eleven measured cases completed without warning-like lines across
+**58 audited logs per case** and without child swap. Every MoE prototype,
+control repeat and observer matched **all 2,016 trace hashes, all 56 node-stat
+files and both 1,000-operation checkpoints** against the native reference.
+The dense profiler matched its own dense native reference and checkpoint.
+Tiny add/view/alltoall/subgroup fixtures also matched across variants; the
+wrapper test suite passed **101 tests**. This is output equivalence on sampled
+inputs, not a proof for every workload or independent numerical accuracy.
+Before adopting production changes, repeat multicast/late-peer/recreation
+tests and fresh full-model parity/performance validation. Selecting one layer
+changes barrier/preamble context; do not concatenate these outputs or promise
+the full run will also be 4.7× faster.
+
+Raw isolated runs: `/tmp/wse-stage2-runtime.mztnZB/`. Durable local/gitignored
+evidence: `wrapper/profiling/wse_stage2_runtime_20261009/measurements.json`,
+with frozen drivers, metadata/input hashes, GNU time, 1-second sample CSVs,
+trace inventories, primitive benchmark and raw `.pstats`/call summaries.
+Reproducible helpers: `wrapper/tests/profile_stage2_runtime.py` and
+`wrapper/tests/summarize_stage2_runtime.py`, using the existing isolated
+`profile_stage2.py` launcher. Saved wrapper runs/examples and production WG
+source were not edited.
+
+**Profiler limitations:** cProfile jobs took 205.00/155.45 s and peaked at
+5.637/5.270 GiB for MoE/dense, versus native 132–134/89.66 s and
+1.896/1.820 GiB. Retained dynamic eval code objects and profiler bookkeeping
+inflate memory; profile export also adds post-generation time. Equal
+`<string>:1` eval-code keys collide in pstats export, so reported total calls
+and total self time are not an exhaustive accounting partition. Named hot-path
+counts, non-cProfile scalar timers and native A/B controls are the reliable
+quantitative evidence used above; inclusive profile times only identify paths.
 
 ## WSE Stage 2: full-model investigation
 

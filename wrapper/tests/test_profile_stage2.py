@@ -190,6 +190,28 @@ def test_native_and_diagnostic_tiny_runs_match(tmp_path, fixture, system):
     assert cases[0] == cases[1]
     compared = summary.compare(tmp_path/'native', tmp_path/'diagnostic')
     assert compared['byte_identical_trace_files'] == len(cases[0])
+    if fixture == 'add':
+        # Deliberate source transitions require the exact pair, never a broad
+        # bypass of input/configuration validation.
+        metadata_path = tmp_path/'diagnostic/metadata.json'
+        original = metadata_path.read_text()
+        metadata = json.loads(original)
+        old_hash = metadata['source_sha256']
+        metadata['source_sha256'] = 'intentional-new-source'
+        metadata_path.write_text(json.dumps(metadata))
+        with pytest.raises(ValueError, match='source_sha256'):
+            summary.compare(tmp_path/'native', tmp_path/'diagnostic')
+        with pytest.raises(ValueError, match='hash pair'):
+            summary.compare(tmp_path/'native', tmp_path/'diagnostic',
+                            source_hash_pair=(old_hash, 'wrong-source'))
+        assert summary.compare(tmp_path/'native', tmp_path/'diagnostic',
+                               source_hash_pair=(old_hash, 'intentional-new-source')) == compared
+        metadata['python'] = 'different-python'
+        metadata_path.write_text(json.dumps(metadata))
+        with pytest.raises(ValueError, match='python'):
+            summary.compare(tmp_path/'native', tmp_path/'diagnostic',
+                            source_hash_pair=(old_hash, 'intentional-new-source'))
+        metadata_path.write_text(original)
     if hasattr(sys, '_debugmallocstats'):
         pools = summary.allocator_snapshots(tmp_path/'diagnostic/stage2.log')
         assert pools and pools[-1]['arena_total_bytes'] > 0
@@ -211,7 +233,11 @@ def test_native_and_diagnostic_tiny_runs_match(tmp_path, fixture, system):
     assert sum(int(row['new_names']) for row in rows) == totals['name_accounting']['count']
     for phase in ('registry_before', 'registry_difference'):
         assert sum(int(row[phase+'_keys']) for row in rows) == totals[
-            'registry_keys_copied_to_snapshot_sets'][phase]
+            'registry_keys_copied_to_snapshot_sets'].get(phase, 0)
+    if 'with TensorRegistry.track_registrations()' in (REPO/'wse-workload-generator/src/generate_traces.py').read_text():
+        assert totals['discovery_algorithm'] == 'incremental'
+        assert totals['registry_keys_copied_to_snapshot_sets'] == {}
+        assert totals['phase_wall_cpu_seconds']['new_name_filter'][0] > 0
     if fixture in {'alltoall_barriers', 'subgroup_barrier'}:
         assert totals['phase_wall_cpu_seconds']['stage1_barrier'][0] > 0
         assert totals['stage1_gate_count'] > 0

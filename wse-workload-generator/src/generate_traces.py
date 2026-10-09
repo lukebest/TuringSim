@@ -504,10 +504,11 @@ def _generate_traces(args, wafer, trace_dir):
                 for core in all_cores:
                     Barrier(barrier_id, all_cores).map_to_core(core)
 
-        registry_before = set(TensorRegistry._registry.keys())
-
-        layer = layer_class(**layer_params)
-        layer.log_stats()
+        # Capture actual registrations, including private/implicit peer tensors,
+        # rather than copying the entire live registry before and after every op.
+        with TensorRegistry.track_registrations() as registrations:
+            layer = layer_class(**layer_params)
+            layer.log_stats()
 
         if layer_class in INSTRUCTION_PRODUCING_LAYERS:
             last_producing_uid[node_id] = uid
@@ -533,7 +534,7 @@ def _generate_traces(args, wafer, trace_dir):
             for t_uid in [u for u in TensorRegistry._registry
                           if birth_layer.get(u) == lname and pending.get(u, 0) <= 0]:
                 TensorRegistry.drop(t_uid)
-        for t_uid in set(TensorRegistry._registry.keys()) - registry_before:
+        for t_uid in registrations.take_surviving():
             birth_layer[t_uid] = lname
             if pending.get(t_uid, 0) <= 0 and layer_remaining[lname] == 0:
                 TensorRegistry.drop(t_uid)

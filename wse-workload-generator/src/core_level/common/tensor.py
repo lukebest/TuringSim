@@ -7,8 +7,59 @@ from src.node_level.common.utils import dtype_to_byte, intceil, get_dict_val
 def reset_tensor_registry():
     TensorRegistry.reset()
 
+
+class _TensorRegistrationCapture:
+    """One operation's new names, without copying the live registry.
+
+    Drops remember whether a name existed before the capture. This preserves
+    snapshot-difference semantics even if an existing name is re-created.
+    Only names are retained, never tensor objects. Stage 2 is single-threaded;
+    nested captures are rejected rather than silently losing registrations.
+    """
+    def __init__(self, registry):
+        self.registry = registry
+        self.created = set()
+        self.existing_drops = set()
+        self.entered = False
+        self.closed = False
+        self.invalidated = False
+        self.failed = False
+
+    def __enter__(self):
+        if self.entered or self.registry._capture is not None:
+            raise RuntimeError("Tensor registration captures cannot be reused or nested")
+        self.entered = True
+        self.registry._capture = self
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        if self.registry._capture is self:
+            self.registry._capture = None
+        self.closed = True
+        self.failed = exc_type is not None
+        self.existing_drops.clear()
+        if self.failed or self.invalidated:
+            self.created.clear()
+        if self.invalidated and exc_type is None:
+            raise RuntimeError("Tensor registry was reset during registration capture")
+        return False
+
+    def take_surviving(self):
+        """Consume new names still present after the generator's cleanup.
+
+        Called after capture closes and the existing lifetime sweep runs.
+        Filtering uses only captured names, not a traversal of the registry.
+        """
+        if not self.closed or self.failed or self.invalidated:
+            raise RuntimeError("Tensor registration capture did not complete successfully")
+        surviving = {uid for uid in self.created if uid in self.registry._registry}
+        self.created.clear()
+        return surviving
+
+
 class TensorRegistry:
     _registry = {}
+    _capture = None
     # Canary for last-consumer dropping (C4a.5 OOM fix): uids of dropped
     # tensors. If a dropped uid is ever re-created, a consumer was missed
     # and Tensor.__new__ logs a loud warning.
@@ -18,6 +69,13 @@ class TensorRegistry:
     def register(cls, tensor):
         assert tensor.uid not in cls._registry, f"Tensor with uid {tensor.uid} is already registered."
         cls._registry[tensor.uid] = tensor
+        capture = cls._capture
+        if capture is not None and tensor.uid not in capture.existing_drops:
+            capture.created.add(tensor.uid)
+
+    @classmethod
+    def track_registrations(cls):
+        return _TensorRegistrationCapture(cls)
 
     @classmethod
     def get(cls, uid):
@@ -36,6 +94,10 @@ class TensorRegistry:
         soon as a tensor's last consumer has run, so the registry stays
         bounded at the live frontier instead of growing across all layers.
         Re-creation of a dropped uid is caught by the _dropped canary."""
+        capture = cls._capture
+        if (capture is not None and uid in cls._registry
+                and uid not in capture.created):
+            capture.existing_drops.add(uid)
         if cls._registry.pop(uid, None) is not None:
             cls._dropped.add(uid)
 
@@ -51,11 +113,15 @@ class TensorRegistry:
         """
         prefix = f"{node_id}:"
         for uid in [u for u in cls._registry if u.startswith(prefix)]:
-            del cls._registry[uid]
-            cls._dropped.add(uid)
+            cls.drop(uid)
 
     @classmethod
     def reset(cls):
+        if cls._capture is not None:
+            cls._capture.invalidated = True
+            cls._capture.created.clear()
+            cls._capture.existing_drops.clear()
+            cls._capture = None
         cls._registry = {}
         cls._dropped = set()
 
