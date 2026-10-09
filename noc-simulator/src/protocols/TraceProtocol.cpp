@@ -1,5 +1,6 @@
 #include "TraceProtocol.h"
 #include "Utils.h"
+#include <charconv>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -34,6 +35,8 @@ void TraceProtocol::loadDag(const std::string &path) {
     // views yet: growing the byte buffer could invalidate their pointers.
     // A DEP may refer to a later OP, so resolve dependencies in later passes.
     std::string line;
+    bool numericIds = false;
+    bool seenRecord = false;
     while (std::getline(in, line)) {
         line = utils::trim(line); // tolerate CRLF, blank/indented lines
         if (line.empty() || line[0] == '#')
@@ -41,6 +44,15 @@ void TraceProtocol::loadDag(const std::string &path) {
         std::istringstream ss(line);
         std::string tok;
         ss >> tok;
+        if (tok == "DAG_IDS") {
+            std::string version, extra;
+            if (seenRecord || !(ss >> version) || version != "1" || (ss >> extra))
+                throw std::runtime_error("TraceProtocol: invalid DAG_IDS header: " + line);
+            numericIds = true;
+            seenRecord = true;
+            continue;
+        }
+        seenRecord = true;
         if (tok == "OP") {
             std::string uid, type;
             ss >> uid >> type;
@@ -74,7 +86,7 @@ void TraceProtocol::loadDag(const std::string &path) {
             uidBytes.insert(uidBytes.end(), uid.begin(), uid.end());
             uidOffsets.push_back(static_cast<std::uint64_t>(uidBytes.size()));
             ops.push_back(op);
-        } else if (tok == "DEP") {
+        } else if (tok == (numericIds ? "DEPID" : "DEP")) {
             continue;
         } else {
             throw std::runtime_error("TraceProtocol: bad line: " + line);
@@ -86,17 +98,30 @@ void TraceProtocol::loadDag(const std::string &path) {
     // UID storage is now immutable for the protocol's lifetime. The temporary
     // lookup owns only views into that storage, not another copy of each name.
     // The exact operation count is known, so reserve buckets once and avoid
-    // rehash-growth transients. Duplicate names still fail before execution.
+    // rehash-growth transients. Named input rejects duplicate UIDs. Numeric
+    // input already identifies each OP by position; names are only labels.
     std::unordered_map<std::string_view, int> idOf;
-    idOf.reserve(ops.size());
-    for (int id = 0; id < static_cast<int>(ops.size()); ++id) {
-        auto uid = uidName(id);
-        if (!idOf.emplace(uid, id).second)
-            throw std::runtime_error("TraceProtocol: duplicate uid '" +
-                                     std::string(uid) + "'");
+    if (!numericIds) {
+        idOf.reserve(ops.size());
+        for (int id = 0; id < static_cast<int>(ops.size()); ++id) {
+            auto uid = uidName(id);
+            if (!idOf.emplace(uid, id).second)
+                throw std::runtime_error("TraceProtocol: duplicate uid '" +
+                                         std::string(uid) + "'");
+        }
     }
+    std::cerr << "[dag] dependency IDs: " << (numericIds ? "numeric" : "names")
+              << "; name lookup entries: " << idOf.size() << '\n';
 
     auto lookup = [&](const std::string &uid) {
+        if (numericIds) {
+            int id = -1;
+            const auto parsed = std::from_chars(uid.data(), uid.data() + uid.size(), id);
+            if (parsed.ec != std::errc{} || parsed.ptr != uid.data() + uid.size() ||
+                id < 0 || static_cast<std::size_t>(id) >= ops.size())
+                throw std::runtime_error("TraceProtocol: invalid operation id '" + uid + "' in " + path);
+            return id;
+        }
         auto it = idOf.find(std::string_view(uid));
         if (it == idOf.end())
             throw std::runtime_error("TraceProtocol: unknown uid '" + uid + "' in " + path);
@@ -117,7 +142,7 @@ void TraceProtocol::loadDag(const std::string &path) {
             std::istringstream ss(line);
             std::string tok;
             ss >> tok;
-            if (tok != "DEP")
+            if (tok != (numericIds ? "DEPID" : "DEP"))
                 continue;
             std::string uid;
             ss >> uid;

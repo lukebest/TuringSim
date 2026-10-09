@@ -133,3 +133,35 @@ def test_completed_generation_is_certified_before_trace_size_rejection(
     manifest_path = plan["outdir"] / GENERATION_MANIFEST
     assert manifest_path.is_file()
     _validate_generation_manifest(plan)
+
+
+def test_failed_stage2_preserves_old_traces_but_not_certificate(tmp_path, monkeypatch):
+    plan = _plan(tmp_path)
+    plan['skip_generation'] = False
+    trace = plan['outdir'] / 'traces/decode/node_0/decode0/core_0.csv'
+    trace.parent.mkdir(parents=True)
+    trace.write_bytes(b'previous completed trace\n')
+    manifest = _write_generation_manifest(plan)
+    calls = []
+
+    class Process:
+        stdout = ()
+
+        def wait(self):
+            return 1 if len(calls) == 2 else 0
+
+    def generate(command, **kwargs):
+        calls.append(command)
+        return Process()
+
+    monkeypatch.setattr(wrapper_run, 'WRAPPER', tmp_path)
+    monkeypatch.setattr(wrapper_run, 'write_system_json', lambda _plan: None)
+    monkeypatch.setattr(wrapper_run.subprocess, 'Popen', generate)
+    monkeypatch.setattr(wrapper_run, '_csv_counts',
+                        lambda current: (current['num_nodes'], current['num_nodes']))
+    with pytest.raises(StageError, match='generate_traces failed'):
+        wrapper_run.stage_generate(plan)
+
+    assert not manifest.exists()
+    assert trace.read_bytes() == b'previous completed trace\n'
+    assert calls[1][calls[1].index('--trace_storage') + 1] == 'stream'

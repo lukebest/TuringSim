@@ -50,5 +50,8 @@ wse-workload-generator/src/core_level/tests/fixtures/
 # Wrapper run outputs (per-run wse_wg/mapper/adapter/noc_sim folders)
 wrapper/run/
 
+# Local profiling measurements and evidence
+wrapper/profiling/
+
 # Wrapper example configs — kept local
 wrapper/examples/

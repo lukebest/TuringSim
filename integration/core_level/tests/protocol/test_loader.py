@@ -1,7 +1,7 @@
 """Regression guards for TraceProtocol's compact dependency loader.
 
-The optional --simulator argument allows the same cases to run against a
-pre-change binary. Fixtures use the mapper's small core graph and never touch
+Use --simulator and --named-only to check a pre-numeric-format binary.
+Fixtures use the mapper's small core graph and never touch
 the wrapper's saved run artifacts.
 """
 import argparse
@@ -37,6 +37,21 @@ def renamed(text):
     for uid, name in LONG_NAMES.items():
         text = text.replace(uid, name)
     return text
+
+
+def numeric_dag(text):
+    """Tiny-test conversion only; production must never build this global map."""
+    records = [line.split() for line in text.splitlines()]
+    ids = {fields[1]: index for index, fields in enumerate(
+        fields for fields in records if fields and fields[0] == "OP")}
+    lines = ["DAG_IDS 1"]
+    for line in text.splitlines():
+        fields = line.split()
+        if fields and fields[0] == "DEP":
+            lines.append("DEPID " + " ".join(str(ids[uid]) for uid in fields[1:]))
+        else:
+            lines.append(line)
+    return "\n".join(lines) + "\n"
 
 
 def pool_growth_case():
@@ -121,6 +136,20 @@ SUCCESS_CASES = [
 ]
 
 ERROR_CASES = [
+    ("numeric_without_header", "OP a BARRIER\nDEPID 0\n", "construct"),
+    ("numeric_mixed_named_deps", "DAG_IDS 1\nOP a BARRIER\nDEP a\n", "construct"),
+    ("numeric_bad_version", "DAG_IDS 2\n", "construct"),
+    ("numeric_header_extra", "DAG_IDS 1 extra\n", "construct"),
+    ("numeric_late_header", "OP a BARRIER\nDAG_IDS 1\n", "construct"),
+    ("numeric_duplicate_header", "DAG_IDS 1\nDAG_IDS 1\n", "construct"),
+    ("numeric_missing_target", "DAG_IDS 1\nDEPID\n", "construct"),
+    ("numeric_target_out_of_range", "DAG_IDS 1\nOP a BARRIER\nDEPID 1\n", "construct"),
+    ("numeric_pred_out_of_range", "DAG_IDS 1\nOP a BARRIER\nDEPID 0 1\n", "construct"),
+    ("numeric_negative", "DAG_IDS 1\nOP a BARRIER\nDEPID -1\n", "construct"),
+    ("numeric_partial_integer", "DAG_IDS 1\nOP a BARRIER\nDEPID 0x\n", "construct"),
+    ("numeric_overflow", "DAG_IDS 1\nOP a BARRIER\nDEPID 99999999999999999999\n", "construct"),
+    ("numeric_cycle", "DAG_IDS 1\nDEPID 0 1\nDEPID 1 0\n"
+     "OP a BARRIER\nOP b BARRIER\n", "run"),
     ("unknown_target_before_ops", "DEP ghost a\nOP a COMM 0 1\n", "construct"),
     ("unknown_predecessor_before_ops", "DEP a ghost\nOP a COMM 0 1\n", "construct"),
     ("unknown_target_without_predecessors", "DEP ghost\nOP a COMM 0 1\n", "construct"),
@@ -156,7 +185,7 @@ def check_success(dag, result, expected):
     for uid, times in expected.items():
         assert rows[uid][3:] == times, f"{uid}: {rows[uid][3:]} != {times}"
 
-    edges = sum(len(t) - 2 for t in records if t and t[0] == "DEP")
+    edges = sum(len(t) - 2 for t in records if t and t[0] in ("DEP", "DEPID"))
     packets = sum(t[2] == "COMM" for t in definitions)
     makespan = max((end for _, end in expected.values()), default=-1) + 1
     audit = table(result, "trace_validation_")
@@ -174,7 +203,7 @@ def check_success(dag, result, expected):
     assert int(stats["deliveredPackets"]) == packets
 
 
-def run_cases(graph, workdir):
+def run_cases(graph, workdir, numeric_enabled=True):
     failures = []
     for name, dag, expected in SUCCESS_CASES:
         path = workdir / (name + ".dag")
@@ -183,6 +212,17 @@ def run_cases(graph, workdir):
         try:
             assert rc == 0, f"simulator exit {rc}: {output[-2000:]}"
             check_success(dag, result, expected)
+            # Same basename, exact OP names/order, and byte-identical results.
+            if numeric_enabled:
+                numeric = numeric_dag(dag)
+                path.write_bytes(numeric.encode())
+                nrc, noutput, nresult = sim_runner.run_sim(str(path), str(graph), timeout=60)
+                assert nrc == 0, noutput[-2000:]
+                check_success(numeric, nresult, expected)
+                originals = {p.name: p.read_bytes() for p in Path(result).iterdir() if p.is_file()}
+                converted = {p.name: p.read_bytes() for p in Path(nresult).iterdir() if p.is_file()}
+                assert originals == converted, "numeric dependencies changed output bytes"
+                shutil.rmtree(nresult)
         except (AssertionError, KeyError, ValueError) as exc:
             failures.append(name)
             print(f"[FAIL] {name}: {exc} (results: {result})")
@@ -190,7 +230,8 @@ def run_cases(graph, workdir):
             shutil.rmtree(result)
             print(f"[PASS] {name}")
 
-    for name, dag, stage in ERROR_CASES:
+    errors = [case for case in ERROR_CASES if numeric_enabled or not case[0].startswith("numeric_")]
+    for name, dag, stage in errors:
         path = workdir / (name + ".dag")
         path.write_bytes(dag.encode())
         rc, output, result = sim_runner.run_sim(str(path), str(graph), timeout=60)
@@ -207,7 +248,7 @@ def run_cases(graph, workdir):
         else:
             shutil.rmtree(result)
             print(f"[PASS] {name}")
-    count = len(SUCCESS_CASES) + len(ERROR_CASES)
+    count = len(SUCCESS_CASES) + len(errors)
     print(f"\n{count - len(failures)}/{count} loader cases passed")
     return bool(failures)
 
@@ -215,6 +256,7 @@ def run_cases(graph, workdir):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--simulator", type=Path)
+    parser.add_argument("--named-only", action="store_true")
     args = parser.parse_args()
     if args.simulator:
         binary = str(args.simulator.resolve())
@@ -232,7 +274,7 @@ def main():
                         "--system_config", str(system), "--out", str(graph)],
                        check=True, capture_output=True)
         with patch.object(sim_runner, "_find_simulator", return_value=(binary, (binary,))):
-            return run_cases(graph, workdir)
+            return run_cases(graph, workdir, numeric_enabled=not args.named_only)
 
 
 if __name__ == "__main__":

@@ -785,14 +785,12 @@ def _enforce_core_trace_size(p: dict) -> int:
 def _run_stage2_traces(p: dict) -> None:
     """core_level: WG stage 2 (generate_traces) - per-core instruction traces."""
     (WSE / "logs" / "core_level").mkdir(parents=True, exist_ok=True)  # stage 2 crashes without it
-    traces_dir = p["outdir"] / "traces"
-    if traces_dir.is_dir():
-        shutil.rmtree(traces_dir)  # stage 2 cleans the WRONG dir (src/<outdir>/traces)
     cmd = [sys.executable, "-m", "src.generate_traces",
            "--system_config", str(p["system_json"]),
            "--layers", p["core_trace_layers"],
            "--iter", p["iter_file"],
            "--dtype", p["dtype"],
+           "--trace_storage", "stream",
            "--log", "info",
            "--outdir", str(p["outdir"])]
     log = p["results_dir"] / "logs" / "traces.log"
@@ -944,6 +942,8 @@ def stage_adapt(p: dict) -> None:
                "--elem_rate", str(p["core_elem_rate"]),
                "--max_trace_gib", str(p["core_max_trace_gib"]),
                "--out", str(p["dag_path"])]
+        if p["bpp"] == 0:
+            cmd.append("--numeric_ids")
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode != 0:
         raise StageError(f"[adapt] node_schedule failed:\n{r.stdout}\n{r.stderr[-1500:]}")
@@ -1057,6 +1057,8 @@ def _stream_dag_timing(dag_path: Path, timing_path: Path, name: str) -> dict:
     next_op_progress = 10_000_000
     next_edge_progress = 50_000_000
     timing_line_number = 1
+    numeric_ids = False
+    seen_dag_record = False
 
     def error(message: str) -> None:
         nonlocal error_count
@@ -1083,7 +1085,16 @@ def _stream_dag_timing(dag_path: Path, timing_path: Path, name: str) -> dict:
             fields = line.split()
             if not fields or fields[0].startswith("#"):
                 continue
-            if fields[0] == "DEP":
+            if fields[0] == "DAG_IDS":
+                if seen_dag_record or fields != ["DAG_IDS", "1"]:
+                    error(f"DAG line {dag_lineno}: invalid DAG_IDS header")
+                numeric_ids = True
+                seen_dag_record = True
+                continue
+            seen_dag_record = True
+            if fields[0] in ("DEP", "DEPID"):
+                if (fields[0] == "DEPID") != numeric_ids:
+                    error(f"DAG line {dag_lineno}: dependency format disagrees with header")
                 if len(fields) < 3:
                     error(f"DAG line {dag_lineno}: DEP has no predecessor")
                     continue

@@ -1,8 +1,8 @@
 import ast
 import csv
 import os 
-import shutil
 import json 
+from pathlib import Path
 
 import logging
 from src.node_level.common.logger import init_logger
@@ -25,6 +25,7 @@ from src.core_level.layers.barrier import Barrier
 from src.core_level.common.graph import init_graph
 from src.core_level.common.barrier_schedule import BarrierSchedule, Stage1Barrier
 from src.core_level.common.tile import load_tiling_config
+from src.core_level.common.trace_writer import TraceOutput
 
 
 def _raise_unsupported_operation(row, node_id, iteration, csv_fname):
@@ -37,10 +38,10 @@ def _raise_unsupported_operation(row, node_id, iteration, csv_fname):
     )
 
 
-def _export_finished_node(wafer, node_id, iteration, outdir,
+def _export_finished_node(wafer, node_id, iteration, trace_dir,
                           layer_attrs, last_producing_uid, exported):
     """Export and release trace-building state, but keep peer-visible tensors."""
-    wafer.export_traces_for_node(node_id, iteration, f"{outdir}/traces/decode")
+    wafer.export_traces_for_node(node_id, iteration, str(trace_dir))
     layer_attrs.pop(node_id, None)
     last_producing_uid.pop(node_id, None)
     exported.add(node_id)
@@ -49,15 +50,6 @@ def _export_finished_node(wafer, node_id, iteration, outdir,
 def generate_traces(args):
     init_logger(level=args.log.upper(), path='logs/generate_traces.log')
 
-    curr_directory = os.path.dirname(os.path.abspath(__file__))
-    path = os.path.join(curr_directory, f"{args.outdir}/traces")
-    if os.path.exists(path):
-        shutil.rmtree(path)
-    os.makedirs(path)
-
-    if args.layers != "all":
-        layers_to_process = args.layers.split(",")
-    
     mode = "decode" if args.iter.startswith("decode") else "prefill"
     with open(args.system_config, "r") as f:
         cfg = json.load(f)[mode]
@@ -65,9 +57,31 @@ def generate_traces(args):
         node_grid = cfg["node_grid"]
         core_grid = cfg["core_grid"]
 
-    prec = args.dtype
+    storage = getattr(args, 'trace_storage', 'stream')
+    if storage not in {'stream', 'memory'}:
+        raise ValueError("trace_storage must be 'stream' or 'memory'")
+    # Direct Stage-2 regeneration must not leave a stale wrapper certificate,
+    # even when failure preserves the previous completed trace tree.
+    manifest = Path(args.outdir) / '.wrapper_generation_manifest.json'
+    for certificate in (manifest, manifest.with_name(manifest.name + '.tmp')):
+        try:
+            certificate.unlink()
+        except FileNotFoundError:
+            pass
+    with TraceOutput(args.outdir, args.iter, node_grid[0] * node_grid[1],
+                     core_grid[0] * core_grid[1], streaming=storage == 'stream') as output:
+        wafer = Wafer(node_grid, core_grid, trace_writer=output.writer)
+        print("Trace storage: stream; handle/buffer budget: 64 x 64 KiB (4 MiB)"
+              if output.writer is not None else "Trace storage: memory (comparison mode)",
+              flush=True)
+        print(f"Trace staging: {output.staging}", flush=True)
+        _generate_traces(args, wafer, output.staging / 'decode')
 
-    wafer = Wafer(node_grid, core_grid)
+
+def _generate_traces(args, wafer, trace_dir):
+    if args.layers != "all":
+        layers_to_process = args.layers.split(",")
+    prec = args.dtype
 
     graph = init_graph(args.iter, wafer.num_nodes, dir=f"{args.outdir}/graph")
     barrier_schedule = BarrierSchedule(graph.graph, wafer.num_nodes)
@@ -360,10 +374,8 @@ def generate_traces(args):
     last_producing_uid = {}  # node_id → uid of last instruction-producing layer
     barrier_counter = 0
 
-    # Per-node completion tracking: export + free each node as soon as ALL of
-    # its ops are mapped, so peak memory stays at ~one node instead of growing
-    # across all nodes x layers (the old single export at the end held every
-    # tensor, tile and instruction in memory simultaneously).
+    # Finalize each node only after ALL its operations/gates have been mapped.
+    # Streaming avoids retaining text while interleaved nodes remain unfinished.
     remaining = {}
     for node in topo_queue:
         if isinstance(node, Stage1Barrier):
@@ -440,11 +452,11 @@ def generate_traces(args):
         # this point caused the final LM-head allreduce to re-create tensors
         # that had already been freed (the TensorRegistry CANARY warning).
         #
-        # Rendered traces are still released by export_traces_for_node(),
-        # which is the large per-node allocation.  Tensor lifetime remains
+        # export_traces_for_node() finalizes buffered files (or releases the
+        # legacy in-memory traces). Tensor lifetime remains
         # governed by the layer-completion sweep below, where all implicit
         # same-layer collective users are known to have finished.
-        _export_finished_node(wafer, node_id, args.iter, args.outdir,
+        _export_finished_node(wafer, node_id, args.iter, trace_dir,
                               layer_attrs, last_producing_uid, exported)
         print(f"Exported traces for node {node_id}.")
 
@@ -533,7 +545,7 @@ def generate_traces(args):
 
         processed += 1
         if processed % 1000 == 0:
-            total_traces = sum(len(core.traces)
+            total_traces = sum(core.next_id
                                for n in wafer.cores for core in wafer.cores[n].values())
             print(f"[mem] ops={processed} layer={uid.split('_')[0]} "
                   f"rss={_rss_mb():.0f}MB tensors={len(TensorRegistry._registry)} "
@@ -563,5 +575,7 @@ if __name__=="__main__":
     argparser.add_argument("--dtype", choices=["fp16", "fp8"], default="fp16", help="numeric precision")
     argparser.add_argument("--log", choices=["debug", "info", "error"], default="info", help="logging level")
     argparser.add_argument("--outdir", type=str, default="./output", help="directory for generated files")
+    argparser.add_argument("--trace_storage", choices=["stream", "memory"], default="stream",
+                           help="stream bounded trace buffers (default), or retain text for small comparisons")
     args = argparser.parse_args()
     generate_traces(args)

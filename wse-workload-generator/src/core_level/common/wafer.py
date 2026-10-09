@@ -17,13 +17,15 @@ def write_to_csv(dat, fname):
             f.write("\n")
 
 class Core:
-    def __init__(self, node_id: int, local_id: int, num_cores_per_node: int) -> None:
+    def __init__(self, node_id: int, local_id: int, num_cores_per_node: int,
+                 trace_writer=None) -> None:
         self.node_id = node_id
         self.local_id = local_id
         self.core_id = node_id * num_cores_per_node + local_id
         self.instruction_queue = []
         self.traces = []
         self.next_id = 0
+        self.trace_writer = trace_writer
 
     def __str__(self):
         return str(self.core_id)
@@ -33,19 +35,25 @@ class Core:
         # keeping every op (and its Tile/Tensor references) in
         # instruction_queue held the whole run's ops in memory (~1 MB/op,
         # 63 GB RSS at decode23/61 on a 62 GB machine). Nothing reads the
-        # queue - export uses core.traces only.
+        # queue - rendered output goes directly to the trace sink or list.
         # Each tile-op emits Instructions with local ids contiguous from 0.
-        # Rebase them to this core's file-wide id space on append, shifting
+        # Rebase them to this core's file-wide id space on emission, shifting
         # both local_id and local_deps by the same constant offset.
         base = self.next_id
         for instr in tile_op.get_traces():
             gid = base + instr.local_id
             gdeps = [base + d for d in instr.local_deps]
-            self.traces.append(instr.render(gid, gdeps))
+            rendered = instr.render(gid, gdeps)
+            if self.trace_writer is None:
+                self.traces.append(rendered)
+            else:
+                self.trace_writer.write(self.node_id, self.local_id, rendered)
             self.next_id = gid + 1
         logging.debug("TileGemmOp {} is added to core {} instruction queue.".format(tile_op.id, self.core_id))
     
     def get_traces(self):
+        if self.trace_writer is not None:
+            raise RuntimeError("streamed traces must be read from their completed files")
         return self.traces
 
 class MemoryBank:
@@ -60,12 +68,13 @@ class MemoryBank:
         logging.debug("Tile {} is allocated to memory bank {}.".format(tile.id, self.bank_id))
 
 class Wafer:
-    def __init__(self, node_grid, core_grid) -> None:
+    def __init__(self, node_grid, core_grid, trace_writer=None) -> None:
         assert len(node_grid) == 2, "node_grid should be a tuple of (rows, columns)"
         self.node_grid = node_grid  # (rows, columns)
         self.num_nodes = node_grid[0] * node_grid[1]
 
         self.core_grid = core_grid  # (rows, columns)
+        self.trace_writer = trace_writer
         self.num_cores_per_node = core_grid[0] * core_grid[1]
         self.num_banks_per_node= core_grid[0] * core_grid[1]  # assuming same grid for cores and memory banks
 
@@ -78,7 +87,7 @@ class Wafer:
                 self.banks[node_id][i] = MemoryBank(node_id, i, self.num_banks_per_node)
 
             for i in range(self.num_cores_per_node):
-                self.cores[node_id][i] = Core(node_id, i, self.num_cores_per_node)
+                self.cores[node_id][i] = Core(node_id, i, self.num_cores_per_node, trace_writer)
 
     def get_bank(self, node_id: int, local_id: int) -> MemoryBank:
         return self.banks[node_id][local_id]
@@ -103,6 +112,10 @@ class Wafer:
         return traces
 
     def export_traces(self, iter:int, dir_path: str):
+        if self.trace_writer is not None:
+            for node_id in range(self.num_nodes):
+                self.export_traces_for_node(node_id, iter, dir_path)
+            return
         traces = self.get_traces()
         for node_id in range(self.num_nodes):
             for core_id in range(self.num_cores_per_node):
@@ -114,18 +127,19 @@ class Wafer:
                 write_to_csv(traces[node_id][core_id], out_fname)
 
     def export_traces_for_node(self, node_id: int, iter: int, dir_path: str):
-        """Write ONE node's core trace files, then release that node's
-        in-memory state (rendered traces, tile-op queues, bank tile lists).
+        """Finalize ONE node's traces and release its trace-building state.
 
-        Memory-saving counterpart of export_traces for long multi-node runs:
-        generate_traces calls this as soon as a node's ops are all mapped, so
-        peak memory stays at ~one node instead of growing across all of them.
-        The written files are byte-identical to what export_traces produces
-        (same per-core trace lists, same order)."""
+        Streaming mode flushes/closes this node's staged files. In-memory mode
+        writes its lists here; interleaved layer traversal can retain many nodes'
+        lists until late in generation, so that mode is not bounded to one node.
+        """
+        if self.trace_writer is not None:
+            self.trace_writer.finish_node(node_id, self.num_cores_per_node)
         for core_id in range(self.num_cores_per_node):
             core = self.cores[node_id][core_id]
-            out_fname = dir_path + "/node_{}/{}/core_{}.csv".format(node_id, iter, core_id)
-            write_to_csv(core.traces, out_fname)
+            if self.trace_writer is None:
+                out_fname = dir_path + "/node_{}/{}/core_{}.csv".format(node_id, iter, core_id)
+                write_to_csv(core.traces, out_fname)
             core.traces = []
             core.instruction_queue = []
         for bank_id in range(self.num_banks_per_node):

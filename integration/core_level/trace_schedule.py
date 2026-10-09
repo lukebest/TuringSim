@@ -427,7 +427,7 @@ def validate_dag(op_order, ops, deps, num_units):
 _EDGE = struct.Struct("=II")
 
 
-def _scan_streaming_metadata(core_files, temp_dir):
+def _scan_streaming_metadata(core_files, temp_dir, numeric_ids=False):
     """First pass: validate gids/barrier occurrences and make compact metadata.
 
     Gate identities are the only model-wide objects retained temporarily.  A
@@ -443,6 +443,7 @@ def _scan_streaming_metadata(core_files, temp_dir):
     schedules = {}
     edge_path = temp_dir / "gate_edges.bin"
     n_instr = 0
+    regular_count = 0
 
     with open(edge_path, "wb") as edge_fh:
         for core, trace_path in core_files.items():
@@ -458,6 +459,11 @@ def _scan_streaming_metadata(core_files, temp_dir):
                                  "contiguous from 0")
                     expected_gid += 1
                     n_instr += 1
+                    if numeric_ids:
+                        if op in COMPUTE_OPS:
+                            regular_count += 1
+                        elif op in COMM_OPS:
+                            regular_count += len(_transfers(core, op, args)[0])
                     if op != "BARRIER":
                         continue
                     if len(args) != 1:
@@ -528,6 +534,7 @@ def _scan_streaming_metadata(core_files, temp_dir):
         "instructions": n_instr,
         "seconds": time.perf_counter() - t0,
         "distinct_hashes": distinct_hashes,
+        "regular_count": regular_count,
     }
 
 
@@ -649,7 +656,7 @@ def _merge_contribution_runs(paths, temp_dir, max_open=64):
 
 
 def _materialize_gate_spools(merged_path, gate_order_path, gate_count,
-                             gate_ops_path, gate_deps_path):
+                             gate_ops_path, gate_deps_path, numeric_base=None):
     """Reduce sorted per-core contributions one gate at a time."""
     n_dep_lines = 0
     n_edges = 0
@@ -671,8 +678,16 @@ def _materialize_gate_spools(merged_path, gate_order_path, gate_count,
                 sys.exit("ERROR: internal gate order ended early")
             gate_ops.write(f"OP {uid} BARRIER\n")
             if predecessors:
-                ordered = sorted(predecessors)
-                gate_deps.write(f"DEP {uid} {' '.join(ordered)}\n")
+                ordered = sorted(predecessors, key=(
+                    (lambda token: token.rsplit(":", 1)[0])
+                    if numeric_base is not None else None))
+                if numeric_base is None:
+                    gate_deps.write(f"DEP {uid} {' '.join(ordered)}\n")
+                else:
+                    # Tokens retain the original UID as their sort key. IDs
+                    # were resolved while each contributing core was resident.
+                    ids = [token.rsplit(":", 1)[1] for token in ordered]
+                    gate_deps.write(f"DEPID {numeric_base + sequence} {' '.join(ids)}\n")
                 n_dep_lines += 1
                 n_edges += len(ordered)
             predecessors = set()
@@ -706,8 +721,9 @@ def _copy_file(source, destination):
 
 
 def write_dag_streaming(out_path, core_files, iteration, num_units,
-                        cores_per_node, gemm_rate, elem_rate, trace_bytes):
-    """Bounded-memory bpp=0 conversion preserving the existing DAG syntax."""
+                        cores_per_node, gemm_rate, elem_rate, trace_bytes,
+                        numeric_ids=False):
+    """Bounded-memory bpp=0 conversion, with optional numeric dependencies."""
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     overall_start = time.perf_counter()
@@ -715,7 +731,9 @@ def write_dag_streaming(out_path, core_files, iteration, num_units,
     with tempfile.TemporaryDirectory(prefix=".trace_schedule_",
                                      dir=out_path.parent) as temp_name:
         temp_dir = Path(temp_name)
-        metadata = _scan_streaming_metadata(core_files, temp_dir)
+        metadata = _scan_streaming_metadata(core_files, temp_dir, numeric_ids)
+        if numeric_ids and metadata["regular_count"] + metadata["gate_count"] >= 2 ** 31:
+            sys.exit("ERROR: too many DAG operations for signed integer IDs")
         print(f"[traces] {len(core_files)} cores, {metadata['instructions']:,} "
               f"instructions ({iteration}; {len(core_files) // cores_per_node} nodes x "
               f"{cores_per_node} cores = {num_units} units; "
@@ -742,7 +760,11 @@ def write_dag_streaming(out_path, core_files, iteration, num_units,
                 nonlocal regular_dep_lines, regular_edges
                 if predecessor_set:
                     ordered = sorted(predecessor_set)
-                    deps_fh.write(f"DEP {uid} {' '.join(ordered)}\n")
+                    if numeric_ids:
+                        ids = [str(core_ids[pred]) for pred in ordered]
+                        deps_fh.write(f"DEPID {core_ids[uid]} {' '.join(ids)}\n")
+                    else:
+                        deps_fh.write(f"DEP {uid} {' '.join(ordered)}\n")
                     regular_dep_lines += 1
                     regular_edges += len(ordered)
 
@@ -751,6 +773,9 @@ def write_dag_streaming(out_path, core_files, iteration, num_units,
                     print(f"[build] core {core} "
                           f"({time.perf_counter() - build_start:.1f}s)", flush=True)
                 emitted = []
+                # Only this core's instruction mapping is live. No model-wide
+                # regular-operation name dictionary is constructed.
+                core_ids = {}
                 pending_gate = None
                 last_compute = None
                 segment = set()
@@ -787,6 +812,8 @@ def write_dag_streaming(out_path, core_files, iteration, num_units,
                             occurrence = occurrences[barrier_hash]
                             occurrences[barrier_hash] += 1
                             guid = f"b_{barrier_hash}_{occurrence}"
+                            if numeric_ids:
+                                core_ids[guid] = metadata["regular_count"] + sequence
                             contribution = segment | ({pending_gate} if pending_gate else set())
                             gate_contributions.append((sequence, contribution))
                             max_segment = max(max_segment, len(segment))
@@ -796,6 +823,8 @@ def write_dag_streaming(out_path, core_files, iteration, num_units,
                             last_compute = None
                         elif op in COMPUTE_OPS:
                             uid = f"c{core}_i{gid}"
+                            if numeric_ids:
+                                core_ids[uid] = regular_ops
                             cycles = compute_cycles(op, args, gemm_rate, elem_rate)
                             ops_fh.write(f"OP {uid} COMPUTE {cycles}\n")
                             predecessors = base | ({last_compute} if last_compute else set())
@@ -828,6 +857,8 @@ def write_dag_streaming(out_path, core_files, iteration, num_units,
                                              f"range ({source} -> {destination}, "
                                              f"num_units={num_units})")
                                 uids.add(uid)
+                                if numeric_ids:
+                                    core_ids[uid] = regular_ops
                                 ops_fh.write(
                                     f"OP {uid} COMM {source} {destination}\n")
                                 emit_dependency(uid, base)
@@ -847,11 +878,17 @@ def write_dag_streaming(out_path, core_files, iteration, num_units,
                     with open(contribution_path, "w", encoding="utf-8",
                               newline="\n") as contribution_fh:
                         for sequence, predecessor_set in gate_contributions:
+                            if numeric_ids:
+                                predecessor_set = {
+                                    f"{uid}:{core_ids[uid]}" for uid in predecessor_set}
                             contribution_fh.write(
                                 f"{sequence}\t{' '.join(sorted(predecessor_set))}\n")
                     contribution_paths.append(contribution_path)
+                core_ids.clear()
 
         stats["gates"] = metadata["gate_count"]
+        if numeric_ids and regular_ops != metadata["regular_count"]:
+            sys.exit("ERROR: regular operation count changed between trace passes")
         stats["max_segment"] = max_segment
         stats["packets_per_src_node"] = packets_per_src_node
         print(f"[build] done: {regular_ops + metadata['gate_count']:,} ops "
@@ -868,7 +905,8 @@ def write_dag_streaming(out_path, core_files, iteration, num_units,
         gate_deps_path = temp_dir / "gate_deps.txt"
         gate_dep_lines, gate_edges = _materialize_gate_spools(
             merged_contributions, metadata["gate_order_path"],
-            metadata["gate_count"], gate_ops_path, gate_deps_path)
+            metadata["gate_count"], gate_ops_path, gate_deps_path,
+            metadata["regular_count"] if numeric_ids else None)
 
         header = (f"# generated by trace_schedule.py - units={num_units} "
                   f"iter={iteration} bpp=0 gemm_rate={gemm_rate} "
@@ -877,8 +915,11 @@ def write_dag_streaming(out_path, core_files, iteration, num_units,
         write_start = time.perf_counter()
         with open(final_temp, "w", encoding="utf-8", newline="\n") as final:
             final.write(header + "\n")
+            if numeric_ids:
+                final.write("DAG_IDS 1\n")
+            dependency_help = "DEPID <op_id> <pred_id...>" if numeric_ids else "DEP <uid> <pred...>"
             final.write("# OP <uid> COMM <src> <dst> | OP <uid> COMPUTE <cycles> | "
-                        "OP <uid> BARRIER ; DEP <uid> <pred...>\n")
+                        f"OP <uid> BARRIER ; {dependency_help}\n")
             _copy_file(regular_ops_path, final)
             _copy_file(gate_ops_path, final)
             _copy_file(regular_deps_path, final)
@@ -1005,10 +1046,14 @@ def main():
     ap.add_argument("--max_trace_gib", type=float, default=1.0,
                     help="explicit safety gate on trace CSV bytes before adaptation")
     ap.add_argument("--out", default=None, help="default: dag/cores<units>_<iter>.dag")
+    ap.add_argument("--numeric_ids", action="store_true",
+                    help="bpp=0: write numeric dependency IDs, retaining OP names for output")
     args = ap.parse_args()
 
     if args.bytes_per_packet < 0:
         ap.error("--bytes_per_packet must be zero or positive")
+    if args.numeric_ids and args.bytes_per_packet != 0:
+        ap.error("--numeric_ids currently requires --bytes_per_packet=0")
     if args.gemm_rate <= 0:
         ap.error("--gemm_rate must be positive")
     if args.elem_rate <= 0:
@@ -1041,7 +1086,7 @@ def main():
     if args.bytes_per_packet == 0:
         write_dag_streaming(out, core_files, args.iter, num_units,
                             cores_per_node, args.gemm_rate, args.elem_rate,
-                            trace_bytes)
+                            trace_bytes, numeric_ids=args.numeric_ids)
         return
 
     t0 = time.perf_counter()

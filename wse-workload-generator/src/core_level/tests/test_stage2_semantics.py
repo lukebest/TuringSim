@@ -100,8 +100,8 @@ def _parse_traces(outdir, num_nodes, cores_per_node):
     return instructions
 
 
-@pytest.fixture(scope="module")
-def generate_case(tmp_path_factory):
+@pytest.fixture(scope="module", params=["stream", "memory"])
+def generate_case(tmp_path_factory, request):
     """Each input variant runs once; all files and logs stay under pytest tmp."""
     cache = {}
 
@@ -182,7 +182,8 @@ def generate_case(tmp_path_factory):
             process = subprocess.run(
                 [sys.executable, "-m", "src.generate_traces",
                  "--system_config", str(system), "--outdir", str(outdir),
-                 "--iter", "decode0", "--layers", layers, "--dtype", dtype],
+                 "--iter", "decode0", "--layers", layers, "--dtype", dtype,
+                 "--trace_storage", request.param],
                 cwd=workdir, env=env, capture_output=True, text=True, timeout=30,
             )
         except subprocess.TimeoutExpired:

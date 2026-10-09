@@ -99,6 +99,34 @@ size preflight. Therefore a `max_trace_gib` rejection does not force an
 expensive regeneration: the same traces can be reused with
 `skip_generation = true` after adjusting downstream settings.
 
+WG Stage 2 now streams rendered instructions through at most 64 buffered files
+(64 KiB each, 4 MiB total buffer capacity), instead of retaining all trace text
+in RAM. IDs, dependencies, comments and output paths are unchanged. Ordinary
+`Wafer(...)` library use still keeps traces in memory; the standalone Stage-2
+CLI offers `--trace_storage memory` for small comparisons. The wrapper always
+selects streaming.
+
+Stage 2 writes into a private `wse_wg/out/.traces-stage2-*` directory and publishes
+the complete `traces/` tree only after every core is finalized and all files
+close successfully. Handled failures remove staging; hard stops can leave
+hidden staging/backup directories for manual cleanup or recovery. This is not
+an fsync/power-loss durability guarantee. Replacing existing traces temporarily
+requires disk space for both old and new trees. Standalone regeneration also
+invalidates any previous wrapper generation manifest before mapping. The source
+fingerprint changes with this implementation: old manifests will require fresh
+generation, not a `skip_generation` bypass. See [measured savings](memory_report.md).
+The matched full DeepSeekv3 decode run used **6.71 GiB** peak RAM with streaming
+versus **33.52 GiB** with retained text; all 2,016 core files matched. See the
+[full Stage-2 memory investigation](memory_report.md#wse-stage-2-full-model-investigation) for scope,
+runtime measurements and remaining bottlenecks.
+
+For `core_level` with `bytes_per_packet = 0`, the wrapper requests numeric
+dependency IDs from the adapter. This avoids TraceProtocol's model-wide name
+lookup without retaining all operation names/IDs in Python. Human-readable OP
+names and simulation outputs remain unchanged. The standalone adapter retains
+named output by default; use `--numeric_ids` for the same optimized path. See
+[the numeric DAG format](../integration/core_level/NUMERIC_DAG.md).
+
 The complete console transcript (wrapper messages plus all stdout/stderr that is
 shown from child processes) is appended live to
 `run/<run>/<level>/wrapper.log`. Each invocation has timestamped start/end

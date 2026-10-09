@@ -1,11 +1,961 @@
 # End-to-end wrapper memory report
 
-This report includes the saved-run NoC memory verification and compact-graph regressions on 2026-10-07,
-the fresh full-model measurement on 2026-10-05, and the historical reused-trace
-baseline from 2026-10-02. The latest check also includes a small node-level
-simulation. A real placement optimizer was not profiled.
+Updated: 2026-10-09. This is the consolidated report for **WSE WG Stage 2,
+the adapter, NoC Sim/TraceProtocol, and wrapper validation**. It includes
+measured memory/runtime, explanations of allocations, examples of implemented
+optimizations, configuration sensitivity, and future opportunities.
 
-## Saved-run NoC memory verification — 2026-10-07
+## Current measured status
+
+| Component / experiment | Peak process RAM | Wall time | Scope |
+|---|---:|---:|---|
+| WSE Stage 2, buffered streaming | **6.710 GiB** | **2h 12m 04s** | Fresh full Stage-2 mapping, all 61 layers + LM head, bsz=8, decode0; cached Stage 1 |
+| Same Stage-2 source/input, retained text | 33.521 GiB | 2h 26m 40s | Paired reference: **26.811 GiB / 80%** peak saving |
+| Numeric bpp=0 core adapter | 0.952 GiB | 15m 12.26s | Older saved 14.22-GiB trace tree |
+| NoC with numeric dependencies | **13.641 GiB** | **4m 36.48s** | Older saved 139.47-million-op DAG; generation/mapping skipped |
+| Independent streaming validation | Historically 18–22 MiB | About 3 minutes | Full named-DAG validations; numeric replay passed in 179.35s without an independent new RSS measurement |
+
+These are **separate stage measurements, not one newly measured end-to-end
+run with all latest changes**. The numeric NoC workload is slightly older than
+the fresh Stage-2/semantic-regression workload; their operation counts and
+timings must not be mixed into an exact same-input total. All peaks refer to
+one large workload process unless explicitly labelled process-tree RSS.
+Stages run sequentially, so their peaks are not added. Concurrent NoC
+combinations can instead multiply the graph/packet footprint.
+
+The largest *latest separately measured* component is now NoC execution,
+not Stage-2 text storage. **Stage 2 remains the dominant runtime cost**.
+Do not extrapolate these bsz=8 measurements to the default bsz=1024 configuration.
+
+### Reading this report
+
+- [Implemented optimizations and examples](#implemented-memory-optimizations-with-examples)
+- [Stage-2 representative-layer validation](#wse-stage-2--buffered-instruction-output-2026-10-08)
+- [Full Stage-2 memory/runtime investigation](#wse-stage-2-full-model-investigation)
+- [Current numeric NoC replay and remaining breakdown](#numeric-dependency-ids--measured-saved-run-replay-2026-10-08)
+- [Historical measurements and optimization checkpoints](#historical-measurements-and-optimization-checkpoints)
+
+Profiling evidence under `wrapper/profiling/` is **local and gitignored**.
+The report itself contains the measured results; its evidence files/figures
+will not be present in a fresh clone unless copied separately. Temporary
+`/tmp` paths and older run directories are measurement records, not promises
+that those files still exist.
+
+## Implemented memory optimizations, with examples
+
+This section describes changes **already implemented**. Their detailed
+measurements and correctness checks appear later. Bounding birth history,
+compacting the dropped-name canary, earlier release of operator-private tensors,
+and further NoC compression/recycling are **proposals, not implemented changes**.
+
+### 1. WSE Stage 2: stop retaining emitted tile-operation objects
+
+Previously a core's instruction queue could keep every tile operation and its
+references to tiles/tensors alive even after instructions had been rendered.
+Now `Core.add_instruction()` renders the operation without appending it to
+that unused queue.
+
+Example: after a GEMM emits its READ/GEMM/WRITE instructions, the core no longer
+keeps the GEMM Python object merely as an execution history. The current layer
+can still own it while needed; this change removes the extra persistent owner.
+The full diagnostic replay observed **zero queued operations**. No isolated
+paired GiB saving was measured for this earlier fix; it predates the streaming
+comparison and is not an extra saving to add to its 26.81 GiB.
+
+### 2. WSE Stage 2: safe last-consumer release and bounded completed-node state
+
+The generator counts graph-declared consumers and releases eligible tensors
+only after their birth layer has completed too. The additional layer gate
+protects implicit collective peer accesses that are absent from graph edges.
+
+Example: if tensor `x` feeds operations A and B, finishing A is not enough.
+Even after B finishes, a peer's same-layer AllReduce may still need `x`.
+The generator waits for that layer's completion before dropping it.
+A dropped-name canary catches accidental later recreation. **The canary and
+birth histories still accumulate names**; they have not yet been compacted.
+
+Completed-node export also releases trace-building lists/debug tile history
+and that node's selected-operation attributes, while keeping shared tensors
+until the safe layer gate. The diagnostic replay's live tensor count returned
+to **zero** by final completion. Its live MoE metadata frontier was roughly
+**1 GiB**, rather than all layers' layouts being retained together. No isolated
+before/after saving is available for these earlier lifetime changes.
+
+### 3. WSE Stage 2: buffered instruction-text streaming
+
+Before, every rendered line remained in `Core.traces` until node export.
+Now lines go directly to buffered files, using at most **64 handles × 64 KiB =
+4 MiB** of buffer capacity, with bounded handle eviction/reopening.
+
+Example: a line such as `12 GEMM 8 1024 64 ...` is written and its temporary
+string can be discarded; the next instruction still receives ID 13 and the
+same dependencies. Reopening a file appends in the original per-core order.
+The completed trace tree is staged and published only after successful closes.
+
+Measured full-size peak: **33.521 → 6.710 GiB**, saving **26.811 GiB**.
+All 2,016 traces and 56 node statistics were byte-identical. This changes
+text storage, not tiling, tensor lifetimes, addresses, barriers or instructions.
+
+### 4. Core adapter: one-core processing and disk-spooled merging
+
+For `bytes_per_packet=0`, the adapter scans metadata, builds one core's
+dependency state at a time, and spools regular operations and shared-barrier
+contributions to disk. External merging assembles the final DAG without
+rebuilding the entire Python graph.
+
+Example: after converting core 0, its local lookup can be discarded before
+core 1 is read. Both can contribute predecessors to a shared barrier through
+disk records instead of remaining resident together.
+
+A 100,250-operation differential test measured **119 → 24 MiB** with identical
+DAG content. Full saved conversion remains around **1 GiB**. Global barrier
+metadata and the largest individual core still matter. The trade-off is
+temporary disk space/I/O; positive-bpp paths retain the older materializing
+implementation. This fix was already present at the 56-GiB NoC baseline.
+
+### 5. TraceProtocol fix 1: resolve dependency text while scanning
+
+Previously, dependency lines were retained as strings for the entire model
+before conversion into integer graph edges. The loader now rereads the unchanged
+seekable DAG and resolves each current line without keeping its text globally.
+
+Example: `DEP c0_i12 c0_i7 c1_i8` becomes target ID 12 and predecessor IDs 7
+and 8 (illustrative IDs); the textual line is then discarded. Forward references
+remain valid because all operation IDs are known before dependency resolution.
+
+Full semantic-regression peak: **56.658 → 31.786 GiB**, a **24.872-GiB**
+whole-process saving. Additional scanning is the I/O/runtime trade-off.
+
+### 6. TraceProtocol fix 2: one contiguous successor graph (CSR)
+
+Millions of separate successor vectors are replaced by one flat ID array
+and an offset array.
+
+Example: `offsets=[0,2,2,3]`, `successors=[2,1,1]` means operation 0 releases
+[2,1], operation 1 releases none, and operation 2 releases [1].
+Original insertion order and duplicates remain unchanged. IDs are 32-bit;
+offsets and loading insertion cursors are 64-bit. Cursors are freed after load.
+
+This avoids per-vector headers, allocations and spare capacity. Its measured
+saving is shared with fix 3 below, not separately isolated.
+
+### 7. TraceProtocol fix 3: smaller operation records
+
+Each operation record shrank from **72 to 32 bytes** on this machine.
+The embedded successor vector disappeared, and mutually exclusive fields
+share an eight-byte payload.
+
+Example: COMM needs source/destination IDs; COMPUTE needs a duration. An
+operation is not both, so it need not reserve separate storage for both.
+Start/end cycles and COMPUTE durations remain **64-bit**.
+
+Operation-record payload fell from **9.362 to 4.161 GiB** for the semantic
+regression. Fixes 2+3 together measured **31.786 → 22.235 GiB**, saving
+**9.552 GiB**. Removing the successor-vector header is already part of the
+record shrinkage: do not count it twice.
+
+### 8. TraceProtocol fix 4: packed names and non-owning lookup keys
+
+Persistent names occupy one character array and offsets, not a separate
+`std::string` object/allocation for every operation.
+
+Example: names `a`, `aa`, `b` become bytes `aaab` with offsets
+`[0,1,3,4]`. Exact lengths/names are recoverable without terminators.
+Legacy named-dependency lookup uses `string_view` keys into the completed,
+stable array rather than copying those characters again.
+
+Full semantic-regression peak: **22.235 → 17.947 GiB**, saving **4.288 GiB**.
+Original names and equality checks remain exact; this is not shortening names
+or relying on collision-prone hashes as identities.
+
+### 9. Adapter + TraceProtocol: numeric dependency references
+
+The adapter emits dense numeric IDs in unchanged OP-record order:
+
+```text
+DAG_IDS 1
+OP c0_i7 COMPUTE 4
+OP c0_i12 COMM 0 1
+DEPID 1 0
+```
+
+Here ID 1 depends on ID 0; the original names remain diagnostic/output labels.
+TraceProtocol reads these integers directly and needs **no global name→ID
+lookup**. Adapter translation retains only the current core's lookup and
+disk-spooled gate contributions, not a full-model Python conversion table.
+IDs are emitted OP positions, not original instruction numbers; dropped
+instructions and multicast fan-out retain their dependency semantics.
+
+The older saved workload's paired NoC peak was **17.928 → 13.641 GiB**,
+saving **4.287 GiB**. The removed lookup allocated **7.355 GiB**, but execution
+became the new peak, so whole-process saving is smaller. The numeric adapter
+used **0.952 GiB**; it did not inherit the model-wide lookup. This mode is
+selected for core-level bpp=0; legacy named input remains supported.
+
+### 10. Wrapper validation: stream rows instead of duplicating the graph
+
+Previously Python validation could materialize the full DAG and timing table
+after NoC had finished, causing a separate OOM near 60.3 GiB. TraceProtocol now
+audits dependencies, roots, completion and packet/cycle accounting using its
+already-resident graph and exports a small audit summary. The wrapper streams
+OP/timing rows and counts dependencies, without building full Python tables.
+
+Example: compare operation 0's DAG row with timing row 0, update counters, then
+discard both before reading operation 1. Cross-operation runtime dependency
+checks use the simulator audit rather than another Python edge graph.
+
+Full independent validation has measured **18–22 MiB** and roughly **3 minutes**.
+This prevents a post-simulation memory spike; it is not a reduction to NoC's
+own process peak.
+
+### Measured NoC progression and boundaries
+
+| Semantic-regression checkpoint | Peak RSS |
+|---|---:|
+| Original loader | 56.658 GiB |
+| Dependency-text streaming | 31.786 GiB |
+| CSR + compact records | 22.235 GiB |
+| Packed names/views | 17.947 GiB |
+
+These four steps replayed the same 139,616,822-operation workload; the original
+baseline was a saved successful run. Numeric-ID measurements then used a
+slightly older 139,470,918-operation workload, with a paired **17.928 → 13.641
+GiB** result. The approximate 56.66-to-13.64-GiB progression is **not** a single
+same-input before/after experiment. Tests/counts belong to their dated checkpoints.
+
+## WSE Stage 2 — buffered instruction output, 2026-10-08
+
+Stage 2 now streams rendered instruction text instead of accumulating all
+`Core.traces` lists. This change is deliberately limited to text storage:
+tensor mappings, retained tensor-name history, scheduling, tiling, instruction
+IDs, dependencies and synchronization are unchanged. No NoC source was changed
+for this optimization.
+
+### Paired representative-layer measurements
+
+Before editing, the old source was copied into an isolated directory. Old and
+new generators then processed the same retained Stage-1 inputs for each mode:
+DeepSeekv3, `decode0`, selected layer `decode10`, fp16, bsz=8, 56 nodes and
+2,016 cores. Stage-1 generation was reused, not remeasured. Each Stage-2 process
+ran under GNU time with INFO logs, `OMP_NUM_THREADS=1`, and fresh output paths.
+There were no other heavy runs during these Stage-2 measurements; short tests
+overlapped part of the streaming multicast run, so the timings are indicative,
+not a controlled microbenchmark.
+
+| Stage-2 case | Old peak RSS | Streaming peak RSS | Saved | Old time | Streaming time |
+|---|---:|---:|---:|---:|---:|
+| Alltoall, decode10 | 2.323 GiB | 1.895 GiB | **0.428 GiB / 18.44%** | 127.75 s | 129.18 s |
+| Multicast, decode10 | 1.954 GiB | 1.540 GiB | **0.414 GiB / 21.18%** | 117.21 s | 120.85 s |
+
+Exact old/new peaks: alltoall **2,436,224 / 1,987,016 KiB**; multicast
+**2,048,916 / 1,615,032 KiB**. These are measured whole-process peaks, not
+isolated writer allocations. The communication modes use their respective
+Stage-1 inputs; the causal comparison is old versus streaming within each row.
+Runtime is approximately unchanged on these cases; streaming is primarily a
+memory optimization, not a promise to shorten the two-hour full-model mapping.
+
+### Correctness and resource-bound checks
+
+- Every core file matched the preserved old implementation byte-for-byte:
+  **2,016/2,016 files for each mode**, including comments, IDs and dependencies.
+- Paired numeric-bpp=0 adapters emitted identical DAG bytes. Six non-config NoC
+  result files per case also matched byte-for-byte. Wrapper timing/dependency/
+  packet accounting validation passed for all four paired simulator runs.
+- Alltoall: **2,310,589 DAG operations, 6,822,751 dependency edges,
+  1,208,902 packets, 14,912 cycles**. Multicast: **2,310,548 operations,
+  6,731,659 edges, 1,208,902 packets, 15,041 cycles**.
+- Stage-1 → Stage-2 coverage audits passed in both modes, with no issues or
+  unattributed instructions, checking arithmetic totals, communication bytes,
+  barrier membership and selected-operation runtime dependencies. INFO logs
+  contained no warnings, unsupported-operation messages or tensor CANARYs.
+- A fresh small wrapper run also passed the complete generation → adaptation →
+  placeholder optimization → mapping → NoC → validation flow: 4 nodes,
+  144 cores, bsz=8, fp16, alltoall, selected layer `decode10`. It produced
+  1,255,744 trace instructions, 769,833 DAG operations and 2,279,503 edges;
+  all 381,062 packets were delivered, with a 67,964-cycle makespan. The wrapper
+  ran from 15:47:40 to 15:48:13 local time (33 seconds); no per-stage RSS was
+  measured for this smoke test. Only the artifact root was redirected to `/tmp`;
+  the actual wrapper stage functions were used. Its expected large-DAG advisory
+  was informational, and Stage-2 logs contained no warnings or CANARYs.
+- **239 core tests passed** (known-broken Llama/MHA attention test excluded),
+  **77 wrapper tests passed**, and integration had **10 suites pass / 2 legacy
+  real-artifact suites skip**. The latter were supplemented by the paired real
+  layer runs above. Semantic CLI tests run both memory and streaming modes.
+- Writer tests cover one-byte buffers, handle eviction/reopen, empty cores,
+  leading/trailing/repeated barriers via semantic tests, write/open/flush/close
+  failures, interrupted generation, output rollback, certificate invalidation,
+  and cleanup errors that must not hide the original failure.
+- A tracemalloc test increased history from 1,000 to 100,000 instructions across
+  12 cores with a four-handle cache; retained allocation growth stayed below
+  128 KiB. File-handle usage never exceeded its configured limit.
+
+The implementation writes through at most **64 × 64-KiB buffers = 4 MiB**,
+plus small per-handle/per-core sets and transient rendered/encoded lines.
+Eviction closes/flushed files and later writes append in the same per-core order.
+Thus writer memory scales with the configured buffer budget and number of cores,
+**not accumulated instruction count**. This does not bound all Stage-2 RAM:
+layer/tensor structures, graph metadata and historical tensor names remain.
+
+### Full-model follow-up
+
+The complete three-run investigation, including object/allocator attribution,
+runtime hotspots and future proposals, is consolidated in the
+[full-model Stage-2 section below](#wse-stage-2-full-model-investigation).
+Tensor birth/canary history was **not** optimized during that investigation.
+
+Outputs are staged in hidden `.traces-stage2-*` directories under the real
+`outdir`. Completed traces are published only after all core files finalize and
+close successfully. Handled failures remove staging and preserve any previous
+completed tree; a previous wrapper certificate is invalidated before mapping.
+Replacing existing output needs temporary space for **both** trace trees. A
+hard kill may leave hidden staging/backup directories; a power loss is not
+covered by an fsync durability guarantee. Wrapper startup cleanup still applies
+independently. Old provenance fingerprints require regeneration after this
+source change, even though the paired trace contents match.
+
+Raw paired logs, resource measurements, hashes, DAGs, NoC results and audit JSON
+are under `/tmp/wse-streaming.W92RlY/` (temporary, not durable). No validation
+artifacts were added to `wrapper/run/` or `wrapper/examples/`.
+
+## WSE Stage 2: full-model investigation
+
+Status: completed. Three full-size runs, 2026-10-08–09 (Europe/Zurich).
+
+**Main result:** buffered streaming saved **26.81 GiB (80%)** of peak RAM.
+The remaining memory growth is mostly retained tensor-name history, not
+instruction buffers. The largest measured runtime opportunity is eliminating
+repeated full-registry discovery scans.
+
+### Scope
+
+DeepSeekv3, fp16, batch size 8, `decode0`, **all 61 transformer layers plus
+the LM head**, 56 WSE nodes
+(`7 × 8`) and 2,016 cores (`6 × 6` per node), alltoall MoE communication.
+This is one full decode iteration, not all ten autoregressive iterations.
+Stage 1 is reused; neither the adapter nor NoC simulation is part of this
+measurement. No further memory optimization is being implemented here.
+This is the retained `ref_core_small` workload with **bsz=8**, not the
+`wrapper/config.toml` default **bsz=1024**. The measured 6.71-GiB peak must not
+be used as a budget for that much larger default workload.
+
+The Stage-1 inputs were copied into an isolated experiment directory and
+matched against all 112 original input hashes. Generator source is frozen per
+run. Original wrapper traces, results and generation manifests are untouched.
+
+### Experiment design
+
+1. Native buffered-streaming run: unmodified generator, external sampling only.
+2. Native in-memory reference: same generator/input, `--trace_storage memory`.
+   This is the retained-text reference for a paired full-size comparison.
+3. Diagnostic streaming replay: hooks compiled in memory, bounded counters,
+   operation-phase timers, statistical stack samples and a few deep object walks.
+   Its observer-inflated peak will not be treated as a native memory measurement.
+
+Runs are sequential to avoid contention between the large workload processes.
+Short diagnostic-helper tests may overlap a native run; timings are operational
+measurements, not a controlled CPU-frequency benchmark.
+
+External sampling every 0.5 seconds records RSS, kernel RSS high-water mark,
+PSS, anonymous/private pages, swap, machine headroom, CPU time, file descriptors,
+output growth and the latest mapping operation. GNU time separately records
+each child process's peak RSS and user/system/wall time. Output hashes and
+instruction counts are calculated after child timing has stopped.
+
+RSS, Python object payload and disk/file-cache use are different metrics.
+Payload estimates will not be presented as exact physical-RSS partitions.
+
+### Results
+
+Both native full-size runs completed successfully. All **2,016 core files**
+and **56 per-node statistics files** are byte-identical, and all **143**
+1,000-operation checkpoints match in layer, live tensors, instruction count
+and export progress. The diagnostic streaming replay also completed and
+matched all the same outputs and checkpoints. The warning audit checked
+58 console/per-node log files per run: **zero warning-like lines**, including
+unsupported operations and tensor-recreation canaries. All three exited 0.
+
+| Full Stage-2 mode | Peak child RSS (GNU time) | Child wall duration |
+|---|---:|---:|
+| Retained instruction text (`memory`) | 33.520851 GiB | 2h 26m 40s |
+| Buffered instruction streaming (`stream`) | 6.709641 GiB | 2h 12m 04s |
+| Difference in this matched pair | **26.811211 GiB / 79.984% less** | **14m 36s / 9.955% shorter** |
+
+The diagnostic replay took **2h 21m 24s**, with an observer-inflated peak of
+**7.809 GiB**. Deep object walks alone took 64.74 s and temporarily built large
+visited-ID sets. This is not the production peak: use **6.710 GiB** for native
+streaming. The diagnostic replay also used no observed child swap.
+
+![Measured native memory curves](profiling/wse_stage2_full_20261008/native_memory_curves.png)
+
+The memory result directly compares the two storage modes on identical inputs
+and generator source. This is one sequential timing pair, not a pinned-CPU
+benchmark or a guarantee of a 10% speedup on other runs. CPUs were not pinned;
+the external sampler also has small, RSS-dependent overhead. The in-memory
+reference's user/system time was 8,659.57 / 15.75 s. Neither native process
+used observed swap. Minimum host `MemAvailable` was 24.82 GiB for the reference
+and 51.72 GiB for streaming, on this 62.43-GiB machine.
+
+| Native streaming measurement | Result |
+|---|---:|
+| GNU time wall duration | 2h 12m 04s |
+| GNU time peak child RSS | 7,035,568 KiB / 6.709641 GiB |
+| Externally observed RSS high-water mark | 7,037,308 KiB / 6.711300 GiB |
+| Trace files | 2,016 |
+| Instructions | 229,758,768 |
+| Trace bytes | 15,329,788,588 / 14.276978 GiB |
+| Observed child swap | 0 |
+| Warning-like lines | 0 |
+| Maximum observed open file descriptors | 70 |
+| Maximum observed child threads | 1 |
+
+RSS was sampled every 0.5 seconds. The small difference between GNU time and
+procfs high-water marks is about 1.7 MiB, not a meaningful memory change;
+use GNU time consistently for the paired result. Peak sampling occurred near
+the final decode60/LM-head transition. Short step-and-settle peaks occurred
+around layers 10, 19, 20, 37 and 40; the diagnostic replay attributes these to
+history-container resizing, as described below. The native generator spent 7,895.07 s in user code and 20.58 s in the
+kernel, versus 7,924 s wall time. File accounting/hashing took another 12.35 s
+outside that child timing.
+
+#### Accounting for the removed instruction text
+
+A post-run scan of every instruction verified ASCII text, complete newlines,
+line counts and file sizes. On this CPython 3.12 build, an ASCII string has
+a 41-byte header; a rendered instruction does not retain the export newline.
+
+| Former retained allocation | Full-run allocation model |
+|---|---:|
+| Instruction strings, raw `sys.getsizeof` | 22.836 GiB |
+| Instruction strings, rounded to 16-byte allocation blocks | 24.553 GiB |
+| Per-core instruction lists, including append spare capacity | 1.811 GiB |
+| Rounded strings + lists | **26.364 GiB** |
+| Actual paired peak-RSS reduction | **26.811 GiB** |
+
+All instruction strings fit within the 512-byte small-object threshold.
+The model is consistent with the measured saving, but is not an exact RSS
+subtraction: allocator pools, fragmentation and the timing of releases differ
+between storage modes. The older roughly 26-GiB *total Stage-2* recording was
+a different historical measurement. On the current matched workload, retained
+text mode peaks at 33.52 GiB; **26.81 GiB is the saving**, not its total peak.
+
+### Remaining memory: measured object checkpoints
+
+These are full-run object checkpoints, not additional native peak benchmarks.
+Object sizes exclude allocator rounding/spare pages unless explicitly stated.
+
+#### Setup and live frontier
+
+The unique source-graph payload is **599.52 MiB**. Selected-operation
+attributes add **113.77 MiB**, consumer counters **29.33 MiB**, and the
+topological traversal list **1.42 MiB**, after shared objects are counted once.
+The synchronization overlay is already discarded by production code after
+building the traversal; deleting it again is not an optimization opportunity.
+Setup RSS before the diagnostic walk is approximately **0.95 GiB**.
+
+| Before the layer-completion sweep | decode0: dense | decode3: MoE | decode30: MoE | decode60: MoE |
+|---|---:|---:|---:|---:|
+| Live tensors | 515,632 | 560,058 | 566,234 | 554,301 |
+| Private partial tensors | 507,904 | 541,952 | 548,096 | 541,440 |
+| Weight tensors | 504 | 569 | 575 | 569 |
+| Total live non-string metadata, including registry table | 932.43 MiB | 998.33 MiB | 1,008.24 MiB | 996.42 MiB |
+| Partial-tensor metadata | 585.25 MiB | 622.14 MiB | 628.79 MiB | 621.58 MiB |
+| Weight-tensor metadata | 246.14 MiB | 261.32 MiB | 264.30 MiB | 261.07 MiB |
+| Other tensor metadata | 86.38 MiB | 100.21 MiB | 100.49 MiB | 99.10 MiB |
+
+For decode3, dictionaries account for approximately **605 MiB**, lists
+**176 MiB** and coordinate tuples **146 MiB**. Tensor object headers themselves
+account for only **26 MiB**. There are about 3.15 million dictionaries and
+2.74 million tuples in this live frontier. Shared non-string objects are charged
+once to the first encountered category, so category attribution is approximate;
+the unique total is order-independent. Weight tensors are only about 0.1% of
+the object count but about a quarter of the payload: each describes many
+bank-layout blocks. Counting tensors alone is therefore not a memory model.
+
+After the decode0 sweep, live tensors drop from 515,632 to **5,432**, while
+the birth dictionary retains **515,632** names and the canary **510,200**.
+RSS remains around **1.94 GiB**. This is not proof of a live-object leak:
+Python can retain freed pools for reuse, and surviving names can pin arenas.
+The final cleanup/allocator snapshots quantify this further below. The diagnostic
+deep walks themselves temporarily allocate large visited-ID sets; their peaks
+are explicitly labelled and are not the native streaming peak.
+
+The largest operation-end live count was **578,552 tensors** at decode35
+dispatch. These few deep checkpoints are not exhaustive maxima of every
+metadata type. They establish that the approximately 1-GiB live frontier is
+similar early, midway and late in the run, while RSS continues to climb.
+The LM-head frontier is much smaller: **57,512 tensors / 107.41 MiB**.
+At final mapping completion the live tensor count is **zero**. Streaming
+checkpoints contain zero retained instruction strings, zero queued operations
+and zero bank-debug tile history; the empty per-core trace lists total 110 KiB.
+
+#### Retained tensor-name history: the main remaining growth
+
+The complete replay recorded **33,833,640 unique tensor births**, including
+**33,080,864 private partial sums (97.78%)**, 34,663 weights and 718,113 other
+tensors. Both the birth dictionary and dropped-name canary retain all these
+identities at the end, despite the live registry being empty.
+
+| Final history component | Size/model |
+|---|---:|
+| Unique name strings, raw payload | 2.743 GiB |
+| Same strings, rounded allocation blocks | 2.994 GiB |
+| `birth_layer` dictionary table | 0.917 GiB |
+| `TensorRegistry._dropped` set table | 1.000 GiB |
+| Rounded names + the two tables | **4.911 GiB** |
+
+Names are shared between these containers: **do not count them twice**.
+The average here is approximately **156 bytes per created name**, including
+its share of the two final tables. This coefficient is workload/CPython-specific;
+container resizing makes its scaling stepwise. It explains most of the 6.71-GiB
+native peak. The setup graph/control payload is about **0.727 GiB**, while live
+layouts contribute roughly **0.9–1.0 GiB** at the measured MoE frontiers.
+These are differently timed object/allocation measurements, with some shared
+names and additional allocator overhead; they are **not an additive exact RSS
+pie chart**.
+
+#### Short peaks: table resizing
+
+History-capacity events and phase-labelled high-water marks now explain the
+major short peaks in the native memory curve:
+
+| Mapping point | Growing container | Old → new capacity | Temporary old table |
+|---|---|---:|---:|
+| decode10 attention `wkvb1` | Birth dictionary | 117.33 → 234.67 MiB | 117.33 MiB |
+| decode18 MoE completion | Dropped-name set | 256 → 512 MiB | 256 MiB |
+| decode20 attention `wkvb1` | Birth dictionary | 234.67 → 469.33 MiB | 234.67 MiB |
+| decode36 MoE completion | Dropped-name set | 512 → 1,024 MiB | 512 MiB |
+| decode40 attention `wkvb2` | Birth dictionary | 469.33 → 938.67 MiB | 469.33 MiB |
+
+Old and new tables coexist while entries are moved. Canary growth is recorded
+in the layer-sweep lifetime phase; birth-dictionary growth in birth bookkeeping.
+For example, the decode36 resize reaches **5.67 GiB** in the diagnostic process
+then settles to **5.17 GiB**; decode40 reaches **6.22 GiB** then **5.76 GiB**.
+These are diagnostic event readings, not replacements for the native benchmark.
+The native curve has the same approximately half-GiB and 0.46-GiB transients.
+Its latest printed operation can already be in the following layer, hence the
+apparent layer19/layer37 labels for the decode18/decode36 completion sweeps.
+
+#### Allocator spare memory and end-of-run release
+
+Just before the final LM-head sweep, the diagnostic process has **6.732 GiB
+RSS**. CPython's small-object arenas account for **4.604 GiB**, of which
+**3.664 GiB** is allocated blocks and **0.882 GiB** is available blocks/unused
+pools. The birth/canary tables add **1.917 GiB** outside that arena accounting.
+Other libc allocations, interpreter/import state and mappings explain the
+remaining difference. The allocated-block figure already contains strings,
+graph objects and layouts: it must not be added to those payload estimates.
+
+| Diagnostic cleanup boundary | Current RSS |
+|---|---:|
+| Mapping complete; zero live tensors, histories retained | 6.732 GiB |
+| After registry/canary reset; birth history still retained | 5.732 GiB |
+| After generator function returns; birth/control locals released | 3.011 GiB |
+| After explicit cyclic GC | 2.983 GiB |
+| After libc `malloc_trim(0)` | 2.868 GiB |
+| After global source graph release + GC + trim | 2.316 GiB |
+
+The approximately 1-GiB first reduction matches the dropped-set table; its
+strings remain referenced by the birth dictionary. Returning releases that
+dictionary and many strings. Ordinary GC then saves only about **30 MiB**;
+libc trimming saves another **118 MiB**, not the multi-GiB live histories.
+
+After graph release, CPython still owns **2.271 GiB** of small-object arenas,
+but only **44.16 MiB** of allocated blocks; **2.132 GiB** is unused pools.
+Sparse surviving allocations can prevent otherwise mostly empty arenas from
+being returned. This is real allocator retention in the diagnostic process,
+not evidence that millions of tensor objects remain live. The observer affects
+allocation history, so its precise cleanup RSS is not a native prediction.
+Process exit releases these pages; routine trimming is not a substitute for
+fixing intentionally retained histories.
+
+### Remaining runtime: full diagnostic totals
+
+There are **143,149 mapped graph operations**, plus **522 Stage-1 barrier
+gates**, expanded into 229.76 million core instructions. A graph operation is
+not one emitted instruction: a tiled GEMM generates many reads, compute steps,
+partial-sum operations and synchronization instructions.
+
+| Timed mapping phase | Diagnostic wall time | Share of timed phases |
+|---|---:|---:|
+| First full-registry key snapshot | 22m 25s | 16.17% |
+| Second key snapshot + set difference | 42m 56s | 30.97% |
+| Operator construction: tiling/layout/op creation/emission | 60m 20s | 43.52% |
+| Statistics boundary, including shifted teardown | 8m 29s | 6.12% |
+| Cross-operation barriers + Stage-1 gates | 3m 06s | 2.24% |
+| Lifetime/birth/input/export bookkeeping | 1m 22s | 0.99% |
+| Total timed mapping phases | **138m 37s** | 100% |
+
+Setup, explicit deep walks and observer work outside those phases account for
+the rest of the 141m 24s diagnostic job. These phase times include instrumentation
+overhead and should not be subtracted directly from the 132m native duration.
+
+#### Repeated registry discovery
+
+Production code builds `set(TensorRegistry._registry.keys())` before every
+processable graph operation, then builds it again to discover new tensors.
+The replay counts **46,768,261,219 + 46,768,264,636 = 93,536,525,855 copied
+keys**, or approximately **653,421 per mapped operation** across both snapshots.
+Set difference performs additional membership work beyond this copied-key count.
+This discovery takes **65m 20s / 47.14%** of timed mapping phases.
+
+Even cheap metadata operations pay for scanning the large global frontier:
+
+| Operator kind | Constructor time | Registry discovery time |
+|---|---:|---:|
+| View | 109 s | 456 s |
+| Transpose | 59 s | 228 s |
+| Concat | 72 s | 717 s |
+| Slice | 31 s | 807 s |
+
+An incremental per-operation registration list could replace these scans.
+It must observe implicit peer registrations as well as ordinary outputs.
+The two snapshot sets are approximately **16 MiB each** near a large frontier:
+this is primarily a **runtime** opportunity, not several GiB of direct RAM.
+
+#### Operator construction and addressing
+
+Linear constructors take **2,420 s** and grouped-linear constructors **784 s**.
+Within their method timings, linear `create_tiles`/`map_ops` take
+**1,016 / 1,267 s**, and grouped linear **282 / 436 s**. Method timings are
+inclusive; do not add them to constructor totals or blindly sum nested methods.
+Together these two constructor kinds account for approximately **89%** of
+constructor time. Creating tiles materializes private partial tensors and
+bank layouts; mapping operations repeatedly resolves addresses and formats
+the hundreds of millions of emitted instructions.
+
+Autotiling is **not the dominant cost here**: measured linear/grouped
+`autotile` methods together take only **14.55 s**. This conclusion is specific
+to the measured decode configuration; different tiling searches can differ.
+
+Statistical stacks identify repeated address calculations, including the
+string-building `eval("*".join(...))` bounds/accounting assertions in
+`tensor.py`. Their percentages are not exact CPU shares: delayed GIL-bound
+samples often land on a diagnostic probe just after a long set operation.
+Explicit phase timers are the quantitative source; stack locations support
+source-level explanations.
+
+There is an additional phase-boundary limitation: diagnostic `locals()` calls
+materialize a frame dictionary. On this CPython version, that dictionary can
+hold the preceding `registry_before` set/layer until the next refresh. A small
+destructor probe confirms the delayed release. Thus some teardown cost moves
+from the snapshot/constructor assignment into the statistics boundary. Do not
+interpret the diagnostic `stats` phase as pure file-logging time, or its small
+retained-reference overhead as native generator RAM. Snapshot/discovery versus
+construction/teardown remains the useful broad runtime split; the exact copied
+key counts and object/table sizes are unaffected. Native processes contain no
+such hooks and supply the reported peaks and total runtimes.
+
+### Recommended next work (not implemented in this investigation)
+
+| Priority | Change | Main opportunity and safety requirements |
+|---|---|---|
+| 1: memory | Bound birth history and compact the dropped-name canary | Targets most of the **4.91-GiB** history allocation. Pruning birth records alone primarily removes its **0.92-GiB** table because the canary still holds the strings. Compact exact private identities and prune births together; retain recreation detection. |
+| 2: runtime | Incremental registration tracking | Targets the **47%** registry-discovery phase; replacement is not free, so this is an opportunity, not a guaranteed speedup. Capture implicit collective-peer allocations too. Direct set memory saving is only tens of MiB. |
+| 3: memory + runtime | Release proven operator-private partials and weights after mapping/statistics | Targets roughly **0.85–0.90 GiB** of live partial/weight payload at MoE checkpoints and reduces later registry scans. Preserve public tensors until all explicit and implicit collective users finish. RSS saving depends on allocator reuse. |
+| 4: memory + runtime | Compact regular bank layouts; use affine descriptors where valid | Dictionaries/lists/coordinate tuples dominate the roughly 1-GiB frontier. Keep explicit representations for irregular or aliased layouts; preserve all bank/address/byte semantics. |
+| 5: runtime | Replace string-building `eval` products with integer arithmetic; hoist repeated calculations | Address-resolution stacks show frequent bounds/byte assertions. Use `math.prod` or equivalent, retaining the checks; benchmark separately rather than inferring a precise speedup from biased stacks. |
+| 6: smaller baseline | Reduce duplicate graph/control metadata | Approximately 0.73-GiB setup payload is a lower priority than cumulative histories. The barrier overlay is already freed. |
+
+For priority 1, deleting dictionary entries only at the end will not solve peak
+memory; deletion also need not shrink a table immediately. Keep live history
+bounded continuously and measure table capacity. A new string→ID dictionary
+or a Python tuple per dead tensor could simply move the problem. Private
+operator completion flags, packed IDs or exact bitmaps are candidates, provided
+UID recreation still triggers the same correctness protection.
+
+Priorities 2 and 3 have overlapping runtime benefits; **do not add their
+estimated savings**. More aggressive lifetimes must first distinguish private
+partials/weights from public tensors fetched implicitly by communication layers.
+
+Before accepting any change: preserve tiny add/view/alltoall/multicast/subgroup
+and late-peer tests, test intentional dropped-tensor recreation detection,
+check layout bounds/byte totals, then compare all **2,016 full traces** and
+**56 node statistics** plus memory/runtime. If output semantics change, adapter
+and NoC validations are required too. Byte parity here validates the streaming
+change against retained-text mode; it is not an independent proof of numerical
+model or hardware accuracy.
+
+### What these allocations represent
+
+Stage 2 does not execute numerical inference or allocate dense model-weight
+arrays. It constructs Python objects describing tensors, their tile-to-bank
+layouts and the instructions a future simulator will execute. A tensor with
+a large numerical shape can therefore have little metadata, whereas a heavily
+tiled tensor can require many dictionaries, lists and small coordinate objects.
+
+The streaming change removes the growing lists of rendered instruction text.
+It still formats and emits every instruction; it does not remove the mapping,
+address calculation, synchronization or tensor-lifetime work needed to produce
+that instruction. Its direct bounded buffer budget is 64 handles × 64 KiB,
+or 4 MiB, rather than a buffer proportional to the whole model.
+
+Two different tensor populations need to be distinguished:
+
+- **Live tensors and layouts:** objects still needed by a later operator or
+  by an implicit peer access inside a collective. These should grow and shrink.
+- **Retained tensor-name history:** `birth_layer` remembers where names were
+  created, while `TensorRegistry._dropped` remembers names that were released
+  so an accidental recreation produces a canary warning. The current code
+  retains both histories until the generator finishes, even after the tensor
+  and its layout have been freed.
+
+A split-K linear operator is particularly important. With tensor dimensions
+`M × K` and `K × N`, and tile dimensions `Tm × Tk × Tn`, the current split-K
+path creates approximately
+
+`ceil(M/Tm) × ceil(K/Tk) × ceil(N/Tn)`
+
+private partial-sum tensors. Grouped linear also multiplies by `ceil(B/Tb)`.
+This formula applies when K is actually split, not to the unsplit path. Each
+partial has a Python identity and layout; its name can outlive those objects
+in both history structures. Shared string objects must be counted once, not
+once per container that references them.
+Here `B` is the grouped operator's dimension; it can describe heads/groups
+rather than being identical to the workload's global request batch size.
+
+### Interpreting configuration sensitivity
+
+- More selected layers increase cumulative instructions and created-name
+  history. They need not multiply the *live* frontier by the same amount.
+- Batch size, sequence length, expert routing and DP/TP/SP change per-node
+  shapes. Tile counts involve ceilings, so memory changes can be discontinuous.
+- Smaller tiles, especially splitting K into more pieces, can create many more
+  partial tensors and metadata entries even if the numerical model is unchanged.
+- Node/core grids influence sharding, placement and barrier participation.
+  More cores are not automatically a host-RAM saving: fragmentation and
+  instruction/collective counts also change.
+- fp8 does not halve Python-object overhead. It can change tiling and modeled
+  traffic, but metadata size depends mainly on object counts and layouts.
+- `bytes_per_packet`, `gemm_rate`, `elem_rate` and `max_trace_gib` are downstream
+  adapter/wrapper controls, not knobs that reduce Stage-2 tensor metadata.
+  For fresh generation the wrapper checks the trace-size cap **after** Stage 2
+  completes; it cannot prevent a Stage-2 RAM failure.
+- Selected-layer runs still load the complete Stage-1 graph, so there is a
+  graph/import baseline even when few layers are mapped.
+- `trace_layers = "all"` means all model layers in the selected iteration,
+  not all autoregressive decode iterations. Increasing `decode_len` does not
+  automatically multiply this one `--iter decode0` Stage-2 job by that count;
+  another selected iteration can nevertheless have different attention shapes.
+
+Stage 2 and NoC simulation execute sequentially in the wrapper: their peaks
+should not be added as though both large processes ran concurrently. The
+machine's physical RAM is also distinct from the virtual WSE's memory banks.
+
+### Evidence and reproduction
+
+Durable evidence: [profiling/wse_stage2_full_20261008/measurements.json](profiling/wse_stage2_full_20261008/measurements.json).
+The same directory includes all three input/source metadata files, GNU time
+records, the common 2,016-file hash/line/byte inventory, native 5-second-max
+memory curves, per-layer summaries, text allocation model and the exact frozen
+diagnostic driver/instrumented function. Detailed checkpoints, phase/method
+totals, allocator snapshots, bounded operation summaries and stack locations
+are included in `measurements.json`.
+
+Raw 0.5-second samples, operation-level timings, frozen inputs/source, logs
+and generated traces remain in `/tmp/wse-stage2-full.KfB731/`.
+This raw directory is temporary and may not survive machine cleanup/reboot;
+the durable directory contains the compact evidence needed for this report.
+
+Native run progress: `stream_native/progress.json`.
+Continuous samples: `stream_native/samples.csv`.
+Full generator log: `stream_native/stage2.log`.
+Completed reference/replay cases: `memory_native/` and `stream_diagnostic/`.
+
+Profiler: `wrapper/tests/profile_stage2.py`.
+Diagnostic driver: `wrapper/tests/diagnostic_stage2.py`.
+Helper regressions: `python -m pytest wrapper/tests/test_profile_stage2.py -q`.
+The complete wrapper test suite passed **89 tests**, including the new profiling
+helpers and four tiny native-vs-diagnostic parity runs. A monitor-only procfs
+permission race on child exit is handled and counted; its regression assertion
+allows additional genuine exit races. No generator defect or semantic mismatch
+was observed in these three full jobs, and no additional production optimization
+was made. No Stage-1/adapter/NoC full run was performed for this investigation.
+
+Example isolated measurement (use a new output directory):
+
+```bash
+python wrapper/tests/profile_stage2.py \
+  --inputs wrapper/run/deepseekv3_decode0_alltoall_bpp0/core_level/wse_wg \
+  --output /tmp/my-new-stage2-profile --storage stream --layers all
+```
+
+Use `--storage memory` for the retained-text comparison and
+`--driver wrapper/tests/diagnostic_stage2.py` for the diagnostic replay. Inputs must have
+the retained `decode0` Stage-1 node/graph files. The profiler freezes source,
+uses a private working directory, and does not replace wrapper outputs.
+
+## Numeric dependency IDs — measured saved-run replay, 2026-10-08
+
+The core bpp=0 adapter can now write **numeric dependency references** while
+retaining original OP names and order. TraceProtocol reads these IDs directly,
+without building its model-wide name-to-ID dictionary. The wrapper selects this
+path automatically for `core_level` and `bytes_per_packet=0`; standalone users
+can pass `--numeric_ids`. Named input remains supported, including node-level
+and positive-bpp paths. Only TraceProtocol was changed inside NoC Sim; engine,
+packet storage, routing, arbitration, and cycle widths were not changed.
+
+### Paired full-size NoC measurements
+
+Generation, placement optimization, and topology mapping were skipped. The
+numeric adapter reread the saved **14.22-GiB / 2,016-file** trace tree into a
+separate directory; the original DAG/results were preserved. Both replays use
+the same Cores2016 topology, DijkstraRouting, MinimumAverageArbiter, one repeat,
+and `OMP_NUM_THREADS=1`. This is the older saved DeepSeek workload: **139,470,918
+operations, 412,784,897 edges, 73,098,681 packets, 794,006 cycles**. It is not the
+later 139,616,822-operation semantic-regression generation.
+
+| Measurement | Named dependencies, pre-change binary | Numeric dependencies |
+|---|---:|---:|
+| NoC process peak RSS, GNU time | **17.927830 GiB** | **13.640701 GiB** |
+| Exact peak RSS | 18,798,692 KiB | 14,303,312 KiB |
+| NoC wall time | 509.07 s / 8m29.07s | 276.48 s / 4m36.48s |
+| Simulator swap | 0 | 0 |
+| DAG size | 11.699679 GiB | 9.221398 GiB |
+
+**Measured whole-process saving: 4.287128 GiB / 23.91%.** The input DAG also
+shrinks by **2.478281 GiB / 21.18%**. The observed runtime improvement is not a
+controlled CPU/I/O benchmark: the named replay overlapped adapter conversion,
+whereas numeric simulation began after conversion. Phase measurements still
+show that dependency loading is substantially cheaper.
+
+| NoC phase | Named approximate duration | Numeric approximate duration | Named peak RAM | Numeric peak RAM |
+|---|---:|---:|---:|---:|
+| Construction/loading | 340.4 s | 130.3 s | 17.93 GiB | about 10.71 GiB |
+| Simulation execution | 148.6 s | 129.4 s | 15.77 GiB | **13.64 GiB** |
+| Export/destruction | 20.1 s | 16.8 s | 13.19 GiB | 13.19 GiB |
+
+Durations use externally observed log boundaries, approximately accurate to one
+sample interval. The sampler targets 0.5 seconds and records RSS/PSS plus
+`VmHWM`. Short reallocations were missed by instantaneous RSS samples:
+numeric loading sampled at most 10.605 GiB but recorded a 10.712-GiB high-water
+mark; execution sampled at most 13.189 GiB but its high-water mark rose to
+13.641 GiB, matching GNU time. The kernel whole-process peak is authoritative.
+Export RAM is the sampled peak before destruction, not the final teardown RSS.
+
+### The lookup was removed, not moved into Python
+
+The adapter counts emitted regular operations in its existing metadata scan.
+It assigns dense IDs in the unchanged OP order and reserves the final ID range
+for shared barrier gates. During construction it translates references using
+**only the current core's lookup**, then spools numeric gate contributions for
+external merging. Dropped instructions inherit their predecessors; multicast
+maps to every emitted packet operation. No full-model Python UID dictionary is
+created. Existing global barrier metadata is still needed.
+
+Measured standalone adapter peak was **998,548 KiB / 0.952290 GiB**, with zero
+swap: it remains around the previous one-GiB envelope. This is not a paired
+adapter-memory benchmark, but it directly rules out moving the 7.36-GiB lookup
+into Python for this workload. Memory still depends on barrier metadata and the
+largest individual core trace, so highly skewed traces need separate profiling.
+
+Numeric conversion took **912.26 s / 15m12.26s**: metadata scan 223.1 s, build
+611.7 s, gate-cycle check 5.6 s, and remaining merge/export/cleanup approximately
+72 s. The historical same-input named conversion took 703.1 s; counting emitted
+transfers and translating/spooling IDs add adapter work. Do not infer a guaranteed
+whole-wrapper speedup from the NoC-only timing improvement. The unchanged
+large-DAG advisory was emitted; it is not a parsing or correctness failure.
+
+### New NoC memory bottlenecks
+
+The previous measured **7.355456-GiB name lookup allocation is absent**;
+the numeric loader reports `name lookup entries: 0`. The whole-process peak
+does not decrease by that full amount because execution now sets the peak.
+
+| Remaining component | Payload for this workload | Scaling |
+|---|---:|---|
+| Operation records, 32 bytes each | **4.156557 GiB** | `32N` |
+| Dependency CSR: successor IDs and 64-bit offsets | **2.576883 GiB** | `4E + 8(N+1)` |
+| Original name bytes and 64-bit offsets | **2.553947 GiB** | `S + 8(N+1)` |
+| **Persistent graph/name subtotal** | **9.287387 GiB** | `48N + 4E + S + 16` |
+| Retained packet history, including protocol pid→op mapping | **3.540079 GiB** | `52P` |
+| Loading-only insertion cursors | **1.039139 GiB** | `8N`; freed before execution |
+
+These are live payload calculations using unchanged type widths and verified
+counts, not isolated physical-RSS measurements of each component. The name-byte
+count comes from the preceding diagnostic measurement; byte-identical timing
+output confirms the same names/order. At export, graph/name and packet payload
+sum to **12.827467 GiB**, against **13.192478 GiB** sampled RSS. The remaining
+approximately **0.365012 GiB** includes routing/topology/process state, allocator
+effects, and resident spare capacity.
+
+The earlier **13.640701-GiB execution high-water mark** also includes a transient
+allocation peak. Packet arrays grow by vector reallocation and retain delivered
+packet history; their old/new buffers can coexist briefly. This is consistent
+with the observed short high-water increase, but the precise allocation that
+set it was not separately instrumented. Do not subtract the final packet
+payload from an earlier peak and call the difference an exact breakdown.
+
+The strongest remaining targets are:
+
+1. **Disk-backed original names:** numeric dependencies no longer need names
+   for lookup. A bounded-memory sidecar/export design could remove up to
+   **2.55 GiB** of persistent name payload while preserving original output.
+2. **Checked adaptive offsets:** this workload's edge and name-byte counts fit
+   unsigned 32-bit offsets. This can remove **1.04 GiB persistent**, with
+   automatic 64-bit fallback for larger inputs. Cycle timestamps stay 64-bit.
+   Name-offset savings overlap disk-backed names.
+3. **Operation layout and edge compression:** eliminating record padding offers
+   about **0.39 GiB**; successor compression averaging 2 bytes per edge would
+   save about **0.77 GiB**, but the achievable encoding/CPU cost remains unmeasured.
+4. **Packet retirement/recycling:** up to **3.54 GiB of historical payload**,
+   minus live/queued state, is potentially avoidable. This requires separate
+   approval for Simulator/all-consuming-protocol changes; it was not implemented.
+5. **Cursor reuse or prebuilt CSR:** approximately **1.04 GiB loading-only**.
+   Loading is no longer the limiting phase for this input, so this is now less
+   valuable for reducing the overall peak than persistent/runtime reductions.
+
+Savings overlap and can move the peak again. The current Stage-2 streaming
+pair independently measured 6.710 GiB, but no fresh end-to-end run with every
+latest optimization enabled was profiled. The 13.64-GiB NoC result is a
+single-combination, saved-input measurement, not a universal wrapper RAM budget.
+
+### Correctness and evidence
+
+- All six non-config result files are **byte-identical**: timings, dependency
+  audit, statistics, heatmap, animation, and the topology dump. `config.txt`
+  intentionally differs only in the DAG path; all other settings match.
+- TraceProtocol reports PASS, all six violation counters zero, and all
+  73,098,681 packets delivered. No simulator warnings/errors or swap occurred.
+- Small regression coverage: **76 wrapper tests**, **36 loader cases** (each
+  successful case also replayed numerically with byte-identical outputs), the
+  **23 named-only cases on the pre-change binary**, **9 protocol error cases**,
+  legacy adapter mini/corner batteries, and the 64-bit-cycle/32-byte-Op probe.
+  Numeric producer tests cover dropped/zero-byte operations, multicast fan-out,
+  shared/repeated gates, empty cores, exact dependency restoration, actual
+  adapter→simulator replay, malformed IDs/header versions, and format mixing.
+- The independent full streaming validator **passed** all 139,470,918
+  operations and 412,784,897 dependency edges in **179.35 s**. Its result is
+  retained in `validation.json` alongside its progress log.
+
+Durable evidence is under
+`wrapper/run/deepseekv3_decode0_alltoall_bpp0/core_level/numeric_ids_20261008_fgFhOK/`:
+
+- `adapter.log`, `adapter.time`, and `adapter/cores2016_decode0.dag`.
+- `baseline/` and `numeric/`: exact configs, binary fingerprints, GNU time,
+  0.5-second samples, summaries, simulator logs, and results.
+- `comparison.json`, `validation.json`, `verification.log`, and recomputable
+  `measurement.json` / `analyze.py`.
+- `baseline_input/`: a hard link retaining the original named DAG and a copied
+  topology, so ordinary future wrapper cleanup cannot remove the replay input.
+  Avoid modifying that hard-linked DAG in place.
+- `replay_baseline_config.txt` and `replay_numeric_config.txt` target retained
+  inputs. Either format can be replayed with the current binary using
+  `wrapper/tests/profile_noc_memory.py`; choose a new output directory.
+
+Format and compatibility details: [numeric DAG format](../integration/core_level/NUMERIC_DAG.md).
+
+## Historical measurements and optimization checkpoints
+
+The following dated records preserve the original inputs, resource evidence,
+validation coverage and trade-offs. **They are historical, not current sizing
+guidance.** In particular, statements that Stage 2 still retains trace lists,
+that NoC retains textual dependencies, or that 72–80 GiB is needed for the
+baseline refer to the older implementations measured at those dates.
+Use the current measurements and full Stage-2 analysis above for latest results.
+The SP-AllReduce issue noted in the 2026-10-05 record was fixed in later
+semantic regressions; it is not a newly outstanding bug.
+
+### Saved-run NoC memory verification — 2026-10-07
 
 Replayed the existing `deepseekv3_decode0_alltoall_bpp0/core_level` DAG and
 topology directly, skipping generation, adaptation, optimization, and mapping.
@@ -83,7 +1033,7 @@ The reusable external sampler is `wrapper/tests/profile_noc_memory.py`.
 No production NoC source, executable, standalone config, or previous run
 artifacts were changed by this profiling task.
 
-## TraceProtocol memory fix 4 — 2026-10-07
+### TraceProtocol memory fix 4 — 2026-10-07
 
 **Implemented and validated.** UID/name storage is now compact inside
 `TraceProtocol.h` and `TraceProtocol.cpp`; no other NoC source was changed for
@@ -91,7 +1041,7 @@ this fix. Original UID
 bytes, operation/dependency order, packet behavior, and all cycle widths are
 preserved. Names are not shortened, hashed into replacement IDs, or regenerated.
 
-### Representation and lifetime safety
+#### Representation and lifetime safety
 
 Previously there was a persistent `std::string` object per operation and an
 owning string key per temporary UID-lookup entry. Each object is 32 bytes on
@@ -135,7 +1085,7 @@ persistent string objects alone, before their long-name allocations. Graph
 plus name payload is now approximately **9.297 GiB**. These figures exclude
 the lookup, packet histories, spare capacity, and allocation overhead.
 
-### Measurements and validation
+#### Measurements and validation
 
 The saved workloads were replayed with the same inputs/configuration as the
 fix-2/3 checkpoint: `bytes_per_packet=0`, one Dijkstra/MinimumAverage combination,
@@ -203,7 +1153,7 @@ measured approximately 33.5-GiB peak; packetization, topology/routing tables, an
 concurrent NoC combinations can still increase requirements substantially.
 No config cap or machine-specific safety threshold was changed.
 
-## TraceProtocol memory fixes 2 and 3 — 2026-10-07 (historical checkpoint)
+### TraceProtocol memory fixes 2 and 3 — 2026-10-07 (historical checkpoint)
 
 **Implemented and validated.** The NoC source changes are confined to
 `TraceProtocol.h` and `TraceProtocol.cpp`. Simulator packet histories, routing, arbitration,
@@ -211,7 +1161,7 @@ injection, compute scheduling, and the DAG/timing formats are unchanged.
 The saved full-model DAG was replayed successfully; workload generation and
 adaptation did not need repeating for these TraceProtocol-only changes.
 
-### Representation and memory scaling
+#### Representation and memory scaling
 
 Fix 2 replaces every operation's separate successor vector with one contiguous
 array of 32-bit operation IDs. A 64-bit offset array identifies each operation's
@@ -262,7 +1212,7 @@ Overflow/allocation-size guards reject oversized integer-ID/count arrays;
 cursor bounds and final section lengths check for inconsistent edge counts
 between scans. The input must not be edited while loading.
 
-### Measurements and validation
+#### Measurements and validation
 
 GNU time measured simulator-process peak RSS and wall time, including loading,
 execution, metrics export, and destruction, with `OMP_NUM_THREADS=1`, one
@@ -335,7 +1285,7 @@ These changes do not reduce WSE Stage 2's separately measured approximately
 33.5-GiB peak and do not establish a safe `max_trace_gib` for other batches,
 packetization, topologies, or concurrent NoC combinations.
 
-## TraceProtocol memory fix 1 — 2026-10-07 (historical checkpoint)
+### TraceProtocol memory fix 1 — 2026-10-07 (historical checkpoint)
 
 **Implemented and validated.** Only `noc-simulator/src/protocols/TraceProtocol.cpp`
 changed in the NoC source for this fix. `loadDag()` now reads the same seekable,
@@ -353,7 +1303,7 @@ compact records, packed names) had **not yet** been implemented. No routing,
 arbitration, injection, Simulator, packet, generator, adapter, or wrapper
 behavior changed.
 
-### Measurements and equivalence
+#### Measurements and equivalence
 
 All measurements below are GNU time's exact **simulator-process peak RSS**,
 including DAG loading, execution, metrics export, and destruction; they are
@@ -397,7 +1347,7 @@ was not rerun and retains its separately measured approximately 33.5-GiB peak.
 The older loader-specific figures below describe historical code and are
 superseded by this section for the current implementation.
 
-### Regression checks and evidence
+#### Regression checks and evidence
 
 - Release rebuild succeeded. The 13 new loader cases pass against **both**
   binaries, covering forward references, interleaving, repeated DEP lines,
@@ -429,7 +1379,7 @@ No files were added to `wrapper/run/` or `wrapper/examples/`.
 The full-model timing file's matching SHA-256 is
 `cdbc0204199c3596265b5be07c7f26eac8fbaeb04fb978565bb6d1503a0f3223`.
 
-## Latest fresh full-model run — 2026-10-05
+### Fresh full-model run before memory optimizations — 2026-10-05
 
 The wrapper completed with **exit code 0** in **2h 44m 48s** (9,888.143 s),
 from 15:02:05 to 17:46:54 CEST. No stages were skipped. Configuration:
@@ -462,7 +1412,7 @@ capture the roughly 20-MiB wrapper/profiler baseline and can miss the true
 simultaneous tree peak. Mapping here is an identity placeholder, so these
 figures say nothing about a future optimization algorithm.
 
-### Bottlenecks and machine headroom
+#### Bottlenecks and machine headroom
 
 - **Time: Stage 2 took 86.6% of the wrapper wall time.** Its user+system CPU
   time was 8,562.44 s against 8,563.40 s child wall time: approximately one
@@ -488,7 +1438,7 @@ admitted the measured 14.277-GiB input; it does not guarantee that every
 15-GiB trace, a larger batch, packetization, or concurrent runs will fit.
 Other applications and the DAG's operation/dependency mix also matter.
 
-### Workload size and observed scaling
+#### Workload size and observed scaling
 
 Fresh generation wrote 2,016 core files containing **229,758,768 instructions**
 (14.277 GiB). The adapter wrote an 11.711-GiB DAG with **139,616,822 ops**,
@@ -513,7 +1463,7 @@ the instruction/graph volume; their effects are not universally linear in
 Positive `bytes_per_packet` values can multiply COMM ops and leave the
 bounded-memory bpp=0 path, so these measurements do not establish their safety.
 
-### Warnings, coverage, and evidence
+#### Warnings, coverage, and evidence
 
 Exactly two warning-like lines were recorded: the adapter's large-DAG advisory
 and the profiler's below-2-GiB available-memory warning. Neither was a functional
@@ -551,13 +1501,13 @@ validation/statistics files. Profiling used `tests/profile_run.py` and an
 independent user service; no production simulator, adapter, or generator
 source was changed for this run. All 65 wrapper tests passed.
 
-## Historical baseline — 2026-10-02
+### Historical baseline — 2026-10-02
 
 The remainder of this report describes the earlier `examples/ref_core_small.toml`
 run, which reused traces and predates the latest Add/barrier fixes. Its exact
 counts and timing belong to that earlier invocation, not the fresh run above.
 
-## Result
+#### Result
 
 The full core-level run completed successfully with exit code 0:
 
@@ -595,7 +1545,7 @@ The durable console record is in
 `trace_validation_*`, `trace_timing_*`, statistics, and heatmap files are in
 the run's `core_level/noc_sim/out` directory.
 
-## Test configuration and machine
+#### Test configuration and machine
 
 The parameters that define this measurement were:
 
@@ -622,7 +1572,7 @@ RAM, and 8 GiB of swap. The wrapper process tree used no swap during the test.
 The system already had other memory and about 3 GiB of swap in use; those were
 not caused by this run.
 
-## Measured stage peaks
+#### Measured stage peaks
 
 RSS is resident process memory. The process-tree values below sum the wrapper
 and its current child once per second. `MemAvailable` is the kernel's estimate
@@ -645,9 +1595,9 @@ The monitor began about 65 seconds after the wrapper started. It still caught
 the adapter maximum, and the adapter's internal high-water measurement confirms
 it. The adapter duration above comes from its own full-stage timer.
 
-## Where the memory goes
+#### Where the memory goes
 
-### WSE workload generation
+##### WSE workload generation
 
 Stage 2 creates instruction traces on the simulated cores. Although tensors
 are now released after their last safe consumer, rendered core traces remain
@@ -674,7 +1624,7 @@ not be presented as a peak recorded by that invocation. A future non-skipped
 run should be profiled separately if an exact generator high-water mark is
 needed.
 
-### Core adapter with `bytes_per_packet=0`
+##### Core adapter with `bytes_per_packet=0`
 
 The streaming adapter scanned 2,016 files containing 228,787,356 instructions
 and produced:
@@ -713,7 +1663,7 @@ not just the final DAG. If the process is killed, a hidden
 `adapter/.trace_schedule_*` directory can remain and should be inspected before
 rerunning. Normal completion removes it automatically.
 
-### NoC simulation and TraceProtocol
+##### NoC simulation and TraceProtocol
 
 This is the limiting stage. Memory rose while `TraceProtocol::loadDag()` parsed
 the 11.70 GiB text DAG and peaked before `CREATED PROTOCOL` at 56.63 GiB.
@@ -773,7 +1723,7 @@ They describe the same 56.63 GiB and must not be added. A prediction based on
 only one of them assumes that average UID length, dependency degree, operation
 mix, and packet ratio remain similar to this run.
 
-### Validation
+##### Validation
 
 Validation now reads the DAG and `trace_timing_*` file in lockstep and consumes
 the simulator's small `trace_validation_*` audit. It does not construct Python
@@ -785,7 +1735,7 @@ Its RAM is approximately constant with workload size, but its time and disk
 reads remain linear in the DAG and timing file sizes. The approximately
 three-minute duration is therefore expected, not a hang.
 
-## Scaling model
+#### Scaling model
 
 The following symbols make the important dependencies explicit:
 
@@ -829,7 +1779,7 @@ single-point estimate is approximately `s * 56.63 GiB` for one NoC run. This
 is an empirical planning estimate, not a bound. Changes that affect only one
 dimension should use the more specific relationships above.
 
-### Multiple NoC combinations
+##### Multiple NoC combinations
 
 The simulator's cartesian product is:
 
@@ -845,7 +1795,7 @@ single-combination footprint; it is not safe to assume that combinations run
 one after another. For an all-layer DAG of this size, keep exactly one
 routing/arbiter/repeat combination per wrapper invocation.
 
-## Effect of `config.toml` parameters
+#### Effect of `config.toml` parameters
 
 | Parameter | Memory effect |
 |---|---|
@@ -875,7 +1825,7 @@ routing/arbiter/repeat combination per wrapper invocation.
 `workload.iteration=decode0`, which selects an autoregressive decoding
 iteration.
 
-## Machine capacity and practical limits
+#### Machine capacity and practical limits
 
 This exact run fit on 62.43 GiB of physical RAM, but only narrowly:
 
@@ -918,7 +1868,7 @@ During adaptation, reserve additional space for the component spools and the
 temporary final DAG. A practical minimum is roughly 45 GiB free for this
 configuration, with more space needed if old run directories are retained.
 
-## Recommended operating envelope
+#### Recommended operating envelope
 
 For ordinary development and correctness testing:
 
@@ -937,7 +1887,7 @@ construction duplication and many per-vector allocations. It is a NoC
 simulator/TraceProtocol change, not an adapter change. The streaming adapter
 and validator have already removed their previous workload-sized RAM costs.
 
-## Measurement method and limitations
+#### Measurement method and limitations
 
 The run command was:
 

@@ -429,8 +429,31 @@ Attention-block comm pattern (both GQA and MLA): SP-allreduce on the attention o
    the topological traversal: before each such layer, a Barrier spanning
    ALL cores of that node (tracked per node). NOTE: MHALayer is missing
    from the instruction-producing set (see §12).
-7. Export all core traces: output/traces/decode/node_<N>/<iter>/core_<C>.csv
+7. Finalize all core traces: output/traces/decode/node_<N>/<iter>/core_<C>.csv
 ```
+
+**Buffered output update (2026-10-08):** Stage 2 defaults to `--trace_storage stream`.
+`Core.add_instruction()` renders the same instructions but sends each line to
+`common/trace_writer.py`, rather than retaining it in `Core.traces`. A shared
+LRU cache holds at most 64 binary handles with 64-KiB buffers (4 MiB capacity),
+reopening evicted files in append mode. Per-core IDs/dependencies, tiling,
+barriers and tensor lifetime are unchanged. Completed nodes close their files;
+idle cores receive empty files. The entire tree is staged under the actual
+`outdir` and published only after all nodes and file closes succeed; handled
+failures retain any old completed tree but invalidate its wrapper certificate.
+Hard kills can leave hidden staging/backup directories, and replacement needs
+space for old plus new traces. Publication is not a power-loss durability
+guarantee. `--trace_storage memory` retains the comparison path; ordinary
+`Wafer(...)` stays in-memory, and streamed `get_traces()` raises instead of
+returning an empty result. Tensor-name history is not optimized by this change.
+Paired decode10 alltoall/multicast runs produced byte-identical traces, adapter
+DAGs and NoC outputs; see `../wrapper/memory_report.md` for resource measurements.
+The fresh full DeepSeekv3 alltoall `decode0` pair (all 61 layers plus LM head,
+bsz=8, fp16, 56 nodes / 2,016 cores) also produced identical core traces and
+node statistics: peak RSS **33.521 → 6.710 GiB**, wall **2h26m40s → 2h12m04s**.
+These are measured native processes, not an object-size subtraction. The timing
+is one unpinned pair, not a guaranteed speedup. Detailed allocation profiling:
+[the consolidated memory report](../wrapper/memory_report.md#wse-stage-2-full-model-investigation).
 
 ### 7.2 Layer → Tile → Instruction Flow
 
@@ -623,7 +646,7 @@ These are issues discovered during code review that may affect development:
    - GQA head mapping only works when Q and KV each fit in a single head tile (no real head→KV-head assignment).
    There is no test coverage for this layer.
 
-9. **`generate_traces.py` cleans the wrong traces directory**: Lines 28–32 build the path as `os.path.join(dirname(abspath(__file__)), f"{args.outdir}/traces")`, anchored at the script's directory — so it wipes/creates a junk `src/output/traces/` and **never cleans the real** `./output/traces/` (stale core CSVs survive across runs). The junk dir is gitignored (`output/` matches at any depth), so it's invisible in `git status`.
+9. **Resolved 2026-10-08 — trace output cleanup/publication:** The old script-directory-anchored cleanup missed the real relative `outdir`. Stage 2 now stages beneath the actual `outdir` and replaces the entire completed `traces/` tree; the wrapper no longer needs a pre-Stage-2 deletion workaround. See §7.1 for failure/recovery behavior.
 
 10. **Node-level `TensorRegistry` membership checks are broken**: `is_exist()` (tensor.py line 27) does `return uid in cls._registry` — checking the top-level dict (whose keys are node ids) instead of `cls._registry[node_id]`; the `register()` duplicate-uid assert (line 11) has the same bug and is vacuous. Net effect: the `Tensor.__new__` dedup path never fires and duplicate uids silently overwrite each other. Harmless in practice because uid generation is deterministic, but the intended identity semantics don't hold. (The core-level registry does not have this bug.)
 

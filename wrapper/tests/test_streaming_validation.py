@@ -80,6 +80,25 @@ def test_streaming_combo_validation_accepts_consistent_outputs(tmp_path):
     assert row["makespan"] == 6
 
 
+def test_streaming_combo_validation_accepts_numeric_dependencies(tmp_path):
+    plan = _write_fixture(tmp_path)
+    path = plan["dag_path"]
+    path.write_text("DAG_IDS 1\n" + path.read_text().replace(
+        "DEP b a", "DEPID 1 0").replace("DEP c b", "DEPID 2 1"))
+    row = run._validate_combo(plan, ROUTING, ARBITER, 0)
+    assert (row["n_ops"], row["n_edges"], row["makespan"]) == (3, 2, 6)
+
+
+@pytest.mark.parametrize("header", ["", "DAG_IDS 2\n", "DAG_IDS 1 extra\n"])
+def test_streaming_validation_rejects_numeric_format_mismatch(tmp_path, header):
+    plan = _write_fixture(tmp_path)
+    path = plan["dag_path"]
+    path.write_text(header + path.read_text().replace(
+        "DEP b a", "DEPID 1 0").replace("DEP c b", "DEPID 2 1"))
+    with pytest.raises(run.StageError):
+        run._validate_combo(plan, ROUTING, ARBITER, 0)
+
+
 def test_streaming_validation_rejects_timing_corruption(tmp_path):
     plan = _write_fixture(tmp_path)
     timing = next(tmp_path.glob("trace_timing_*"))
