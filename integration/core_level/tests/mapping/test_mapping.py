@@ -1,11 +1,11 @@
-"""Light test for the core-level mapping_optimizer.py PLACEHOLDER.
+"""Light test for the core-level optimizer's explicit identity baseline.
 
-Runs the placeholder on the real system.json into a temp dir and checks:
+Runs --identity on the real system.json into a temp dir and checks:
   - mapping.json: identity positions == unit_mapping block layout, bijection,
-    placeholder flag, echoed no-op params
+    explicit identity kind, echoed params
   - mapping.svg: one square per unit (2016 rects), 144 SE-highlighted units
     (4 copy nodes x 36 cores), deterministic across two runs
-  - mapper integration: topology_mapper --mapping consumes the placeholder's
+  - mapper integration: topology_mapper --mapping consumes the baseline's
     mapping.json; the graph is graph_check-verified and IDENTICAL to the
     no-flag output except the header's placement note (identity mapping);
     a corrupted mapping is rejected loudly
@@ -38,15 +38,16 @@ def check(cond, msg):
 
 
 r = subprocess.run([sys.executable, OPT, "--system_config", SYSTEM,
+                    "--identity",
                     "--out", os.path.join(TMP, "mapping.json")],
                    capture_output=True, text=True)
-check(r.returncode == 0, f"placeholder runs clean{'' if r.returncode == 0 else ': ' + r.stderr.strip()[-200:]}")
+check(r.returncode == 0, f"identity export runs clean{'' if r.returncode == 0 else ': ' + r.stderr.strip()[-200:]}")
 if r.returncode != 0:
     print("FAILURES: 1")
     sys.exit(1)
 
 doc = json.load(open(os.path.join(TMP, "mapping.json")))
-check(doc["placeholder"] is True, "mapping.json flagged placeholder: true")
+check(doc["placeholder"] is False and doc["kind"] == "identity", "explicit identity baseline")
 check(doc["grid"] == {"rows": 42, "cols": 48}, "grid pinned to 42x48 (real config)")
 check(doc["num_units"] == 2016 and doc["cores_per_node"] == 36, "2016 units / 36 cores per node")
 
@@ -58,10 +59,10 @@ cells = sorted(tuple(p) for p in pos.values())
 check(cells == sorted((x, y) for y in range(42) for x in range(48)),
       "positions are a bijection onto all 2016 cells")
 check(doc["params"]["seed"] == 42 and doc["params"]["sa_iters"] == 120000,
-      "no-op search knobs echoed in params")
+      "search defaults echoed in params")
 
 svg = open(os.path.join(TMP, "mapping.svg"), encoding="utf-8").read()
-n_rects = svg.count("<rect ") - 1  # minus the white background rect
+n_rects = svg.count("<rect ") - 1 - svg.count('class="node-block"')
 check(n_rects == 2016, f"SVG has one square per unit (found {n_rects})")
 n_se = svg.count('stroke="#c00000"')
 check(n_se == 144, f"SVG highlights the 4 SE copy nodes x 36 units (found {n_se})")
@@ -70,6 +71,7 @@ check(all(f">{u}</text>" in svg for u in (0, 1, 35, 36, 2015)),
 
 # determinism: a second run is byte-identical
 r2 = subprocess.run([sys.executable, OPT, "--system_config", SYSTEM,
+                      "--identity",
                       "--out", os.path.join(TMP, "mapping2.json")],
                      capture_output=True, text=True)
 same = (r2.returncode == 0
@@ -79,7 +81,7 @@ same = (r2.returncode == 0
         == open(os.path.join(TMP, "mapping2.svg"), "rb").read())
 check(same, "two runs byte-identical (deterministic)")
 
-# --- mapper integration: --mapping consumes the placeholder's mapping.json ---
+# --- mapper integration: --mapping consumes the explicit baseline mapping.json ---
 sys.path.insert(0, os.path.join(CORE, "tests", "mapper"))
 from graph_check import check_graph, derive_convention            # noqa: E402
 

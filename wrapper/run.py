@@ -10,7 +10,7 @@ Every run creates/overwrites one folder per parameter tuple, split by level:
     wrapper/run/{model}_{iter}_{moe_comm}_bpp{B}/{level}/
     ├── wse_wg/in/system.json + wse_wg/out/{nodes/,graph/[,traces/], manifest}
     ├── adapter/*.dag                     (TraceProtocol line gets this absolute path)
-    ├── map_opt/mapping.json              (optimized or core-level identity placeholder)
+    ├── map_opt/mapping.json              (optimized node/core placement)
     ├── mapper/Wafer{N} | Cores{N*36}     (Graph line gets this absolute path)
     ├── noc_sim/in/config.txt + noc_sim/out/{statistics_*,trace_timing_*,
     │                                        trace_validation_*,logs/}
@@ -120,6 +120,10 @@ def load_and_validate(path: Path) -> dict:
     if level not in LEVELS:
         errs.append(f"run.level {level!r}: must be one of {list(LEVELS)}")
     run_name = get("run", "name", required=False)
+    if run_name is not None and (
+            not isinstance(run_name, str) or run_name in (".", "..") or
+            any(separator in run_name for separator in ("/", "\\"))):
+        errs.append("run.name must be a single folder name, not a path")
     outdir = get("run", "outdir", required=False)  # advanced: default <run folder>/wse_wg/out
     if outdir:
         outdir = Path(outdir)
@@ -268,8 +272,37 @@ def load_and_validate(path: Path) -> dict:
             errs.append(f"mapping_opt.{key} must be a positive integer, got {v!r}")
     for key in ("compact_factor", "se_weight"):
         v = mapping[key]
-        if isinstance(v, bool) or not isinstance(v, (int, float)) or v <= 0:
+        if (isinstance(v, bool) or not isinstance(v, (int, float)) or
+                not math.isfinite(v) or v <= 0):
             errs.append(f"mapping_opt.{key} must be a positive number, got {v!r}")
+    mapping["core_rounds"] = get("mapping_opt", "core_rounds", required=False, default=10)
+    mapping["core_swaps_per_node"] = get("mapping_opt", "core_swaps_per_node", required=False,
+                                         default=1000)
+    for key, minimum in (("core_rounds", 0), ("core_swaps_per_node", 1)):
+        v = mapping[key]
+        if type(v) is not int or v < minimum:
+            errs.append(f"mapping_opt.{key} must be an integer >= {minimum}, got {v!r}")
+    traffic_mode = get("mapping_opt", "traffic_mode", required=False, default="packet_weighted")
+    if traffic_mode not in ("packet_weighted", "equal_workload"):
+        errs.append("mapping_opt.traffic_mode must be packet_weighted or equal_workload")
+    profiles = get("mapping_opt", "profiles", required=False, default=[])
+    mapping_profiles = []
+    if not isinstance(profiles, list):
+        errs.append("mapping_opt.profiles must be an array of {dag, system_config, section}")
+    else:
+        for profile in profiles:
+            if (not isinstance(profile, dict) or set(profile) != {"dag", "system_config", "section"}
+                    or not all(isinstance(v, str) and v for v in profile.values())
+                    or profile["section"] not in ("decode", "prefill")):
+                errs.append("each mapping profile requires dag, system_config and section=decode|prefill")
+            else:
+                mapping_profiles.append({**profile,
+                    "dag": (WRAPPER / profile["dag"]).resolve(),
+                    "system_config": (WRAPPER / profile["system_config"]).resolve()})
+    if level == "core_level" and mapping["se_weight"] != 1.0:
+        errs.append("core mapping minimizes actual packet distance: mapping_opt.se_weight must be 1.0")
+    if level == "node_level" and (mapping_profiles or traffic_mode != "packet_weighted"):
+        errs.append("mapping_opt.profiles and equal_workload are supported only at core level")
 
     # --- noc ---
     routing = get("noc", "routing")
@@ -300,6 +333,21 @@ def load_and_validate(path: Path) -> dict:
         run_name = f"{model_path.stem}_{iter_file}_{moe_comm}_bpp{bpp}"
     run_dir = RUNS / run_name
     level_dir = run_dir / level
+    # Generation replaces nodes/ and graph/ under outdir.  An override must
+    # never redirect those writes into another wrapper run or granularity.
+    # Resolve aliases as well, so '..' and symlinks cannot bypass isolation.
+    runs_root = RUNS.resolve()
+    owned_level = run_dir.resolve() / level
+    if run_dir.resolve() != runs_root / run_name or level_dir.resolve() != owned_level:
+        raise ConfigError(f"run/level folder must not alias another directory: {level_dir}")
+    generation_dir = (outdir if outdir else level_dir / "wse_wg" / "out").resolve()
+    if (generation_dir == runs_root or generation_dir in runs_root.parents or
+            (generation_dir.is_relative_to(runs_root) and
+             (generation_dir == owned_level or
+              not generation_dir.is_relative_to(owned_level)))):
+        raise ConfigError(
+            f"run.outdir must stay inside the selected {level} folder ({level_dir}), "
+            "or use a separate external directory; refusing cross-run/level writes")
     num_units = num_nodes * CORES_PER_NODE
     if level == "node_level":
         graph_name = f"Wafer{num_nodes}"
@@ -312,6 +360,7 @@ def load_and_validate(path: Path) -> dict:
         "skip_generation": skip_generation, "skip_mapper": skip_mapper,
         "skip_mapping": skip_mapping,
         "mapping_enabled": mapping_enabled, "mapping_params": mapping,
+        "mapping_profiles": mapping_profiles, "mapping_traffic_mode": traffic_mode,
         "mapping_path": level_dir / "map_opt" / "mapping.json",
         "model_path": model_path, "dtype": dtype, "bsz": bsz,
         "prefill_len": prefill_len, "decode_len": decode_len,
@@ -889,6 +938,15 @@ def stage_map(p: dict) -> None:
         if not graph_path.is_file():
             raise StageError(f"[map] skip_mapper=true but {graph_path} does not exist - "
                              "run once without skip_mapper")
+        if p["level"] == "core_level":
+            cmd = [sys.executable, str(INTEGRATION_CORE / "topology_mapper.py"),
+                   "--system_config", str(p["system_json"]), "--section", p["iter_phase"],
+                   "--out", str(graph_path), "--check_reuse"]
+            if p["mapping_enabled"]:
+                cmd += ["--mapping", str(p["mapping_path"])]
+            r = subprocess.run(cmd, capture_output=True, text=True)
+            if r.returncode:
+                raise StageError(f"[map] core graph reuse rejected:\n{r.stdout}{r.stderr}")
         print(f"[map] SKIPPED (skip_mapper=true): reusing {graph_path.relative_to(REPO)}")
         return
     tmp = graph_path.parent / (p["graph_name"] + ".tmp")
@@ -907,6 +965,7 @@ def stage_map(p: dict) -> None:
                "--system_config", str(p["system_json"]),
                "--section", p["iter_phase"],
                "--out", str(tmp)]
+        cmd += ["--manifest_path", str(tmp) + ".mapping_manifest.json"]
     if p["mapping_enabled"]:
         cmd += ["--mapping", str(p["mapping_path"])]
     r = subprocess.run(cmd, capture_output=True, text=True)
@@ -917,9 +976,17 @@ def stage_map(p: dict) -> None:
         tmp.unlink()
         print(f"[map] {p['graph_name']} already up to date (byte-identical)")
     else:
-        graph_path.write_bytes(new)
-        tmp.unlink()
-        print(f"[map] wrote {graph_path.relative_to(REPO)} ({p['num_nodes']} nodes, grid {p['grid']})")
+        if p["level"] == "core_level":
+            tmp.replace(graph_path)
+        else:
+            graph_path.write_bytes(new)
+            tmp.unlink()
+        size = (f"{p.get('num_units', p['num_nodes'])} core/bank units"
+                if p["level"] == "core_level" else f"{p['num_nodes']} nodes")
+        print(f"[map] wrote {graph_path.relative_to(REPO)} ({size}, node grid {p['grid']})")
+    if p["level"] == "core_level":
+        Path(str(tmp) + ".mapping_manifest.json").replace(
+            Path(str(graph_path) + ".mapping_manifest.json"))
 
 
 def stage_adapt(p: dict) -> None:
@@ -961,13 +1028,11 @@ def stage_optimize(p: dict) -> None:
         if not p["mapping_path"].is_file():
             raise StageError(f"[optimize] skip_mapping=true but {p['mapping_path']} does not exist - "
                              "run once without skip_mapping")
-        print(f"[optimize] SKIPPED (skip_mapping=true): reusing "
-              f"{p['mapping_path'].relative_to(WRAPPER)}")
-        return
+        if p["level"] == "node_level":
+            print(f"[optimize] SKIPPED (skip_mapping=true): reusing "
+                  f"{p['mapping_path'].relative_to(WRAPPER)}")
+            return
     mp = p["mapping_params"]
-    # node_level: the real optimizer. core_level: the PLACEHOLDER (identity
-    # mapping + placement diagram; the search knobs are accepted no-ops there
-    # until the real core-level optimizer lands).
     opt_script = (INTEGRATION if p["level"] == "node_level" else INTEGRATION_CORE) / "mapping_optimizer.py"
     cmd = [sys.executable, str(opt_script),
            "--dag", str(p["dag_path"]),
@@ -977,6 +1042,27 @@ def stage_optimize(p: dict) -> None:
            "--beam", str(mp["beam"]), "--top_k", str(mp["top_k"]),
            "--sa_iters", str(mp["sa_iters"]), "--compact_factor", str(mp["compact_factor"]),
            "--se_weight", str(mp["se_weight"]), "--seed", str(mp["seed"])]
+    if p["level"] == "core_level":
+        cmd += ["--core_rounds", str(mp.get("core_rounds", 10)),
+                "--core_swaps_per_node", str(mp.get("core_swaps_per_node", 1000)),
+                "--traffic_mode", p.get("mapping_traffic_mode", "packet_weighted")]
+        for profile in p.get("mapping_profiles", []):
+            cmd += ["--profile", str(profile["dag"]), str(profile["system_config"]),
+                    profile["section"]]
+        if p["skip_mapping"]:
+            cmd.append("--check_reuse")
+        # Stream progress into the console tee; do not retain a full log in RAM.
+        with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              text=True, bufsize=1) as process:
+            for line in process.stdout:
+                print(f"[optimize] {line.rstrip()}", flush=True)
+            status = process.wait()
+        if status:
+            raise StageError(f"[optimize] core mapping failed (exit {status}); "
+                             "see wrapper.log; regenerate with skip_mapping=false")
+        print(f"[optimize] {'REUSE VERIFIED' if p['skip_mapping'] else 'OK'}: "
+              f"{p['mapping_path'].relative_to(WRAPPER)}")
+        return
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode != 0:
         raise StageError(f"[optimize] mapping_optimizer failed:\n{r.stdout}{r.stderr[-1500:]}")
@@ -1321,7 +1407,10 @@ def print_plan(p: dict) -> None:
     print(f"Iteration: {p['iteration']} -> --iter {p['iter_file']} (phase: {p['iter_phase']})")
     if p["level"] == "core_level":
         if p["mapping_enabled"]:
-            print(f"Mapping:  placeholder (identity, no optimization) -> "
+            mp = p["mapping_params"]
+            print(f"Mapping:  hierarchical (node proposals={mp['sa_iters']}, "
+                  f"core rounds={mp['core_rounds']}, swaps/node/round={mp['core_swaps_per_node']}, "
+                  f"seed={mp['seed']}, objective={p['mapping_traffic_mode']}) -> "
                   f"{p['mapping_path'].relative_to(WRAPPER)}")
         else:
             print("Mapping:  disabled (identity placement)")

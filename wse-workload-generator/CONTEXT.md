@@ -447,13 +447,13 @@ guarantee. `--trace_storage memory` retains the comparison path; ordinary
 `Wafer(...)` stays in-memory, and streamed `get_traces()` raises instead of
 returning an empty result. Tensor-name history is not optimized by this change.
 Paired decode10 alltoall/multicast runs produced byte-identical traces, adapter
-DAGs and NoC outputs; see `../wrapper/memory_report.md` for resource measurements.
+DAGs and NoC outputs; see `../wrapper/tests/memory_report.md` for resource measurements.
 The fresh full DeepSeekv3 alltoall `decode0` pair (all 61 layers plus LM head,
 bsz=8, fp16, 56 nodes / 2,016 cores) also produced identical core traces and
 node statistics: peak RSS **33.521 → 6.710 GiB**, wall **2h26m40s → 2h12m04s**.
 These are measured native processes, not an object-size subtraction. The timing
 is one unpinned pair, not a guaranteed speedup. Detailed allocation profiling:
-[the consolidated memory report](../wrapper/memory_report.md#wse-stage-2-full-model-investigation).
+[the consolidated memory report](../wrapper/tests/memory_report.md#wse-stage-2-full-model-investigation).
 
 **Incremental registration update (2026-10-09):** Each selected operation now
 uses `TensorRegistry.track_registrations()` around construction/statistics.
@@ -468,7 +468,7 @@ capture. No tensor objects are retained by the tracker. Tensor lifetimes,
 canary warnings, trace IDs/dependencies, banks and byte counts are unchanged.
 History/canary compaction, integer-product and DEBUG optimizations are not part
 of this change. Measurements and validation are recorded in
-[`wrapper/memory_report.md`](../wrapper/memory_report.md).
+[`wrapper/tests/memory_report.md`](../wrapper/tests/memory_report.md).
 Full DSv3 bsz=8 Stage-2 replay: **51m17.71s**, **6.686 GiB peak RSS**, versus
 the historical streaming reference's 2h12m04s / 6.710 GiB. All 2,016 traces
 and 56 node-stat files were byte-identical; zero warnings/canaries. The full

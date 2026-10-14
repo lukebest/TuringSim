@@ -14,7 +14,11 @@ import argparse
 import json
 import sys
 from pathlib import Path
+import tempfile
 
+from mapping_artifacts import load_json, file_digest, graph_manifest, seal, verify
+
+from placement import unique_json_object, validate_layout, validate_mapping
 from unit_mapping import grid_to_unit, unit_to_grid
 
 NODE_TYPE = "MeshCore"
@@ -48,28 +52,14 @@ def build_flat(num_nodes, node_rows, node_cols, core_rows, core_cols):
     return nodes, links
 
 
-def load_mapping(path, num_units, flat_rows, flat_cols):
-    """mapping.json (mapping_optimizer.py) -> {unit: (x, y)}, validated."""
-    data = json.loads(Path(path).read_text(encoding="utf-8"))
-    if data.get("num_units", num_units) != num_units:
-        sys.exit(f"ERROR: mapping num_units {data.get('num_units')} != config {num_units}")
-    grid = data.get("grid", {})
-    if grid.get("rows", flat_rows) != flat_rows or grid.get("cols", flat_cols) != flat_cols:
-        sys.exit(f"ERROR: mapping grid [{grid.get('rows')},{grid.get('cols')}] "
-                 f"!= flat grid [{flat_rows},{flat_cols}]")
-    positions = {}
-    for k, xy in data["positions"].items():
-        unit = int(k)
-        x, y = int(xy[0]), int(xy[1])
-        if not (0 <= x < flat_cols and 0 <= y < flat_rows):
-            sys.exit(f"ERROR: mapping puts unit {unit} out of bounds at ({x},{y})")
-        positions[unit] = (x, y)
-    if sorted(positions) != list(range(num_units)):
-        sys.exit(f"ERROR: mapping does not cover exactly the unit ids 0..{num_units - 1}")
-    cells = sorted(positions.values())
-    if cells != sorted((x, y) for y in range(flat_rows) for x in range(flat_cols)):
-        sys.exit("ERROR: mapping is not a bijection onto the grid cells")
-    return positions
+def load_mapping(path, num_nodes, node_rows, node_cols, core_rows, core_cols):
+    """Load mapping.json; enforce fixed dimensions and complete node blocks."""
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"),
+                          object_pairs_hook=unique_json_object)
+        return validate_mapping(data, num_nodes, node_rows, node_cols, core_rows, core_cols)
+    except (OSError, ValueError) as exc:
+        sys.exit(f"ERROR: invalid mapping {path}: {exc}")
 
 
 def build_flat_mapped(positions, flat_rows, flat_cols):
@@ -145,32 +135,60 @@ def main():
     ap.add_argument("--mapping", default=None,
                     help="mapping.json from mapping_optimizer.py (unit coordinates); "
                          "default: identity block layout")
+    ap.add_argument("--check_reuse", action="store_true", help="validate existing graph only")
+    ap.add_argument("--manifest_path", default=None, help="override graph manifest output path")
     args = ap.parse_args()
 
-    cfg = json.loads(Path(args.system_config).read_text(encoding="utf-8"))[args.section]
+    cfg = load_json(args.system_config)[args.section]
     if "core_grid" not in cfg:
         sys.exit(f"ERROR: [{args.section}] section has no core_grid - a core-level graph "
                  "cannot be built from this config")
     num_nodes = cfg["num_nodes"]
     node_rows, node_cols = cfg["node_grid"]
     core_rows, core_cols = cfg["core_grid"]
-    if node_rows * node_cols != num_nodes:
-        sys.exit(f"ERROR: node_grid [{node_rows},{node_cols}] = {node_rows * node_cols} nodes, "
-                 f"but num_nodes = {num_nodes}. Fix system.json or the mapper.")
-
-    total = num_nodes * core_rows * core_cols
-    flat_rows, flat_cols = node_rows * core_rows, node_cols * core_cols
+    try:
+        total, flat_rows, flat_cols = validate_layout(
+            num_nodes, node_rows, node_cols, core_rows, core_cols)
+    except ValueError as exc:
+        sys.exit(f"ERROR: {exc}")
     if args.mapping:
-        positions = load_mapping(args.mapping, total, flat_rows, flat_cols)
+        positions = load_mapping(args.mapping, num_nodes, node_rows, node_cols, core_rows, core_cols)
         nodes, links = build_flat_mapped(positions, flat_rows, flat_cols)
     else:
         nodes, links = build_flat(num_nodes, node_rows, node_cols, core_rows, core_cols)
     max_x, max_y = validate(total, flat_rows, flat_cols, nodes, links)
 
     out = Path(args.out or f"graphs/Cores{total}")
-    write_graph(out, total, max_x, max_y, flat_rows, flat_cols,
-                num_nodes, node_rows, node_cols, core_rows, core_cols, nodes, links,
-                mapping=args.mapping)
+    sidecar = Path(args.manifest_path or str(out) + ".mapping_manifest.json")
+    request = graph_manifest(args.system_config, args.section, args.mapping)
+    if args.check_reuse:
+        doc = load_json(sidecar)
+        verify(doc)
+        if doc.get("request") != request or doc.get("graph_sha256") != file_digest(out):
+            raise ValueError("stale NoC graph; rerun with skip_mapper=false")
+        expected = [f"HeadLine {total} {max_x} {max_y}"]
+        expected += [f"NodeLine {u} {x} {y} {t}" for u, x, y, t in nodes]
+        for (a, ab), (b, ba) in links:
+            expected += [f"EdgeLine {a} {ab} {b}", f"EdgeLine {b} {ba} {a}"]
+        actual = [line.strip() for line in out.read_text(encoding="utf-8").splitlines()
+                  if line.strip() and not line.lstrip().startswith("#")]
+        if actual != expected:
+            raise ValueError("NoC graph does not match current placement")
+        print("[flat] reuse verified: topology, placement, inputs and code")
+        return
+    out.parent.mkdir(parents=True, exist_ok=True)
+    sidecar.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".graph_", dir=out.parent) as tmp:
+        staged = Path(tmp)
+        write_graph(staged / "graph", total, max_x, max_y, flat_rows, flat_cols,
+                    num_nodes, node_rows, node_cols, core_rows, core_cols, nodes, links,
+                    mapping=args.mapping)
+        if graph_manifest(args.system_config, args.section, args.mapping) != request:
+            raise ValueError("topology inputs changed during graph generation")
+        doc = seal({"request": request, "graph_sha256": file_digest(staged / "graph")})
+        (staged / "manifest").write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+        (staged / "graph").replace(out)
+        (staged / "manifest").replace(sidecar)
     print(f"[flat] {total} units ({flat_rows}x{flat_cols}: {num_nodes} nodes "
           f"{node_rows}x{node_cols} x {core_rows * core_cols} cores {core_rows}x{core_cols}), "
           f"{len(links)} links = {2 * len(links)} EdgeLines -> {out}"
@@ -178,4 +196,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise SystemExit(f"ERROR: {exc}; regenerate with skip_mapper=false") from None

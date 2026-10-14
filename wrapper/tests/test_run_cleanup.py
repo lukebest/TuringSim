@@ -1,6 +1,8 @@
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import run as wrapper_run  # noqa: E402
 
@@ -39,9 +41,13 @@ def _populate(level_dir: Path) -> None:
     (level_dir / "wrapper.log").write_text("previous session\n")
 
 
-def test_fresh_run_clears_all_stage_artifacts_but_preserves_log_and_other_level(tmp_path):
-    level_dir = tmp_path / "run" / "case" / "core_level"
-    sibling = level_dir.parent / "node_level"
+@pytest.mark.parametrize("level,other", [
+    ("core_level", "node_level"), ("node_level", "core_level"),
+])
+def test_fresh_run_clears_all_stage_artifacts_but_preserves_log_and_other_level(
+        tmp_path, level, other):
+    level_dir = tmp_path / "run" / "case" / level
+    sibling = level_dir.parent / other
     _populate(level_dir)
     (sibling / "adapter").mkdir(parents=True)
     (sibling / "adapter" / "keep").write_text("sibling")

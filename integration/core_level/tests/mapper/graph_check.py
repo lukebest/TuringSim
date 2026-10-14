@@ -48,18 +48,27 @@ def derive_convention(mesh_path):
     return conv
 
 
-def check_graph(path, num_nodes, node_rows, node_cols, core_rows, core_cols, node_type, conv):
+def check_graph(path, num_nodes, node_rows, node_cols, core_rows, core_cols, node_type, conv,
+                positions=None):
     """Full independent check of a core-level mapper graph file. Returns (n_units, n_links)."""
     total = num_nodes * core_rows * core_cols
     flat_rows, flat_cols = node_rows * core_rows, node_cols * core_cols
     cppn = core_rows * core_cols
+    if positions is not None:
+        assert set(positions) == set(range(total)), "expected placement has incorrect unit ids"
+        assert len(set(map(tuple, positions.values()))) == total, "expected placement has duplicate cells"
+        at = {tuple(xy): unit for unit, xy in positions.items()}
 
     def _pos(unit):
+        if positions is not None:
+            return tuple(positions[unit])
         node, local = unit // cppn, unit % cppn
         return ((node % node_cols) * core_cols + local % core_cols,
                 (node // node_cols) * core_rows + local // core_cols)
 
     def _unit_at(x, y):
+        if positions is not None:
+            return at[(x, y)]
         gx, cx = x // core_cols, x % core_cols
         gy, cy = y // core_rows, y % core_rows
         return (gy * node_cols + gx) * cppn + cy * core_cols + cx
@@ -74,9 +83,21 @@ def check_graph(path, num_nodes, node_rows, node_cols, core_rows, core_cols, nod
     assert set(nodes) == set(range(total)), "unit ids != 0..N-1"
     for unit, (x, y, t) in nodes.items():
         assert (x, y) == _pos(unit), \
-            f"unit {unit} at ({x},{y}), expected block layout {_pos(unit)}"
+            f"unit {unit} at ({x},{y}), expected placement {_pos(unit)}"
         assert t == node_type, f"unit {unit}: type {t} != {node_type}"
         assert 0 <= x <= max_x and 0 <= y <= max_y, f"unit {unit} out of bounds"
+
+    # Reconstruct complete aligned rectangles independently of production validation.
+    if positions is not None:
+        seen_blocks = set()
+        for node in range(num_nodes):
+            coords = {(nodes[u][0], nodes[u][1]) for u in range(node * cppn, (node + 1) * cppn)}
+            min_x, min_y = min(x for x, _ in coords), min(y for _, y in coords)
+            assert min_x % core_cols == 0 and min_y % core_rows == 0, "unaligned node block"
+            assert coords == {(x, y) for y in range(min_y, min_y + core_rows)
+                              for x in range(min_x, min_x + core_cols)}, "incomplete node rectangle"
+            assert (min_x, min_y) not in seen_blocks, "mixed ownership"
+            seen_blocks.add((min_x, min_y))
 
     # edges: direction consistent with derived convention, reverse present, adjacency exact
     rev = {d: rd for d, (dx, dy) in conv.items() for rd, (rx, ry) in conv.items() if (rx, ry) == (-dx, -dy)}

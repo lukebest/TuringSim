@@ -8,7 +8,7 @@ Synthetic, self-contained (no WG fixture needed):
   3. packing + assignment validity: disjoint footprints covering the grid, bijection
   4. end-to-end CLI on a synthetic clustered DAG: determinism (same seed -> identical
      mapping.json) and optimized cost < identity cost
-  5. mapper: identity output byte-identical to the checked-in Wafer56 fixture;
+  5. mapper: identity output identical to Wafer56 after newline normalization;
      --mapping output fully verified by graph_check + coordinates match mapping.json
 Run from anywhere:  python tests/mapping/test_mapping.py
 """
@@ -235,8 +235,8 @@ with open(ident_out, "rb") as fh:
     ident_bytes = fh.read()
 with open(REPO_WAFER56, "rb") as fh:
     repo_bytes = fh.read()
-check(ident_bytes == repo_bytes,
-      "identity output byte-identical to the checked-in noc-simulator/data/Wafer56")
+check(ident_bytes.replace(b"\r\n", b"\n") == repo_bytes.replace(b"\r\n", b"\n"),
+      "identity output matches checked-in Wafer56 (LF/CRLF normalized)")
 
 mapped_out = os.path.join(TMP, "Wafer16_mapped")
 r = subprocess.run([sys.executable, MAPPER, "--system_config", sys_cfg,

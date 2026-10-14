@@ -51,14 +51,18 @@ trace_layers = "decode10"     # "all" or comma-separated layer prefixes
 max_trace_gib = 1.0           # max input trace GiB; NoC RAM use can be much higher
 
 [mapping_opt]
-# Node level optimizes placement; core level currently uses ID-order placement.
+# Optimize nodes, then core positions within each node (core level only).
 enabled = true               # false: use ID-order placement without optimization
-beam = 32                     # placement search width (node level)
-top_k = 4                     # candidates refined (node level)
-sa_iters = 120000             # refinement iterations (node level)
-compact_factor = 1.20          # placement compactness limit (node level)
-se_weight = 1.0                # shared-expert traffic weight (node level)
-seed = 42                     # optimizer seed (node level)
+beam = 32                     # node placement search width
+top_k = 4                     # node candidates refined
+sa_iters = 120000             # total node search proposals
+compact_factor = 1.20          # node placement compactness limit
+se_weight = 1.0                # node-level SE weight; must be 1 at core level
+seed = 42                     # deterministic search seed
+core_rounds = 10              # core-only refinement rounds; 0: node-only
+core_swaps_per_node = 1000    # proposals per node per round
+traffic_mode = "packet_weighted" # core: packet_weighted | equal_workload
+# Optional core profiles: [{dag="...", system_config="...", section="decode"}].
 
 [noc]
 # Routing: DijkstraRouting | BestEffortXYRouting [XY|YX]

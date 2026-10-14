@@ -30,6 +30,7 @@ opt_map.md
 CORE_INTEGRATION_PLAN.md
 catch_up.md
 mem_opt_noc_sim.md
+integration/core_level/docs/
 
 # Simulation results (regenerable NoC outputs)
 integration/node_level/results/
@@ -52,6 +53,10 @@ wrapper/run/
 
 # Local profiling measurements and evidence
 wrapper/profiling/
+
+# Local validation reports (validation scripts remain tracked)
+wrapper/tests/*_validation.md
+wrapper/tests/memory_report.md
 
 # Wrapper example configs — kept local
 wrapper/examples/

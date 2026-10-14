@@ -20,7 +20,7 @@ LABELS = {
     "wse_stage2": "WSE Stage 2: core traces",
     "generation_postflight": "Generation postflight/provenance",
     "adapter": "Core adapter",
-    "mapping_opt": "Mapping placeholder",
+    "mapping_opt": "Mapping optimization",
     "topology_mapper": "Topology mapper",
     "noc": "NoC simulation (including DAG loading)",
     "validation": "Wrapper streaming validation",
@@ -83,11 +83,12 @@ def render(data, counts, examples, service_state=None):
               "These peaks must not be added together. Shared pages may be counted more than once "
               "in process-tree RSS; file-cache usage is not included in RSS. Available RAM is "
               "machine-wide and can also change due to unrelated applications.", "",
-              "Stage 2 retains rendered instructions until nodes can be exported. The bpp=0 adapter "
-              "spools DAG text to disk, retaining mainly barrier metadata. TraceProtocol loads the "
-              "full DAG plus temporary textual dependencies; packet histories then grow during "
-              "simulation. Wrapper validation streams the files. Mapping here is only an identity "
-              "placeholder, not a measured optimization algorithm.", "",
+              "Current Stage 2 streams rendered instructions; tensor state can still dominate RAM. "
+              "The bpp=0 adapter spools DAG text to disk, retaining mainly barrier metadata. "
+              "TraceProtocol retains the dependency graph, and simulation packet histories can "
+              "grow over time. Wrapper validation streams the files. Core mapping now optimizes "
+              "node blocks and internal core positions; older profiles may instead measure the "
+              "identity placeholder. Interpret these measurements using the recorded source version.", "",
               "## Warnings and validation limits", "",
               f"Warning/error-like log lines: {sum(counts.values())}. Counts across different logs "
               "can include duplicate messages."]

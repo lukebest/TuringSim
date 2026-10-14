@@ -31,6 +31,7 @@ import math
 import random
 import sys
 from collections import defaultdict
+from dataclasses import dataclass
 from itertools import combinations, permutations
 from pathlib import Path
 
@@ -90,10 +91,18 @@ class CostModel:
     symmetric, so the symmetrized sum equals the directed total exactly.
     """
 
-    def __init__(self, W, n):
+    def __init__(self, W, n, *, distance_weights=(1, 1), integer_weights=False):
         self.n = n
-        self.rows = [defaultdict(float) for _ in range(n)]
+        if (len(distance_weights) != 2 or
+                any(type(value) is not int or value <= 0 for value in distance_weights)):
+            raise ValueError("distance_weights must contain two positive integers")
+        self.distance_weights = tuple(distance_weights)
+        self.zero = 0 if integer_weights else 0.0
+        self.epsilon = 0 if integer_weights else 1e-9
+        self.rows = [defaultdict(int if integer_weights else float) for _ in range(n)]
         for (s, d), w in W.items():
+            if integer_weights and (type(w) is not int or w < 0):
+                raise ValueError("integer_weights requires nonnegative integer packet counts")
             if s == d:
                 continue  # self-traffic has distance 0 under any placement
             self.rows[s][d] += w
@@ -107,16 +116,21 @@ class CostModel:
     def dist(a, b):
         return abs(a[0] - b[0]) + abs(a[1] - b[1])
 
+    def distance(self, a, b):
+        """Optional physical cell spacing; defaults retain node-level distances."""
+        sx, sy = self.distance_weights
+        return sx * abs(a[0] - b[0]) + sy * abs(a[1] - b[1])
+
     def total(self):
         pos = self.pos
-        tot = 0.0
+        tot = self.zero
         for u in range(self.n):
             pu = pos[u]
             row = self.rows[u]
             for w, wt in row.items():
                 if w > u:
                     pw = pos[w]
-                    tot += wt * (abs(pu[0] - pw[0]) + abs(pu[1] - pw[1]))
+                    tot += wt * self.distance(pu, pw)
         return tot
 
     def swap_delta(self, u, v, placed=None):
@@ -127,25 +141,21 @@ class CostModel:
         """
         pos = self.pos
         pu, pv = pos[u], pos[v]
-        ux, uy = pu
-        vx, vy = pv
-        delta = 0.0
+        delta = self.zero
         for w, wu in self.rows[u].items():
             if w == u or w == v:
                 continue
             if placed is not None and w not in placed:
                 continue
             pw = pos[w]
-            wx, wy = pw
-            delta += wu * (abs(vx - wx) + abs(vy - wy) - abs(ux - wx) - abs(uy - wy))
+            delta += wu * (self.distance(pv, pw) - self.distance(pu, pw))
         for w, wv in self.rows[v].items():
             if w == u or w == v:
                 continue
             if placed is not None and w not in placed:
                 continue
             pw = pos[w]
-            wx, wy = pw
-            delta += wv * (abs(ux - wx) + abs(uy - wy) - abs(vx - wx) - abs(vy - wy))
+            delta += wv * (self.distance(pu, pw) - self.distance(pv, pw))
         return delta
 
     def swap(self, u, v):
@@ -190,14 +200,18 @@ def _connected(cells):
     return len(seen) == len(cells)
 
 
-def _avg_pairwise(cells):
+def _avg_pairwise(cells, distance=CostModel.dist):
+    if len(cells) < 2:
+        return 0.0
     tot = 0
-    for (x1, y1), (x2, y2) in combinations(sorted(cells), 2):
-        tot += abs(x1 - x2) + abs(y1 - y2)
+    for a, b in combinations(sorted(cells), 2):
+        tot += distance(a, b)
     return tot / (len(cells) * (len(cells) - 1) / 2)
 
 
 def _rect_avg(a, b):
+    if a * b < 2:
+        return 0.0
     # sum of pairwise manhattan distances on an a-wide x b-tall grid / number of pairs.
     # Sum |dx| over all pairs = b^2 * S(a) (b cells per x-column), likewise for |dy|.
     def S(n):
@@ -264,7 +278,7 @@ def _centroid(cells):
     return sum(xs) / len(xs), sum(ys) / len(ys)
 
 
-def _greedy_carve(free, C):
+def _greedy_carve(free, C, distance=CostModel.dist):
     """Greedily pick C cells out of `free` minimizing added pairwise distance.
 
     Guarantees a feasible footprint for any free region with >= C cells (possibly
@@ -282,7 +296,7 @@ def _greedy_carve(free, C):
     while len(cells) < C:
         best, best_d = None, None
         for c in sorted(free):
-            d = sum(abs(c[0] - x) + abs(c[1] - y) for x, y in cells)
+            d = sum(distance(c, xy) for xy in cells)
             if best_d is None or d < best_d:
                 best, best_d = c, d
         cells.add(best)
@@ -290,7 +304,7 @@ def _greedy_carve(free, C):
     return frozenset(cells)
 
 
-def pack_clusters(clusters, shapes, rows, cols, model, beam):
+def pack_clusters(clusters, shapes, rows, cols, model, beam, *, translated_centroids=False):
     """Beam-pack the clusters onto the grid; returns a list of packings.
 
     A packing is a tuple of per-cluster footprints (frozensets of cells). Candidates are
@@ -307,20 +321,20 @@ def pack_clusters(clusters, shapes, rows, cols, model, beam):
     for cells in shapes:
         w = max(x for x, _ in cells) + 1
         h = max(y for _, y in cells) + 1
-        shape_info.append((cells, _centroid(cells), _avg_pairwise(cells), w, h))
+        shape_info.append((cells, _centroid(cells), _avg_pairwise(cells, model.distance), w, h))
 
     # cluster-level aggregates
     intra_w = []
     for cluster in clusters:
-        tot = 0.0
+        tot = model.zero
         for i in range(len(cluster)):
             for j in range(i + 1, len(cluster)):
                 tot += model.rows[cluster[i]][cluster[j]]
         intra_w.append(tot)
-    Wtot = [[0.0] * len(clusters) for _ in clusters]
+    Wtot = [[model.zero] * len(clusters) for _ in clusters]
     for c1 in range(len(clusters)):
         for c2 in range(c1 + 1, len(clusters)):
-            tot = 0.0
+            tot = model.zero
             for u in clusters[c1]:
                 ru = model.rows[u]
                 for v in clusters[c2]:
@@ -331,7 +345,7 @@ def pack_clusters(clusters, shapes, rows, cols, model, beam):
         s = 0.0
         for c2, fp in enumerate(pack):
             f2 = _centroid(fp)
-            s += Wtot[c][c2] * (abs(cent[0] - f2[0]) + abs(cent[1] - f2[1]))
+            s += Wtot[c][c2] * model.distance(cent, f2)
         return s
 
     C = len(clusters[0])
@@ -347,10 +361,13 @@ def pack_clusters(clusters, shapes, rows, cols, model, beam):
                         placed = frozenset((x + dx, y + dy) for x, y in cells)
                         if placed <= free and placed not in seen:
                             seen.add(placed)
-                            cands.append((placed, cent, avgd))
-            carve = _greedy_carve(free, C)
+                            # Legacy node CLI keeps its historical proxy; new core
+                            # callers opt into centroids at the translated location.
+                            actual_cent = _centroid(placed) if translated_centroids else cent
+                            cands.append((placed, actual_cent, avgd))
+            carve = _greedy_carve(free, C, model.distance)
             if carve not in seen:
-                cands.append((carve, _centroid(carve), _avg_pairwise(carve)))
+                cands.append((carve, _centroid(carve), _avg_pairwise(carve, model.distance)))
             for placed, cent, avgd in cands:
                 s = score + intra_w[c] * avgd + inter_score(c, cent, pack)
                 nxt.append((s, pack + (placed,)))
@@ -373,7 +390,7 @@ def _two_opt_cluster(model, cell_of, cluster, placed=None):
                 u, v = cluster[i], cluster[j]
                 model.set_positions(cell_of)
                 d = model.swap_delta(u, v, placed=placed)
-                if d < -1e-9:
+                if d < -model.epsilon:
                     cell_of[u], cell_of[v] = cell_of[v], cell_of[u]
                     improved = True
 
@@ -392,11 +409,11 @@ def assign_nodes(packing, clusters, model):
             for cell in cells:
                 if cell in used_cells:
                     continue
-                cost = 0.0
+                cost = model.zero
                 for w, wt in model.rows[u].items():
                     pw = cell_of[w]
                     if pw is not None:
-                        cost += wt * (abs(cell[0] - pw[0]) + abs(cell[1] - pw[1]))
+                        cost += wt * model.distance(cell, pw)
                 if best_cost is None or cost < best_cost:
                     best_cell, best_cost = cell, cost
             cell_of[u] = best_cell
@@ -439,7 +456,7 @@ def se_refine(model, cell_of, clusters, se_nodes, rounds=4):
                     _two_opt_cluster(model, cell_of, clusters[c])
                 model.set_positions(cell_of)
                 cost = model.total()
-                if cost < best - 1e-9:
+                if cost < best - model.epsilon:
                     best, improved = cost, True
                 else:
                     cell_of[:] = saved
@@ -464,19 +481,19 @@ def optimize_cluster_order(packing, clusters, model):
     for larger dp, steepest descent over cluster swaps from several starts.
     """
     dp = len(clusters)
-    foot_avgd = [_avg_pairwise(fp) for fp in packing]
+    foot_avgd = [_avg_pairwise(fp, model.distance) for fp in packing]
     foot_cent = [_centroid(fp) for fp in packing]
     intra_w = []
     for cluster in clusters:
-        tot = 0.0
+        tot = model.zero
         for i in range(len(cluster)):
             for j in range(i + 1, len(cluster)):
                 tot += model.rows[cluster[i]][cluster[j]]
         intra_w.append(tot)
-    Wtot = [[0.0] * dp for _ in range(dp)]
+    Wtot = [[model.zero] * dp for _ in range(dp)]
     for i in range(dp):
         for j in range(i + 1, dp):
-            t = 0.0
+            t = model.zero
             for u in clusters[i]:
                 ru = model.rows[u]
                 for v in clusters[j]:
@@ -489,7 +506,7 @@ def optimize_cluster_order(packing, clusters, model):
             ci = foot_cent[perm[i]]
             for j in range(i + 1, dp):
                 cj = foot_cent[perm[j]]
-                s += Wtot[i][j] * (abs(ci[0] - cj[0]) + abs(ci[1] - cj[1]))
+                s += Wtot[i][j] * model.distance(ci, cj)
         return s
 
     if dp <= 8:
@@ -531,7 +548,7 @@ def descend(model):
         for u in range(n):
             for v in range(u + 1, n):
                 d = model.swap_delta(u, v)
-                if d < -1e-9:
+                if d < -model.epsilon:
                     model.swap(u, v)
                     improved = True
 
@@ -548,7 +565,7 @@ def _cluster_swap_delta(model, ca, cb):
     Applies the C pair swaps while summing their sequential (always-exact) deltas,
     then swaps the same pairs back to restore the state.
     """
-    delta = 0.0
+    delta = model.zero
     for k in range(len(ca)):
         u, v = ca[k], cb[k]
         delta += model.swap_delta(u, v)
@@ -596,7 +613,7 @@ def anneal(model, cell_of, iters, rng, clusters=None, cluster_prob=0.15):
                     if d <= 0.0 or (t > 1e-300 and rng.random() < math.exp(-d / t)):
                         _cluster_swap(model, clusters[a], clusters[b])
                         cur += d
-                        if cur < best - 1e-9:
+                        if cur < best - model.epsilon:
                             best, best_pos = cur, list(model.pos)
             else:
                 u = rng.randrange(model.n)
@@ -606,12 +623,99 @@ def anneal(model, cell_of, iters, rng, clusters=None, cluster_prob=0.15):
                     if d <= 0.0 or (t > 1e-300 and rng.random() < math.exp(-d / t)):
                         model.swap(u, v)
                         cur += d
-                        if cur < best - 1e-9:
+                        if cur < best - model.epsilon:
                             best, best_pos = cur, list(model.pos)
             t *= alpha
     model.set_positions(best_pos)
     descend(model)
     return model.total(), list(model.pos)
+
+
+@dataclass(frozen=True)
+class PlacementSearchResult:
+    """Reusable search output; constructions and refined placements are retained."""
+    best_cost: int | float
+    best_positions: tuple
+    candidates: tuple
+    sa_iterations: int
+
+
+def search_placements(model, clusters, rows, cols, *, beam=32, top_k=4,
+                      sa_iters=120000, compact_factor=1.20, seed=42,
+                      se_nodes=(), logger=print, search_label="",
+                      candidate_score=None, translated_centroids=False, strict_budget=False):
+    """Search on node-grid cells without files, UID rules, or a wrapper run.
+
+    Defaults preserve the existing CLI pipeline and seeded choices. Core callers
+    can use physical spacing, exact-integer weights, corrected translated packing
+    centroids, and an exact endpoint-aware construction ranking callback. Shapes
+    remain a node-grid compactness heuristic, not a physical placement constraint.
+    """
+    for name, value in (("rows", rows), ("cols", cols), ("beam", beam), ("top_k", top_k)):
+        if type(value) is not int or value <= 0:
+            raise ValueError(f"{name} must be a positive integer")
+    if type(sa_iters) is not int or sa_iters < 0:
+        raise ValueError("sa_iters must be a nonnegative integer")
+    if type(seed) is not int:
+        raise ValueError("seed must be an integer")
+    if (isinstance(compact_factor, bool) or not isinstance(compact_factor, (int, float)) or
+            not math.isfinite(compact_factor) or compact_factor <= 0):
+        raise ValueError("compact_factor must be a positive finite number")
+    if rows * cols != model.n:
+        raise ValueError("node-grid size must equal model.n")
+    if not clusters or not clusters[0]:
+        raise ValueError("clusters must be nonempty")
+    members = [node for cluster in clusters for node in cluster]
+    if (any(type(node) is not int for node in members) or
+            sorted(members) != list(range(model.n)) or
+            any(len(cluster) != len(clusters[0]) for cluster in clusters)):
+        raise ValueError("clusters must be an equal-sized partition of all node IDs")
+    if any(type(node) is not int or not 0 <= node < model.n for node in se_nodes):
+        raise ValueError("se_nodes must be valid node IDs")
+
+    def emit(message):
+        if logger is not None:
+            logger(message)
+
+    C = len(clusters[0])
+    shapes = build_shape_library(C, rows, cols, compact_factor=compact_factor)
+    emit(f"[shapes] C={C}: {len(shapes)} compact shapes for the {rows}x{cols} grid" + search_label)
+    packings = pack_clusters(clusters, shapes, rows, cols, model, beam,
+                             translated_centroids=translated_centroids)
+    emit(f"[pack]   {len(packings)} packings in beam (width {beam})")
+    scored = []
+    for pack in packings:
+        pack = optimize_cluster_order(pack, clusters, model)
+        cell_of = assign_nodes(pack, clusters, model)
+        model.set_positions(cell_of)
+        scored.append((model.total(), pack, cell_of))
+    scored.sort(key=(lambda t: candidate_score(t[2])) if candidate_score else (lambda t: t[0]))
+    scored = scored[:max(1, top_k)]
+    emit(f"[assign] cluster order optimized + nodes assigned; "
+         f"top {len(scored)} construction(s): best cost {scored[0][0]:.0f}")
+    candidates = [tuple(cell_of) for _, _, cell_of in scored]
+    # Preserve legacy CLI allocation, including its one-iteration minimum.
+    # Core callers opt into a strict total budget, which also permits zero.
+    per_run = max(1, sa_iters // len(scored))
+    if strict_budget:
+        quotient, remainder = divmod(sa_iters, len(scored))
+        budgets = [quotient + (index < remainder) for index in range(len(scored))]
+    else:
+        budgets = [per_run] * len(scored)
+    best_cost, best_pos = None, None
+    for k, (_, pack, cell_of) in enumerate(scored):
+        rng = random.Random(seed + k)
+        cost, pos = anneal(model, cell_of, budgets[k], rng, clusters=clusters)
+        pos, cost = se_refine(model, pos, clusters, se_nodes)
+        candidates.append(tuple(pos))
+        if best_cost is None or cost < best_cost:
+            best_cost, best_pos = cost, pos
+    allocation = (f"{len(scored)} run(s), {sum(budgets)} total iters" if strict_budget
+                  else f"{len(scored)} run(s) x {per_run} iters")
+    emit(f"[anneal] {allocation} "
+         f"(pair + cluster swaps) + SE refinement: best search cost {best_cost:.0f}")
+    return PlacementSearchResult(best_cost, tuple(best_pos), tuple(candidates),
+                                 sum(budgets))
 
 
 # ---------------------------------------------------------------------- report
@@ -798,34 +902,12 @@ def main():
         for (s, d), w in W.items():
             Ww[(s, d)] = w * (args.se_weight if (s in se or d in se) else 1.0)
         opt_model = CostModel(Ww, num_nodes)
-    shapes = build_shape_library(C, rows, cols, compact_factor=args.compact_factor)
-    print(f"[shapes] C={C}: {len(shapes)} compact shapes for the {rows}x{cols} grid"
-          + (f" (SE weight {args.se_weight}x in search)" if opt_model is not model else ""))
-
-    packings = pack_clusters(clusters, shapes, rows, cols, opt_model, args.beam)
-    print(f"[pack]   {len(packings)} packings in beam (width {args.beam})")
-
-    scored = []
-    for pack in packings:
-        pack = optimize_cluster_order(pack, clusters, opt_model)
-        cell_of = assign_nodes(pack, clusters, opt_model)
-        opt_model.set_positions(cell_of)
-        scored.append((opt_model.total(), pack, cell_of))
-    scored.sort(key=lambda t: t[0])
-    scored = scored[:max(1, args.top_k)]
-    print(f"[assign] cluster order optimized + nodes assigned; "
-          f"top {len(scored)} construction(s): best cost {scored[0][0]:.0f}")
-
-    per_run = max(1, args.sa_iters // len(scored))
-    best_cost, best_pos = None, None
-    for k, (_, pack, cell_of) in enumerate(scored):
-        rng = random.Random(args.seed + k)
-        cost, pos = anneal(opt_model, cell_of, per_run, rng, clusters=clusters)
-        pos, cost = se_refine(opt_model, pos, clusters, se_nodes)
-        if best_cost is None or cost < best_cost:
-            best_cost, best_pos = cost, pos
-    print(f"[anneal] {len(scored)} run(s) x {per_run} iters "
-          f"(pair + cluster swaps) + SE refinement: best search cost {best_cost:.0f}")
+    search = search_placements(
+        opt_model, clusters, rows, cols, beam=args.beam, top_k=args.top_k,
+        sa_iters=args.sa_iters, compact_factor=args.compact_factor, seed=args.seed,
+        se_nodes=se_nodes, search_label=(f" (SE weight {args.se_weight}x in search)"
+                                       if opt_model is not model else ""))
+    best_cost, best_pos = search.best_cost, search.best_positions
 
     assert sorted(best_pos) == sorted(
         (x, y) for y in range(rows) for x in range(cols)), \
