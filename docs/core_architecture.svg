@@ -1,0 +1,254 @@
+<?xml version='1.0' encoding='utf-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" width="2580" height="940" viewBox="0 0 2580 940" role="img" aria-labelledby="diagram-title diagram-description">
+  <title id="diagram-title">Core-level integration architecture</title>
+  <desc id="diagram-description">Core-level WSE workload generation, trace-to-DAG adaptation, hierarchical mapping, topology generation, NoC simulation and validation. Inputs enter the left of component boxes and outputs leave the right. A single system.json source branches to both WG stages, the adapter, the optimizer and the mapper. The adapter DAG branches to the optimizer, simulator and validator. Junction dots identify shared-file branches.</desc>
+  <defs>
+    <marker id="arrow-line" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse" markerUnits="userSpaceOnUse">
+      <path d="M 0 0 L 10 5 L 0 10 Z" fill="#5b7088" />
+    </marker>
+    <marker id="arrow-system" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse" markerUnits="userSpaceOnUse">
+      <path d="M 0 0 L 10 5 L 0 10 Z" fill="#537bac" />
+    </marker>
+    <marker id="arrow-dag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse" markerUnits="userSpaceOnUse">
+      <path d="M 0 0 L 10 5 L 0 10 Z" fill="#4a8b7b" />
+    </marker>
+  </defs>
+  <rect width="2580" height="940" fill="#ffffff" />
+  <text x="24" y="62" fill="#172b43" font-size="40" font-weight="600" font-family="DejaVu Sans, Arial, sans-serif">
+    <tspan x="24" dy="0">Core-level integration architecture</tspan>
+  </text>
+  <text x="280" y="210" fill="#53657a" font-size="22" font-weight="600" font-family="DejaVu Sans, Arial, sans-serif">
+    <tspan x="280" dy="0">WORKLOAD GENERATION</tspan>
+  </text>
+  <text x="1420" y="210" fill="#53657a" font-size="22" font-weight="600" font-family="DejaVu Sans, Arial, sans-serif">
+    <tspan x="1420" dy="0">DEPENDENCY ADAPTATION</tspan>
+  </text>
+  <text x="280" y="610" fill="#53657a" font-size="22" font-weight="600" font-family="DejaVu Sans, Arial, sans-serif">
+    <tspan x="280" dy="0">PLACEMENT AND TOPOLOGY</tspan>
+  </text>
+  <text x="1420" y="610" fill="#53657a" font-size="22" font-weight="600" font-family="DejaVu Sans, Arial, sans-serif">
+    <tspan x="1420" dy="0">SIMULATION AND VALIDATION</tspan>
+  </text>
+  <g id="system" data-kind="file-flow" data-source="" data-target="optimizer" data-branch-of="">
+    <title>system.json</title>
+    <polyline points="24,140 200,140 200,820 280,820" fill="none" stroke="#537bac" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#arrow-system)" />
+    <text x="28" y="111" fill="#537bac" font-size="17" font-weight="400" font-family="DejaVu Sans Mono, monospace">
+      <tspan x="28" dy="0">system.json</tspan>
+    </text>
+  </g>
+  <g id="system-upper" data-kind="file-flow" data-source="" data-target="adapter" data-branch-of="system">
+    <title>system.json</title>
+    <polyline points="200,140 1220,140 1220,420 1420,420" fill="none" stroke="#537bac" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#arrow-system)" />
+  </g>
+  <g id="system-mapper" data-kind="file-flow" data-source="" data-target="mapper" data-branch-of="system-upper">
+    <title>system.json</title>
+    <polyline points="650,140 650,820 850,820" fill="none" stroke="#537bac" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#arrow-system)" />
+  </g>
+  <g id="system-stage1" data-kind="file-flow" data-source="" data-target="stage1" data-branch-of="system">
+    <title>system.json</title>
+    <polyline points="200,420 280,420" fill="none" stroke="#537bac" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#arrow-system)" />
+  </g>
+  <g id="system-stage2" data-kind="file-flow" data-source="" data-target="stage2" data-branch-of="system-mapper">
+    <title>system.json</title>
+    <polyline points="650,420 850,420" fill="none" stroke="#537bac" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#arrow-system)" />
+  </g>
+  <g id="model" data-kind="file-flow" data-source="" data-target="stage1" data-branch-of="">
+    <title>configs/&lt;model&gt;.json</title>
+    <polyline points="24,330 280,330" fill="none" stroke="#5b7088" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#arrow-line)" />
+    <text x="24" y="285" fill="#5b7088" font-size="17" font-weight="400" font-family="DejaVu Sans Mono, monospace">
+      <tspan x="24" dy="0">configs/</tspan>
+      <tspan x="24" dy="24.65">&lt;model&gt;.json</tspan>
+    </text>
+  </g>
+  <g id="node-csvs" data-kind="file-flow" data-source="stage1" data-target="stage2" data-branch-of="">
+    <title>nodes/decode/node_*/&lt;iter&gt;.csv + graph/node_*/&lt;iter&gt;.csv</title>
+    <polyline points="620,330 850,330" fill="none" stroke="#5b7088" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#arrow-line)" />
+    <text x="670" y="225" fill="#5b7088" font-size="17" font-weight="400" font-family="DejaVu Sans Mono, monospace">
+      <tspan x="670" dy="0">nodes/decode/</tspan>
+      <tspan x="670" dy="24.65">node_*/&lt;iter&gt;.csv</tspan>
+      <tspan x="670" dy="24.65">graph/node_*/</tspan>
+      <tspan x="670" dy="24.65">&lt;iter&gt;.csv</tspan>
+    </text>
+  </g>
+  <g id="stage2-tiling" data-kind="file-flow" data-source="" data-target="stage2" data-branch-of="">
+    <title>configs/tiling.json</title>
+    <polyline points="730,450 850,450" fill="none" stroke="#5b7088" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#arrow-line)" />
+    <text x="670" y="487" fill="#5b7088" font-size="17" font-weight="400" font-family="DejaVu Sans Mono, monospace">
+      <tspan x="670" dy="0">configs/</tspan>
+      <tspan x="670" dy="24.65">tiling.json</tspan>
+    </text>
+  </g>
+  <g id="core-traces" data-kind="file-flow" data-source="stage2" data-target="adapter" data-branch-of="">
+    <title>traces/decode/node_*/&lt;iter&gt;/core_*.csv</title>
+    <polyline points="1190,330 1420,330" fill="none" stroke="#5b7088" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#arrow-line)" />
+    <text x="1240" y="248" fill="#5b7088" font-size="17" font-weight="400" font-family="DejaVu Sans Mono, monospace">
+      <tspan x="1240" dy="0">traces/decode/</tspan>
+      <tspan x="1240" dy="24.65">node_*/&lt;iter&gt;/</tspan>
+      <tspan x="1240" dy="24.65">core_*.csv</tspan>
+    </text>
+  </g>
+  <g id="dag-bus" data-kind="file-flow" data-source="adapter" data-target="optimizer" data-branch-of="">
+    <title>adapter/*.dag</title>
+    <polyline points="1760,330 1810,330 1810,550 220,550 220,720 280,720" fill="none" stroke="#4a8b7b" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#arrow-dag)" />
+    <text x="1540" y="522" fill="#4a8b7b" font-size="17" font-weight="400" font-family="DejaVu Sans Mono, monospace">
+      <tspan x="1540" dy="0">adapter/*.dag</tspan>
+    </text>
+  </g>
+  <g id="dag-simulator" data-kind="file-flow" data-source="" data-target="simulator" data-branch-of="dag-bus">
+    <title>adapter/*.dag</title>
+    <polyline points="1280,550 1280,690 1420,690" fill="none" stroke="#4a8b7b" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#arrow-dag)" />
+  </g>
+  <g id="dag-validation" data-kind="file-flow" data-source="" data-target="validation" data-branch-of="dag-bus">
+    <title>adapter/*.dag</title>
+    <polyline points="1810,550 1900,550 1900,690 1990,690" fill="none" stroke="#4a8b7b" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#arrow-dag)" />
+  </g>
+  <g id="placement" data-kind="file-flow" data-source="optimizer" data-target="mapper" data-branch-of="">
+    <title>map_opt/mapping.json</title>
+    <polyline points="620,720 850,720" fill="none" stroke="#5b7088" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#arrow-line)" />
+    <text x="670" y="680" fill="#5b7088" font-size="17" font-weight="400" font-family="DejaVu Sans Mono, monospace">
+      <tspan x="670" dy="0">map_opt/</tspan>
+      <tspan x="670" dy="24.65">mapping.json</tspan>
+    </text>
+  </g>
+  <g id="topology" data-kind="file-flow" data-source="mapper" data-target="simulator" data-branch-of="">
+    <title>mapper/Cores&lt;N&gt;</title>
+    <polyline points="1190,780 1420,780" fill="none" stroke="#5b7088" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#arrow-line)" />
+    <text x="1220" y="752" fill="#5b7088" font-size="17" font-weight="400" font-family="DejaVu Sans Mono, monospace">
+      <tspan x="1220" dy="0">mapper/Cores&lt;N&gt;</tspan>
+    </text>
+  </g>
+  <g id="simulator-config" data-kind="file-flow" data-source="" data-target="simulator" data-branch-of="">
+    <title>config.txt</title>
+    <polyline points="1240,835 1420,835" fill="none" stroke="#5b7088" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#arrow-line)" />
+    <text x="1260" y="808" fill="#5b7088" font-size="17" font-weight="400" font-family="DejaVu Sans Mono, monospace">
+      <tspan x="1260" dy="0">config.txt</tspan>
+    </text>
+  </g>
+  <g id="simulator-results" data-kind="file-flow" data-source="simulator" data-target="validation" data-branch-of="">
+    <title>statistics_* + trace_timing_* + trace_validation_*</title>
+    <polyline points="1760,760 1990,760" fill="none" stroke="#5b7088" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#arrow-line)" />
+    <text x="1770" y="682" fill="#5b7088" font-size="17" font-weight="400" font-family="DejaVu Sans Mono, monospace">
+      <tspan x="1770" dy="0">statistics_*</tspan>
+      <tspan x="1770" dy="24.65">trace_timing_*</tspan>
+      <tspan x="1770" dy="24.65">trace_validation_*</tspan>
+    </text>
+  </g>
+  <g id="heatmap" data-kind="file-flow" data-source="simulator" data-target="" data-branch-of="">
+    <title>heatmap_*</title>
+    <polyline points="1760,835 1800,835 1800,900 1940,900" fill="none" stroke="#5b7088" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#arrow-line)" />
+    <text x="1830" y="878" fill="#5b7088" font-size="17" font-weight="400" font-family="DejaVu Sans Mono, monospace">
+      <tspan x="1830" dy="0">heatmap_*</tspan>
+    </text>
+  </g>
+  <g id="summary" data-kind="file-flow" data-source="validation" data-target="" data-branch-of="">
+    <title>wrapper.log</title>
+    <polyline points="2330,760 2550,760" fill="none" stroke="#5b7088" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#arrow-line)" />
+    <text x="2370" y="728" fill="#5b7088" font-size="17" font-weight="400" font-family="DejaVu Sans Mono, monospace">
+      <tspan x="2370" dy="0">wrapper.log</tspan>
+    </text>
+  </g>
+  <circle cx="200" cy="140" r="5" fill="#537bac" />
+  <circle cx="650" cy="140" r="5" fill="#537bac" />
+  <circle cx="200" cy="420" r="5" fill="#537bac" />
+  <circle cx="650" cy="420" r="5" fill="#537bac" />
+  <circle cx="1280" cy="550" r="5" fill="#4a8b7b" />
+  <circle cx="1810" cy="550" r="5" fill="#4a8b7b" />
+  <g id="stage1" data-kind="component">
+    <rect x="280" y="260" width="340" height="210" rx="14" fill="#edf4ff" stroke="#537bac" stroke-width="2" />
+    <text x="302" y="303" fill="#172b43" font-size="25" font-weight="600" font-family="DejaVu Sans, Arial, sans-serif">
+      <tspan x="302" dy="0">1  WSE WG · Stage 1</tspan>
+    </text>
+    <text x="302" y="337" fill="#53657a" font-size="17" font-weight="400" font-family="DejaVu Sans Mono, monospace">
+      <tspan x="302" dy="0">generate_nodes.py</tspan>
+    </text>
+    <text x="302" y="376" fill="#172b43" font-size="21" font-weight="400" font-family="DejaVu Sans, Arial, sans-serif">
+      <tspan x="302" dy="0">Model + parallelism</tspan>
+      <tspan x="302" dy="30.45">Node operations and</tspan>
+      <tspan x="302" dy="30.45">tensor dependencies</tspan>
+    </text>
+  </g>
+  <g id="stage2" data-kind="component">
+    <rect x="850" y="260" width="340" height="210" rx="14" fill="#edf4ff" stroke="#537bac" stroke-width="2" />
+    <text x="872" y="303" fill="#172b43" font-size="25" font-weight="600" font-family="DejaVu Sans, Arial, sans-serif">
+      <tspan x="872" dy="0">2  WSE WG · Stage 2</tspan>
+    </text>
+    <text x="872" y="337" fill="#53657a" font-size="17" font-weight="400" font-family="DejaVu Sans Mono, monospace">
+      <tspan x="872" dy="0">generate_traces.py</tspan>
+    </text>
+    <text x="872" y="376" fill="#172b43" font-size="21" font-weight="400" font-family="DejaVu Sans, Arial, sans-serif">
+      <tspan x="872" dy="0">Tile and map operations</tspan>
+      <tspan x="872" dy="30.45">Per-core instructions</tspan>
+      <tspan x="872" dy="30.45">and synchronization</tspan>
+    </text>
+  </g>
+  <g id="adapter" data-kind="component">
+    <rect x="1420" y="260" width="340" height="210" rx="14" fill="#eaf6f3" stroke="#4a8b7b" stroke-width="2" />
+    <text x="1442" y="303" fill="#172b43" font-size="25" font-weight="600" font-family="DejaVu Sans, Arial, sans-serif">
+      <tspan x="1442" dy="0">3  Trace adapter</tspan>
+    </text>
+    <text x="1442" y="337" fill="#53657a" font-size="17" font-weight="400" font-family="DejaVu Sans Mono, monospace">
+      <tspan x="1442" dy="0">trace_schedule.py</tspan>
+    </text>
+    <text x="1442" y="376" fill="#172b43" font-size="21" font-weight="400" font-family="DejaVu Sans, Arial, sans-serif">
+      <tspan x="1442" dy="0">Convert instructions</tspan>
+      <tspan x="1442" dy="30.45">into a dependency DAG</tspan>
+      <tspan x="1442" dy="30.45">Compute + packet ops</tspan>
+    </text>
+  </g>
+  <g id="optimizer" data-kind="component">
+    <rect x="280" y="650" width="340" height="210" rx="14" fill="#eaf6f3" stroke="#4a8b7b" stroke-width="2" />
+    <text x="302" y="693" fill="#172b43" font-size="25" font-weight="600" font-family="DejaVu Sans, Arial, sans-serif">
+      <tspan x="302" dy="0">4  Mapping optimizer</tspan>
+    </text>
+    <text x="302" y="727" fill="#53657a" font-size="17" font-weight="400" font-family="DejaVu Sans Mono, monospace">
+      <tspan x="302" dy="0">mapping_optimizer.py</tspan>
+    </text>
+    <text x="302" y="766" fill="#172b43" font-size="21" font-weight="400" font-family="DejaVu Sans, Arial, sans-serif">
+      <tspan x="302" dy="0">Place whole node blocks</tspan>
+      <tspan x="302" dy="30.45">Arrange cores inside nodes</tspan>
+      <tspan x="302" dy="30.45">Minimize packet distance</tspan>
+    </text>
+  </g>
+  <g id="mapper" data-kind="component">
+    <rect x="850" y="650" width="340" height="210" rx="14" fill="#eaf6f3" stroke="#4a8b7b" stroke-width="2" />
+    <text x="872" y="693" fill="#172b43" font-size="25" font-weight="600" font-family="DejaVu Sans, Arial, sans-serif">
+      <tspan x="872" dy="0">5  Topology mapper</tspan>
+    </text>
+    <text x="872" y="727" fill="#53657a" font-size="17" font-weight="400" font-family="DejaVu Sans Mono, monospace">
+      <tspan x="872" dy="0">topology_mapper.py</tspan>
+    </text>
+    <text x="872" y="766" fill="#172b43" font-size="21" font-weight="400" font-family="DejaVu Sans, Arial, sans-serif">
+      <tspan x="872" dy="0">Fixed wafer geometry</tspan>
+      <tspan x="872" dy="30.45">Apply selected placement</tspan>
+      <tspan x="872" dy="30.45">Preserve core/bank IDs</tspan>
+    </text>
+  </g>
+  <g id="simulator" data-kind="component">
+    <rect x="1420" y="650" width="340" height="210" rx="14" fill="#fff2e4" stroke="#bb8247" stroke-width="2" />
+    <text x="1442" y="693" fill="#172b43" font-size="25" font-weight="600" font-family="DejaVu Sans, Arial, sans-serif">
+      <tspan x="1442" dy="0">6  NoC simulator</tspan>
+    </text>
+    <text x="1442" y="727" fill="#53657a" font-size="17" font-weight="400" font-family="DejaVu Sans Mono, monospace">
+      <tspan x="1442" dy="0">TraceProtocol + simulator</tspan>
+    </text>
+    <text x="1442" y="766" fill="#172b43" font-size="21" font-weight="400" font-family="DejaVu Sans, Arial, sans-serif">
+      <tspan x="1442" dy="0">Execute the DAG</tspan>
+      <tspan x="1442" dy="30.45">Route and deliver packets</tspan>
+      <tspan x="1442" dy="30.45">Measure network behavior</tspan>
+    </text>
+  </g>
+  <g id="validation" data-kind="component">
+    <rect x="1990" y="650" width="340" height="210" rx="14" fill="#f1eef9" stroke="#82719f" stroke-width="2" />
+    <text x="2012" y="693" fill="#172b43" font-size="25" font-weight="600" font-family="DejaVu Sans, Arial, sans-serif">
+      <tspan x="2012" dy="0">7  Validation</tspan>
+    </text>
+    <text x="2012" y="727" fill="#53657a" font-size="17" font-weight="400" font-family="DejaVu Sans Mono, monospace">
+      <tspan x="2012" dy="0">wrapper/run.py</tspan>
+    </text>
+    <text x="2012" y="766" fill="#172b43" font-size="21" font-weight="400" font-family="DejaVu Sans, Arial, sans-serif">
+      <tspan x="2012" dy="0">Check timing and counters</tspan>
+      <tspan x="2012" dy="30.45">Verify dependency audit</tspan>
+      <tspan x="2012" dy="30.45">Report PASS / FAIL</tspan>
+    </text>
+  </g>
+</svg>
