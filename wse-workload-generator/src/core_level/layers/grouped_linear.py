@@ -91,7 +91,13 @@ class GroupedLinearLayer:
         self.dims = dims
         self.wafer = wafer
 
-        if tile_size:
+        if any(dim < 0 for dim in dims):
+            raise ValueError('GroupedLinear dimensions must be non-negative')
+        if dims[2] == 0 and all(dims[i] > 0 for i in (0, 1, 3)):
+            raise ValueError('Zero reduction dimension with nonempty output is unsupported')
+        if any(dims[i] == 0 for i in (0, 1, 3)):
+            self.tile_size = tuple(max(1, dim) for dim in dims)
+        elif tile_size:
             self.tile_size = tile_size
         else:
             self.tile_size = self.autotile()
@@ -129,6 +135,12 @@ class GroupedLinearLayer:
         
         core_ids = [self.wafer.get_core(self.node_id, i).core_id for i in range(self.wafer.num_cores_per_node)]
         self.stats = Stats(core_ids)
+
+        if self.output_tensor.is_empty():
+            Tb, Tm, Tk, Tn = self.tile_size
+            self.input_tensor.map_to_memory(wafer.banks[node_id], [Tb, Tm, Tk])
+            self.output_tensor.map_to_memory(wafer.banks[node_id], [Tb, Tm, Tn])
+            return
 
         self.create_tiles()
         self.create_ops()
@@ -336,6 +348,8 @@ class GroupedLinearLayer:
         }
         expected["reads"] = expected["input0_size"] + expected["input1_size"]
         expected["writes"] = expected["output_size"]
+        if self.output_tensor.is_empty():
+            expected['reads'] = expected['writes'] = 0
         return expected
     
 

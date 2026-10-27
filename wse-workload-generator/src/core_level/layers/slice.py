@@ -54,6 +54,8 @@ class Slice:
         self.stats = Stats()
 
     def _remap(self, input_map):
+        if self.input_tensor.is_empty():
+            return {}
         start_idx, end_idx = self.index_rng
 
         new_map = {}

@@ -288,6 +288,7 @@ class Tensor:
         tile_size = list(tile_size)
         assert len(tile_size) == self.n_dims, "Tile size dimensions do not match tensor dimensions."
         self.tile_size = tile_size
+        assert all(isinstance(size, int) and size > 0 for size in tile_size), "Tile sizes must be positive integers."
 
         if addr_offset is None:
             self.addr_offset = 0
@@ -295,7 +296,9 @@ class Tensor:
             assert 0 <= addr_offset < len(banks), "Address offset out of bounds."          
             self.addr_offset = addr_offset
 
-        if self.n_dims == 1:
+        if self.is_empty():
+            self.memory_map = {}
+        elif self.n_dims == 1:
             _map1d(self)
         elif self.n_dims == 2:
             _map2d(self)
@@ -309,6 +312,12 @@ class Tensor:
     def set_map(self, memory_map, tile_size, addr_offset=None):
         assert self.memory_map is None, "Tensor {} is already mapped to memory.".format(self.uid)
         assert self.tile_size is None, "Tensor {} already has tile_size {}".format(self.uid, self.tile_size)
+        if self.is_empty():
+            assert all(size > 0 for size in tile_size) and len(tile_size) == self.n_dims
+            self.memory_map = {}
+            self.tile_size = list(tile_size)
+            self.addr_offset = 0 if addr_offset is None else addr_offset
+            return
         
         i = 0
         tmp_map = memory_map
@@ -455,6 +464,9 @@ class Tensor:
         assert self.memory_map is not None, "Tensor {} is not mapped to memory.".format(self.uid)
         assert self.tile_size is not None, "Tensor {} does not have tile size.".format(self.uid)
         assert len(ind_rng) == len(self.dims), "Index range does not match tensor dimensions."
+        if any(start == end for start, end in ind_rng):
+            assert all(0 <= start <= end <= dim for (start, end), dim in zip(ind_rng, self.dims)), "Index range out of bounds."
+            return {}
 
         if self.n_dims == 1:
             return _get_address_1d(self, ind_rng) 
@@ -570,7 +582,16 @@ class Tensor:
         self.dims.pop(dim)
         self.n_dims = len(self.dims)
 
-        self.tile_size.pop(dim)
+        # Shape-only placeholders (notably zero-token collective inputs) may
+        # be re-used before a consumer maps them. Preserve the unmapped state.
+        if self.tile_size is not None:
+            self.tile_size.pop(dim)
+        if self.memory_map is None:
+            return
+        if self.is_empty():
+            # Empty maps have no singleton branch to remove.
+            self.memory_map = {}
+            return
 
         _remove_dim_recurse(self.memory_map, 0, dim)
         _update_slice_range(self.memory_map, dim)
@@ -602,7 +623,14 @@ class Tensor:
         self.dims.insert(dim, 1)
         self.n_dims = len(self.dims)
 
-        self.tile_size.insert(dim, 1)
+        if self.tile_size is not None:
+            self.tile_size.insert(dim, 1)
+        if self.memory_map is None:
+            return
+        if self.is_empty():
+            # Keep the canonical empty map, not nested {0: {}} branches.
+            self.memory_map = {}
+            return
         
         _add_dim_recurse(self.memory_map, 0, dim)
         _update_slice_range(self.memory_map, dim)
@@ -626,7 +654,7 @@ class Tensor:
     def clone(self, new_uid):
         new_tensor = Tensor(new_uid, list(self.dims), self.prec)
         new_tensor.tile_size = list(self.tile_size) if self.tile_size else None
-        new_tensor.memory_map = dict(self.memory_map) if self.memory_map else None
+        new_tensor.memory_map = dict(self.memory_map) if self.memory_map is not None else None
         return new_tensor
 
 if __name__=="__main__":

@@ -54,16 +54,19 @@ def expected_work(row, node, item_bytes):
         dims = ast.literal_eval(text)
         group = ast.literal_eval(row["comm. group"])
         size, ranks = math.prod(dims), len(group)
-        if dims[-1] % ranks:
-            raise ValueError("AllReduce last dimension is not divisible by group size")
-        chunk = size // ranks
-        vector = chunk * (ranks - 1)
+        rank = group.index(node)
+        width, extra = divmod(dims[-1], ranks)
+        chunks = [math.prod(dims[:-1]) * (width + (i < extra)) for i in range(ranks)]
+        # Count the actual reduce/gather schedule, not average bytes per rank.
+        vector = sum(chunks[(rank - step - 1) % ranks] for step in range(ranks - 1))
+        sent = sum(chunks[(rank - step) % ranks] + chunks[(rank - step + 1) % ranks]
+                   for step in range(ranks - 1))
         expected.update(vector_elements=vector, read_bytes=2 * vector * item_bytes,
                         write_bytes=vector * item_bytes,
                         collective_barriers=3 * (ranks - 1))
         peer = group[(group.index(node) + 1) % ranks]
         if node != peer and size:
-            pairs[peer] = 2 * vector * item_bytes
+            pairs[peer] = sent * item_bytes
     elif kind == "AlltoAll":
         dims, sends, receives = [ast.literal_eval(x) for x in text.split(" -> ")]
         group = ast.literal_eval(row["comm. group"])
@@ -298,7 +301,9 @@ def audit(base):
             if fields[0].startswith("b_"):
                 continue
             core_text, gid_text = fields[0][1:].split("_i", 1)
-            core, gid = int(core_text), int(gid_text.split("_", 1)[0])
+            # Packetized READ/WRITE/COPY labels end in #<packet>; multicast
+            # labels may additionally have _d<destination> before that suffix.
+            core, gid = int(core_text), int(gid_text.split("_", 1)[0].split("#", 1)[0])
             index = bisect_right(starts[core], gid) - 1
             key = ownership[core][index][1]
             if key is None:

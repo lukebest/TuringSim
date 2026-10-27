@@ -95,7 +95,13 @@ class LinearLayer:
 
         self.graph_op = graph.get_op(node_id, uid)
 
-        if tile_size:
+        if any(dim < 0 for dim in dims):
+            raise ValueError('Linear dimensions must be non-negative')
+        if dims[1] == 0 and dims[0] > 0 and dims[2] > 0:
+            raise ValueError('Zero reduction dimension with nonempty output is unsupported')
+        if dims[0] == 0 or dims[2] == 0:
+            self.tile_size = tuple(max(1, dim) for dim in dims)
+        elif tile_size:
             self.tile_size = tile_size
         else:
             self.tile_size = self.autotile()
@@ -129,6 +135,12 @@ class LinearLayer:
 
         core_ids = [self.wafer.get_core(self.node_id, i).core_id for i in range(self.wafer.num_cores_per_node)]
         self.stats = Stats(core_ids)
+
+        if self.output_tensor.is_empty():
+            Tm, Tk, Tn = self.tile_size
+            self.input_tensor.map_to_memory(wafer.banks[node_id], [Tm, Tk])
+            self.output_tensor.map_to_memory(wafer.banks[node_id], [Tm, Tn])
+            return
 
         self.create_tiles()
         self.create_ops()
@@ -313,6 +325,8 @@ class LinearLayer:
         }
         expected["reads"] = expected["input0_size"] + expected["input1_size"]
         expected["writes"] = expected["output_size"]
+        if self.output_tensor.is_empty():
+            expected['reads'] = expected['writes'] = 0
         return expected
     
     def log_stats(self):

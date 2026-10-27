@@ -7,6 +7,7 @@ import argparse
 import ast
 import csv
 import glob
+import json
 import math
 import os
 import re
@@ -224,8 +225,6 @@ def expand_comm(node: int, op: Op, grow: GraphRow, bpp: int):
         if op.network_data > 0:
             return [Transfer(node, g, op.network_data, _n_packets(op.network_data, bpp))], 0
         return [], 0
-    if op.network_data == 0:
-        return [], 0                            # zero-byte collective: nothing moves
     if op.op == "AllToAll":
         assert node in g, f"{op.uid}: node {node} not in group {g}"
         brackets = re.findall(r"\[[^\]]*\]", op.dims)
@@ -234,13 +233,22 @@ def expand_comm(node: int, op: Op, grow: GraphRow, bpp: int):
         assert len(splits) == len(g) == len(grow.inputs), f"{op.uid}: split/group/input mismatch"
         assert {_prefix(t) for t in grow.outputs} == set(g), f"{op.uid}: a2a outputs != group"
         total = sum(splits)
-        assert total > 0, f"{op.uid}: a2a splits sum to zero"
+        assert total > 0 or op.network_data == 0, f"{op.uid}: a2a splits sum to zero"
+        remote_total = total - splits[g.index(node)]
+        if remote_total == 0:
+            assert op.network_data == 0, f'{op.uid}: local-only a2a records remote bytes'
+            return [], 0
+        assert op.network_data > 0 and op.network_data % remote_total == 0, \
+            f'{op.uid}: a2a remote bytes do not encode whole token stripes'
+        # WG network_data ALREADY excludes the local share. Dividing by all
+        # splits understated remote payload whenever the self split was nonzero.
+        stripe_bytes = op.network_data // remote_total
         out = []
         self_bytes = 0
         for j, dst in enumerate(g):
             is_empty = "empty_tensor" in grow.inputs[j]
             assert (splits[j] == 0) == is_empty, f"{op.uid}: split[{j}]={splits[j]} but input[{j}]={grow.inputs[j]!r}"
-            nbytes = op.network_data * splits[j] // total
+            nbytes = stripe_bytes * splits[j]
             if splits[j] == 0:
                 continue
             if dst == node:
@@ -248,13 +256,28 @@ def expand_comm(node: int, op: Op, grow: GraphRow, bpp: int):
                 continue
             out.append(Transfer(node, dst, nbytes, _n_packets(nbytes, bpp)))
         return out, self_bytes
+    if op.network_data == 0:
+        return [], 0                            # zero-byte collective: nothing moves
     if op.op == "AllReduce":
         assert node in g, f"{op.uid}: node {node} not in group {g}"
         assert all(_prefix(t) == node for t in grow.outputs), f"{op.uid}: non-local AllReduce outputs"
         if len(g) == 1:
             return [], 0                            # self-only group: no inter-node traffic
         idx = g.index(node)
-        nbytes = op.network_data * 2 * (len(g) - 1) // len(g)   # ring total to next neighbor
+        dims = ast.literal_eval(op.dims)
+        width = dims[-1]
+        if width % len(g) == 0:
+            # Preserve the existing divisible-group byte convention exactly.
+            nbytes = op.network_data * 2 * (len(g) - 1) // len(g)
+        else:
+            if width <= 0 or op.network_data % width:
+                raise ValueError(f'{op.uid}: AllReduce payload does not encode whole last-axis stripes')
+            base, remainder = divmod(width, len(g))
+            # The two send phases each visit all chunks except one. Partition
+            # elements, not raw bytes, so fp16 elements cannot be split in half.
+            excluded = sum(base + (position < remainder)
+                           for position in ((idx + 1) % len(g), (idx + 2) % len(g)))
+            nbytes = (2 * width - excluded) * (op.network_data // width)
         return [Transfer(node, g[(idx + 1) % len(g)], nbytes, _n_packets(nbytes, bpp))], 0
     if op.op == "Multicast":
         assert node not in g, f"{op.uid}: multicast group contains source"
@@ -285,8 +308,8 @@ def expand_all(ops: dict, graph: dict, bpp: int) -> dict:
             self_total += self_bytes
             if o.op == "AllToAll":
                 n_zero += len(o.group) - len(tr) - (1 if self_bytes else 0)
-                loss = o.network_data - sum(t.bytes for t in tr) - self_bytes
-                assert 0 <= loss <= len(o.group), f"{o.uid}: a2a byte accounting off by {loss}"
+                loss = o.network_data - sum(t.bytes for t in tr)
+                assert loss == 0, f"{o.uid}: a2a byte accounting off by {loss}"
                 floor_max = max(floor_max, loss)
     print(f"[expand] {n_rows} COMM rows -> {n_pairs} transfers, {n_packets} packets (bpp={bpp}); "
           f"a2a self-share excluded {self_total} B, floor-loss max {floor_max} B; "
@@ -446,6 +469,13 @@ def emit_dag(ops: dict, deps: dict, transfers: dict, out_path: str, mac_rate: in
     print(f"[dag] {len(dag_ops)} ops (" +
           " ".join(f"{k}={v}" for k, v in sorted(kinds.items())) +
           f"), {sum(1 for p in dag_deps.values() if p)} DEP lines -> {out_path}")
+    # Byte evidence is per logical transfer, not per packet; keep DAG semantics
+    # unchanged while allowing an independent source-volume audit at bpp=0.
+    with open(str(out_path) + '.transfers.jsonl', 'w') as stream:
+        for (node, uid), flows in transfers.items():
+            for flow in flows:
+                stream.write(json.dumps(dict(uid=uid, src=node, dst=flow.dst,
+                                             bytes=flow.bytes, packets=flow.k)) + '\n')
 
 
 def main() -> None:

@@ -28,6 +28,8 @@ class TileReduceOp:
         logging.debug("TileReduceOp {} is mapped to core {}.".format(self.id, self.mapped_core.core_id))
     
     def get_traces(self) -> List:
+        if any(dim == 0 for dim in self.out_tile.dims):
+            return []
         traces = []
         nid = 0
         # Track the READ ids belonging to each input tile, and the running

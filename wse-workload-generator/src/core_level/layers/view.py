@@ -18,6 +18,15 @@ class View:
         self.input_dims = input_dims
         self.output_dims = output_dims
 
+        if 0 in input_dims:
+            self.graph_op = graph.get_op(node_id, uid)
+            self.input_tensor = Tensor(self.graph_op['inputs'][0], input_dims, prec)
+            assert self.input_tensor.memory_map is not None, 'Empty View input must be mapped'
+            self.output_tensor = Tensor(self.graph_op['outputs'][0], output_dims, prec)
+            self.output_tensor.set_map({}, [1] * len(output_dims))
+            self.stats = Stats()
+            return
+
         first = -1
         for i in range(len(output_dims)):
             if input_dims[i] != output_dims[i]:

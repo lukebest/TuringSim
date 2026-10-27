@@ -119,7 +119,7 @@ check(deps.get("B@n0") == {"bar2"}, f"B waits on latest gate, deps={sorted(deps.
 print("zero_a2a_lastkept")
 z_dims = "[4, 8] -> [4, 0] -> [4, 0]"
 write_case("zero_a2a_lastkept",
-           {0: [N("A", "Linear", macs=8), N("Z", "AlltoAll", net=100, group=[0, 1], dims=z_dims),
+           {0: [N("A", "Linear", macs=8), N("Z", "AlltoAll", net=0, group=[0, 1], dims=z_dims),
                 N("C", "Linear", macs=8), N("bar", "Barrier")],
             1: [N("D", "Linear", macs=8)]},
            {0: [G("A", "Linear", [], ["0:full"]),
@@ -238,7 +238,7 @@ check(ops["A@n0"] == ["COMPUTE", "4"] and ops["B@n0"] == ["COMPUTE", "7"] and op
 # 17. consuming a zero-split (empty) collective output is inconsistent data: fail loudly
 print("consumed_empty_output")
 write_case("consumed_empty_output",
-           {0: [N("A", "Linear", macs=8), N("Z", "AlltoAll", net=100, group=[0, 1], dims=z_dims)],
+           {0: [N("A", "Linear", macs=8), N("Z", "AlltoAll", net=0, group=[0, 1], dims=z_dims)],
             1: [N("C", "Linear", macs=8)]},
            {0: [G("A", "Linear", [], ["0:full"]),
                 G("Z", "AllToAllv", ["0:full", "0:decode10_moe_empty_tensor_1"],
@@ -278,7 +278,7 @@ for case, g in (("allreduce_ring3", [0, 1, 2]), ("allreduce_group_order", [2, 0,
 # 21. a2a packetization is per-pair proportional to the splits
 print("a2a_bpp_proportional")
 write_case("a2a_bpp_proportional",
-           {0: [N("src", "Linear", macs=8), N("Z", "AlltoAll", net=9, group=[0, 1, 2],
+           {0: [N("src", "Linear", macs=8), N("Z", "AlltoAll", net=3, group=[0, 1, 2],
                                               dims="[3, 3] -> [3, 2, 1] -> [3, 2, 1]")],
             1: [N("C", "Linear", macs=8)],
             2: [N("D", "Linear", macs=8)]},
@@ -287,9 +287,9 @@ write_case("a2a_bpp_proportional",
             1: [G("C", "Linear", ["1:z1"], ["1:tc"])],
             2: [G("D", "Linear", ["2:z2"], ["2:td"])]})
 ops, deps = expect_ok("a2a_bpp_proportional", "--bytes_per_packet", "2")
-# bytes: self 9*3//6=4 (excluded), ->1: 9*2//6=3 (k=2), ->2: 9*1//6=1 (k=1)
-check({"Z@n0_d1#0", "Z@n0_d1#1", "Z@n0_d2"} <= set(ops), f"per-pair packets present: {sorted(u for u in ops if u.startswith('Z@'))}")
-check(deps.get("C@n1") == {"Z@n0_d1#0", "Z@n0_d1#1"}, f"C waits on both packets, deps={sorted(deps.get('C@n1', ()))}")
+# Remote bytes=3 for three remote tokens: ->1: 2 B (k=1), ->2: 1 B (k=1).
+check({"Z@n0_d1", "Z@n0_d2"} <= set(ops), f"per-pair packets present: {sorted(u for u in ops if u.startswith('Z@'))}")
+check(deps.get("C@n1") == {"Z@n0_d1"}, f"C waits on its packet, deps={sorted(deps.get('C@n1', ()))}")
 check(deps.get("D@n2") == {"Z@n0_d2"}, f"D waits on single packet, deps={sorted(deps.get('D@n2', ()))}")
 
 # 22. AllGather: source is inside the group; fan-out to every OTHER member,

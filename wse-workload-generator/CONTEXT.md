@@ -676,6 +676,14 @@ These are issues discovered during code review that may affect development:
 
 13. **`AllreduceLayer` group-rank chunk indexing (FIXED 2026-10-06)**: reduce-send, reduce-receive and gather-send now use `comm_group.index(node_id)` rather than the global node ID. Previously, strided groups such as `[0, 4]` could select identical chunks while byte-count tests still passed. New tests execute the constructed ring operations on distinguishable small arrays and compare every node with a reference sum; they also cover offset/reordered groups and an intentionally wrong gather. This establishes logical chunk routing for the tested divisible shapes, not numerical execution of the bank-only ISA or whole-model numerical fidelity.
 
+    **Extended 2026-10-15:** uneven last dimensions now form exactly one
+    quotient/remainder chunk per group member. The previous floor-width loop
+    created an extra remainder chunk which the ring never visited (8192 over
+    seven ranks left two last-axis elements unreduced). Zero-width chunks emit
+    no arithmetic/transfers but retain round barriers. Expected work/bytes are
+    rank-specific; the content interpreter now also checks uneven vectors,
+    vectors smaller than the group, reordered/strided groups, and FP16/FP8.
+
 14. **`AlltoAllv._create2d` has a typo**: references `self.output_tensor[d]` (missing `s`) — 2D inputs crash with `AttributeError`. MoE uses 3D tensors, so the bug is latent.
 
 15. **Assorted smaller dead/misleading code**:
@@ -688,6 +696,31 @@ These are issues discovered during code review that may affect development:
     - `visualize_traces.py`: function name typo (`visaulize_traces`); the `total_*` output files are named after the loop's last `uid`; the op lists are DSv3-decode-specific and `moe_comm="allgather"` raises `ValueError`.
 
 ---
+
+**Empty DP ranks (FIXED 2026-10-15):** Linear/GroupedLinear avoid autotiling
+zero-sized outputs, retain mapped empty output tensors, and emit no work.
+Tensor empty maps are canonical `{}` and empty physical slices return no banks;
+View/Split/Transpose/Concat/Slice preserve empty metadata without descending into
+nonexistent map entries. Empty AllReduce groups still emit their round barriers.
+This fixes the zero-division seen for `[0,7168] x [7168,576]` in batch-1 and
+batch-smaller-than-DP core runs. A nonempty output with zero GEMM reduction
+dimension is explicitly unsupported rather than silently dropped.
+
+**Adjacent-layer empty tensor reshape (FIXED 2026-10-27):** A zero-token
+Multicast may register an unmapped `[0,1,H]` placeholder subsequently consumed
+by a Linear expecting `[0,H]`. Tensor squeeze/unsqueeze now preserve `None`
+mapping/tiling until the consumer maps it, and retain canonical `{}` for mapped
+empty tensors instead of traversing nonexistent map branches. No instructions
+are added; nonempty mapped tensor layout handling is unchanged. Regression
+tests cover FP16/FP8, leading/interior singleton axes, round trips, rejection
+of nonsingleton reshapes and the zero-byte Multicast-to-Linear chain. This
+addresses the `C8_empty_scope` Stage-2 crash. Validation campaign
+`wrapper/profiling/empty_reshape_20261027/` passed C4/C5/C6/C8 and the previously
+blocked full-model F3 case, plus 328 prerequisites. F3 covered 20,626,756 DAG
+operations and 10,687,898 delivered packets with zero coverage/protocol issues.
+Stage 2 took 588.54 s (1.90 GiB sampled tree peak); the complete F3 validation
+took approximately 16m40s and peaked at 2.18 GiB during NoC simulation. No
+NoC-simulator source changes were needed.
 
 ## 13. Key Dependencies
 

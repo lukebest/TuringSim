@@ -37,7 +37,7 @@ class Split:
 
         if self.input_tensor.tile_size[axis] > split_dims[0] or self.input_tensor.tile_size[axis] > split_dims[1]:
             new_tile_size = list(self.input_tensor.tile_size)
-            new_tile_size[axis] = min(split_dims)
+            new_tile_size[axis] = max(1, min(split_dims))
             self.input_tensor = Remap(self.uid + "_remap", node_id, self.input_tensor, new_tile_size, wafer=None, prec=self.prec).get_output()
 
         assert split_dims[0] % self.input_tensor.tile_size[axis] == 0 and split_dims[1] % self.input_tensor.tile_size[axis] == 0, "We do not support Split operation with tile size larger than dimension size yet. Split operation {} on node {} has input_dims {} with tile size {}.".format(uid, node_id, input_dims, self.input_tensor.tile_size)
@@ -66,6 +66,8 @@ class Split:
         self.stats = Stats()
 
     def _remap(self, input_map):
+        if self.input_tensor.is_empty():
+            return {}, {}
         new_map0 = {}
         new_map1 = {}
 

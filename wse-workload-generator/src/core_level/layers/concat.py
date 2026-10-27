@@ -72,6 +72,9 @@ class Concat:
 
         for i in range(len(input_maps)):
             input_map = input_maps[i]
+            if self.input_tensors[i].is_empty():
+                addr_offset += self.input_dims[i][self.axis]
+                continue
             tmp_dict = input_map
             indices = []
             for _ in range(len(self.input_dims[i])):

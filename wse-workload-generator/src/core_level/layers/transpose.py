@@ -43,6 +43,8 @@ class Transpose:
         self.stats = Stats()
 
     def remap(self):
+        if self.input_tensor.is_empty():
+            return {}
         td0, td1 = self.axes
         new_map = {}
 

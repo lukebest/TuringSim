@@ -23,7 +23,7 @@ def clean_registry():
     reset_tensor_registry()
 
 
-def construct_ring(group, dims, precision="fp16"):
+def construct_ring(group, dims, precision="fp16", tile_size=None):
     wafer = Wafer((1, max(group) + 1), (2, 2))
     uid = "decode0_allreduce"
     graph = Graph("decode0", wafer.num_nodes, ops={
@@ -33,7 +33,7 @@ def construct_ring(group, dims, precision="fp16"):
     })
     for node in group:
         tensor = Tensor(f"{node}:input", dims, precision)
-        tensor.map_to_memory(wafer.banks[node], [1] * len(dims))
+        tensor.map_to_memory(wafer.banks[node], tile_size or [1] * len(dims))
     return {
         node: AllreduceLayer(uid, node, group, graph, dims, wafer, precision)
         for node in group
@@ -144,3 +144,25 @@ def test_content_interpreter_rejects_wrong_gather_chunk():
     actual = execute_ring(layers, inputs)
     assert any(not np.array_equal(values, sum(inputs.values()))
                for values in actual.values())
+
+
+@pytest.mark.parametrize('precision', ['fp16', 'fp8'])
+@pytest.mark.parametrize('length', [1, 6, 7, 8, 8192])
+def test_uneven_ring_covers_remainders_and_zero_chunks(length, precision):
+    group = [9, 0, 4, 1, 8, 2, 6]
+    dims = [2, 1, length]
+    layers = construct_ring(group, dims, precision, [1, 1, min(127, length)])
+    elements = np.arange(math.prod(dims)).reshape(dims)
+    inputs = {node: elements * (rank + 1) + 100 * (rank + 1)
+              for rank, node in enumerate(group)}
+    for layer in layers.values():
+        assert set(layer.send_tiles) == set(range(len(group)))
+        ranges = [layer.send_tiles[i].indices[-1] for i in range(len(group))]
+        assert ranges[0][0] == 0 and ranges[-1][1] == length
+        assert all(a[1] == b[0] for a, b in zip(ranges, ranges[1:]))
+        expected = layer.calc_expected()
+        assert layer.stats.get_copy() == expected['copy']
+        assert layer.stats.get_reads() == expected['reads']
+        assert layer.stats.get_writes() == expected['writes']
+    for values in execute_ring(layers, inputs).values():
+        np.testing.assert_array_equal(values, sum(inputs.values()))

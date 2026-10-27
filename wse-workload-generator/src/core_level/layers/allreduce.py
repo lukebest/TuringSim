@@ -1,5 +1,6 @@
 
 import logging
+import math
 
 from typing import List
 
@@ -134,9 +135,16 @@ class AllreduceLayer:
         self.stats = Stats()
 
         if self.input_tensor.is_empty():
-            # Zero-token placeholder: an allreduce of zero bytes emits no
-            # instructions (same convention as AlltoAllv's empty-input handling).
-            self.tile_size = None
+            # Keep collective phase synchronization, but no memory/arithmetic.
+            self.tile_size = self.input_tensor.tile_size or [max(1, dim) for dim in dims]
+            self.input_tensor.map_to_memory(wafer.banks[node_id], self.tile_size)
+            self.output_tensor.map_to_memory(wafer.banks[node_id], self.tile_size)
+            cores = [wafer.get_core(member, 0) for member in comm_group]
+            for step in range(len(comm_group) - 1):
+                for phase in ('stage1', 'reduce'):
+                    Barrier(f'{uid}_barrier_{phase}_{step}', cores).map_to_core(wafer.get_core(node_id, 0))
+            for step in range(len(comm_group) - 1):
+                Barrier(f'{uid}_barrier_gather_{step}', cores).map_to_core(wafer.get_core(node_id, 0))
             return
 
         assert self.input_tensor.tile_size is not None, "Input tensor {} of Allreduce operation {} on node {} does not have tile size.".format(self.input_tensor.uid, uid, self.node_id)
@@ -152,9 +160,10 @@ class AllreduceLayer:
         self.output_tensor.map_to_memory(self.wafer.banks[self.node_id], tile_size=self.tile_size, addr_offset=0)
         self.next_tensor.map_to_memory(self.wafer.banks[self.next_node], tile_size=self.tile_size, addr_offset=0)
 
-        chunk_size = self.dims[-1] // len(self.comm_group)
-        for d0, pD0 in enumerate(range(0, self.dims[-1], chunk_size)):
-            tiled_B = min(chunk_size, self.dims[-1] - pD0)
+        chunk_size, remainder = divmod(self.dims[-1], len(self.comm_group))
+        pD0 = 0
+        for d0 in range(len(self.comm_group)):
+            tiled_B = chunk_size + (d0 < remainder)
 
             slice_indices = [(0, d) for d in self.dims[0:-1]] + [(pD0, pD0 + tiled_B)]
 
@@ -162,6 +171,7 @@ class AllreduceLayer:
             self.send_tiles[d0] = self.input_tensor.slice(slice_indices)
             self.recv_tiles[d0] = self.output_tensor.slice(slice_indices)
             self.next_tiles[d0] = self.next_tensor.slice(slice_indices)
+            pD0 += tiled_B
         
     def create_ops(self):
         '''
@@ -237,10 +247,6 @@ class AllreduceLayer:
         dedicated_core = self.wafer.get_core(self.node_id, 0)
         num_rounds = len(self.comm_group) - 1
         for i in range(num_rounds):
-            mem_sizes = self.stage1_ops[i].send0_tile.get_physical_address()
-            # assert len(mem_sizes) == 1, "AllreduceLayer currently only supports mapping 2D tiles to a single core."
-            local_bank_id = list(mem_sizes.keys())[0].local_id
-            # self.tile_ops[i].map_to_core(self.wafer.get_core(self.node_id, local_bank_id))
             self.stage1_ops[i].map_to_core(dedicated_core)
             self.stats.merge(self.stage1_ops[i].stats)
 
@@ -256,10 +262,6 @@ class AllreduceLayer:
             barrier.map_to_core(dedicated_core)
             
         for i in range(num_rounds):
-            mem_sizes = self.stage2_ops[i].send_tile.get_physical_address()
-            # assert len(mem_sizes) == 1, "AllreduceLayer currently only supports mapping 2D tiles to a single core."
-            local_bank_id = list(mem_sizes.keys())[0].local_id
-            # self.tile_ops[num_rounds+i].map_to_core(self.wafer.get_core(self.node_id, local_bank_id))
             self.stage2_ops[i].map_to_core(dedicated_core)
             self.stats.merge(self.stage2_ops[i].stats)
 
@@ -268,18 +270,15 @@ class AllreduceLayer:
             barrier.map_to_core(dedicated_core)
             
     def calc_expected(self):
-        vector_size = eval("*".join(map(str, self.dims))) * dtype_to_byte(self.input_tensor.prec)
-        num_rounds = len(self.comm_group) - 1
-
-        chunk_size = vector_size / len(self.comm_group)
-        total_copy = 2 * num_rounds * chunk_size # total data copied per node for both reduce and gather stages
-        expected = {"copy": total_copy}
-        
-        expected["reads"] = chunk_size * 2 * num_rounds # in each round, each node reads two chunks, add them, and writes one back
-        expected["writes"] = chunk_size * num_rounds 
-        expected["vector_flops"] = eval("*".join(map(str, self.dims))) / len(self.comm_group) * num_rounds 
-
-        return expected
+        ranks = len(self.comm_group)
+        rank = self.comm_group.index(self.node_id)
+        base, extra = divmod(self.dims[-1], ranks)
+        chunks = [math.prod(self.dims[:-1]) * (base + (i < extra)) for i in range(ranks)]
+        reduced = sum(chunks) - chunks[rank]
+        sent = 2 * sum(chunks) - chunks[(rank + 1) % ranks] - chunks[(rank + 2) % ranks]
+        item_bytes = dtype_to_byte(self.input_tensor.prec)
+        return dict(copy=sent * item_bytes, reads=2 * reduced * item_bytes,
+                    writes=reduced * item_bytes, vector_flops=reduced)
 
     def log_stats(self):
         expected = self.calc_expected()
