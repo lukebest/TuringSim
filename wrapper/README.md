@@ -254,6 +254,201 @@ all communication/routing variants. Keep simulator jobs serial. On this machine
 the latest separately measured Stage 2 took about 51 minutes; allow substantial
 additional time for the adapter, simulations and full semantic audits.
 
+### Serial parameter-validation campaign
+
+Run from the workspace root in the WG Python environment (Linux, Python 3.11+,
+GNU `/usr/bin/time`, and pytest). The default matrix contains **41 fresh runs**:
+batch sizes 1/7/8/14/32, positive BPP 65536/4096, contexts 32/128/1023/1024/1025,
+different DP/TP/SP groups, first/middle/last decode iterations, FP16/FP8,
+alltoall/multicast interactions, hierarchical mapping, five node-level checks,
+and four full-model regressions. It is not the Cartesian product of all settings.
+The prerequisite suite also uses the local reference configs in
+`wrapper/examples/` and Stage-2 semantic fixtures under
+`wse-workload-generator/src/core_level/tests/fixtures/`. These intentionally
+gitignored inputs are present on this machine; copy them along for a clean
+checkout on another machine. Missing prerequisites fail before the campaign runs.
+
+```bash
+# Inspect the complete matrix without creating folders or starting jobs.
+python wrapper/tests/run_validation_campaign.py --list
+
+# Run the complete campaign, including the four full-model cases, serially.
+systemd-inhibit --what=sleep:idle \
+  python -u wrapper/tests/run_validation_campaign.py --campaign robustness_20261015
+
+# Continue after an interruption/resource pause. Completed cases are untouched.
+python -u wrapper/tests/run_validation_campaign.py --resume robustness_20261015
+
+# Also retry failed/blocked cases; each retry gets a NEW attempt/run folder.
+python -u wrapper/tests/run_validation_campaign.py --resume robustness_20261015 --retry-failed
+```
+
+For a shorter campaign, use `--suite small` (no full-model regressions),
+`--suite smoke` (baseline, FP8, BPP 4096, node baseline), or
+`--only baseline,bpp_4096`. Selecting a full case automatically includes its
+small prerequisites. Matrix/limits are frozen when creating the campaign;
+resume uses the saved matrix, not a newly selected suite.
+
+Every case/attempt has its **own** `wrapper/run/<campaign>__<case>__a01/` folder,
+containing `config.toml` and its `core_level/` or `node_level/` tree. Generation,
+adaptation, mapping and simulation are fresh; no normal run or earlier attempt
+is overwritten. Small core cases select one MoE layer; the scope cases include
+a dense layer, adjacent MoE layers, and the LM head. The Stage-2 selector for
+LM-head rows is `lm` because it matches the first underscore-separated UID
+component. Node-level cases consume full Stage-1 outputs and do not run Stage 2.
+
+Progress and evidence:
+
+- `wrapper/profiling/<campaign>/campaign.json`: authoritative checkpoint,
+  selected parameters, statuses, attempts and source/binary fingerprints.
+- `.../summary.md`: case-by-case progress; `.../stages.csv`: runtime and memory
+  measurements across every attempt, refreshed after each case.
+- `.../prerequisites.log`: tensor chunk/Add/barrier and integration regression tests.
+- Per-run `<level>/wrapper.log`: wrapper console output.
+- Per-run `<level>/validation/console.log`: worker output, including audits/errors.
+- Per-run `<level>/validation/monitor/samples.csv`: one-second process-tree
+  RSS/swap and machine headroom; `stage_resources.json` records live stage
+  progress and child GNU-time high-water RSS; `resources.md` summarizes it.
+- Per-run `<level>/validation/{result,dimension_audit,edge_audit,source_audit,coverage_audit}.json`:
+  final status and applicable audits. Source/coverage audits are core-only.
+
+For example, watch `summary.md` or `tail -f` the current run's `wrapper.log`.
+Stage 2 may be quiet on the wrapper console; its generation log and live
+`stage_resources.json` still show activity. The launcher prints a heartbeat
+every minute. `systemd-inhibit` prevents automatic sleep, **not terminal closure**;
+use an existing tmux session or a user service if you intend to disconnect.
+
+An ordinary case failure is recorded and unrelated cases continue. Full cases
+are `BLOCKED`, never passed, if their relevant small prerequisites failed.
+Failed edge cases (e.g. empty DP ranks) are retained for later diagnosis; the
+campaign does not automatically fix code or treat failures as expected passes.
+Source packet/compute/gate accounting, independent dependency/hop timing checks,
+Stage-1-to-Stage-2 coverage and non-mutating generation-manifest reuse checks
+run after a successful wrapper. Named packetized/node DAG audits use a temporary
+disk-backed SQLite index; numeric DAG audits use compact cycle arrays.
+These validate workload representation and simulation invariants, **not numerical
+LLM outputs, physical FP8 quantization, or a calibrated hardware timing model**.
+The dimension audit checks configured batch/context/head partitions and exact
+TP/SP communication groups against Stage 1. Current WG attention pads every
+SP rank to `ceil(context/SP)` KV entries; the audit records that padding rather
+than claiming validation of ragged/unequal physical KV shards. The SP=7 and
+empty-rank cases deliberately probe configurations that may expose unsupported
+collective chunk dimensions or generator errors.
+
+Safety and resource limits:
+
+- NoC jobs are serial. A lock excludes another instance of this campaign runner;
+  **do not launch other wrapper/simulator jobs concurrently**.
+- All outputs are retained. Allow substantial disk space (potentially hundreds
+  of GiB). Before each small/full case, the runner requires 15/90 GiB free disk
+  and 8/20 GiB available RAM respectively; otherwise it pauses for `--resume`.
+- During a case, less than 2 GiB available RAM for five consecutive samples or
+  less than 5 GiB free disk triggers a process-group stop and a resource pause.
+  These are sampled safeguards, **not an OS-enforced memory quota**.
+- Positive-BPP core cases are restricted to 0.5 GiB trace inputs and five million
+  predicted packets because that adapter still materializes its DAG. Over-budget
+  cases are `BLOCKED`. No full-model positive-BPP run is attempted by default.
+- Each case has a 24-hour wall-time limit; set `--case-hours` when creating the
+  campaign to change it. No timeout is imposed on the whole campaign.
+- Ctrl+C/SIGTERM stops the active worker process group and preserves evidence.
+  Resume retries interrupted cases in new folders. Resource-aborted cases are
+  also retried on resume. Ordinary failures require `--retry-failed`.
+- A hard stop may leave NoC `config.txt` swapped. Resume restores it only if it
+  exactly matches a saved campaign-owned temporary config; unknown edits are
+  never overwritten. A still-active prior worker group blocks resume. Fully
+  published worker results survive a launcher-only crash without rerunning.
+  Code/config/Python/key-package/simulator changes require a new campaign,
+  so measurements from different versions are not silently mixed.
+
+Exit codes: `0` all passed, `1` failures/blocked cases, `75` resource pause,
+`130` interruption. Review `campaign.json` and each `result.json`, not merely
+whether the launcher stopped. Old attempts are never automatically deleted.
+
+### Outstanding-case correction round
+
+After the `robustness_20261015` campaign, run **only** the five failed core cases
+and the affected node-level SP=7 and packetization cases:
+
+```bash
+systemd-inhibit --what=sleep:idle \
+  /home/giulio/venv/wse/bin/python -u wrapper/tests/validate_outstanding.py \
+  --campaign robustness_fixes_20261015
+```
+
+This is seven fresh, serial end-to-end runs: `batch_1`, `parallel_1_8_7`,
+`parallel_empty_ranks`, `uneven_batch_sp`, `multicast_sp`, `node_parallel`, and
+`node_bpp`. The last case previously passed limited checks but is affected by
+the newly discovered AllToAll byte undercount. **No full-model runs are included.**
+Small prerequisite tests exercise FP16/FP8 chunk contents, remainder and empty
+chunks, empty-rank metadata, collective synchronization, and exact byte oracles.
+Use `--list` to inspect the scope without launching anything.
+
+New outputs go under `wrapper/run/robustness_fixes_20261015__<case>__a01/`.
+The previous campaign is never overwritten; its frozen source fingerprints
+correctly prevent resuming it after these code changes. Progress and per-stage
+resources are under `wrapper/profiling/robustness_fixes_20261015/` as above.
+Resume this new round with:
+
+```bash
+python wrapper/tests/validate_outstanding.py --resume robustness_fixes_20261015
+# Add --retry-failed to retry failures into new attempt folders.
+```
+
+The core AllReduce now partitions its last axis into exactly one chunk per
+group member, retaining all remainder elements and zero-width chunks. Empty DP
+ranks retain mapped empty tensor outputs and synchronization, without arithmetic
+or memory instructions. The node adapter retains its coarse aggregate-flow
+timing model but computes exact per-rank ring bytes and no longer subtracts
+AllToAll self-shares twice (WG's network bytes already exclude local traffic). Its new
+`adapter/*.dag.transfers.jsonl` ledger records bytes and packet counts per
+logical transfer (not per packet). `validation/node_source_audit.json` reconciles
+this ledger against source dimensions and actual DAG packets, including bpp=0.
+Core coverage audits now calculate unequal-chunk reads/writes/communication
+separately rather than assuming identical byte totals for every rank.
+
+### Remaining regression round (20 cases)
+
+From the workspace root, launch the remaining plan with:
+
+```bash
+systemd-inhibit --what=sleep:idle \
+  /home/giulio/venv/wse/bin/python -u wrapper/tests/validate_remaining.py \
+  --campaign remaining_20261016
+```
+
+The default matrix runs three node byte-accounting regressions, nine small core
+interaction/scope checks, five iteration-10 checks, then three full-model core
+regressions (baseline, uneven SP=7, empty DP ranks). Full runs require their
+relevant small cases to pass. Optional full FP8/multicast/iteration-10 extensions
+are not included. The original 41-case and seven-case launchers are unchanged
+in scope; this entry point cannot resume campaigns belonging to those plans.
+
+Iteration-10 cases use `decode_last`, length 11 and simplified generation;
+one additional case explicitly selects `decode10` from a complete length-12
+generation. Model-layer selection remains independent of decode iteration.
+
+Preview without launching: `python wrapper/tests/validate_remaining.py --list`.
+Use `--suite small` for only the 17 targeted checks, or `--only F2_full_uneven`
+for that full case plus its small prerequisites. A subset is frozen at creation;
+resuming it does not append the other cases.
+
+Results and one-second memory/runtime profiling go under
+`wrapper/profiling/remaining_20261016/`; each attempt has its own
+`wrapper/run/remaining_20261016__<case>__aNN/<level>/` folder. Existing outputs are
+never overwritten. The same resource limits, serial lock, packetization
+preflight, interruption handling and NoC-config restoration apply as above.
+
+```bash
+systemd-inhibit --what=sleep:idle \
+  /home/giulio/venv/wse/bin/python -u wrapper/tests/validate_remaining.py \
+  --resume remaining_20261016
+# Add --retry-failed to retry failed/blocked cases into new attempt folders.
+```
+
+Do not modify source files during the campaign or run another wrapper/simulator
+job concurrently. Use tmux if the terminal may be closed; `systemd-inhibit`
+prevents sleep, not termination when a terminal closes.
+
 ## Running each step individually
 
 Every stage also works standalone, from its own repo. Paths below are relative
