@@ -1,5 +1,5 @@
-#include <algorithm>
 #include "DirectionalArbiter.h"
+#include <algorithm>
 
 DirectionalArbiter::DirectionalArbiter(RoutingAlgorithm &algo,
                                        const std::string &orderS)
