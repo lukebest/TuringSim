@@ -17,7 +17,7 @@ TraceProtocol::TraceProtocol(const std::string &dagFile, const Graph &g,
       repeat(repeat), _algo(algoc(g)), _arb(arbc(*_algo)), sim(*_arb),
       metrics(1, g, resultsDirectory) {
     loadDag(dagFile);
-    metrics.addName(getName());
+    metrics.protName = getName();
 }
 
 std::string_view TraceProtocol::uidName(int id) const {

@@ -49,11 +49,6 @@ struct Metrics {
     std::vector<double> sumPacketLatencyPerSource;
     std::vector<utils::Cycle> maxPacketLatencyPerSource;
 
-    // animation
-    std::ofstream animationStream;
-    int animationBeginning = 0;
-    int animationEnd = 100;
-
     Metrics(int nLayers, const Graph &g, const std::string &dir)
         : resultsDirectory(dir), g(g) {
         nodeUsage.resize(g.n);
@@ -67,10 +62,10 @@ struct Metrics {
     }
 
     Metrics(int nLayers, const Graph &g, const std::string &dir,
-            const std::string protName)
+            const std::string &protName_)
         : Metrics(nLayers, g, dir) {
-        addName(protName);
-    };
+        protName = protName_;
+    }
 
     auto addPacket(PacketInfo &pinfo) {
         sumPacketLatencyPerSource[pinfo.source] += pinfo.packetLatency;
@@ -94,14 +89,6 @@ struct Metrics {
         minInjectionDelay = std::min(minInjectionDelay, pinfo.injectionDelay);
         maxInjectionDelay = std::max(maxInjectionDelay, pinfo.injectionDelay);
     };
-
-    void addName(const std::string &protName_) {
-        protName = protName_;
-        animationStream =
-            utils::getFileStream((std::filesystem::path(resultsDirectory) /
-                                  ("animation_" + protName))
-                                     .string());
-    }
 
     void writeToFile() {
 

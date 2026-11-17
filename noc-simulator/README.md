@@ -48,7 +48,6 @@ Per run, in the results directory:
 | `<GraphName>` | Topology dump |
 | `statistics_<runName>` | Cycles, packets, network/packet latency, injection delay, deflections, Jain fairness, channel load |
 | `heatmap_<runName>` | Node usage, edge usage per layer, per-source packet latency |
-| `animation_<runName>` | Active packet positions, cycles 0–100 |
 | `trace_timing_<runName>` | `TraceProtocol` only: per op `uid type src dst fireCycle endCycle` |
 | `trace_validation_<runName>` | `TraceProtocol` only: `status PASS\|FAIL`, op counts, violation counters, makespan |
 

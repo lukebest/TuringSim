@@ -20,7 +20,7 @@ ReqRepProtocol::ReqRepProtocol(int nSims, std::vector<int> targetSim,
         _ownersArb.push_back(arbc(*_ownersAlgo[i]));
         sims.emplace_back(*_ownersArb[i]);
     }
-    metrics.addName(getName());
+    metrics.protName = getName();
 }
 
 int ReqRepProtocol::generatePacket(int destination, int source,
@@ -172,30 +172,6 @@ void ReqRepProtocol::run() {
                 }
                 layer++;
             }
-        }
-
-        if (metrics.animationBeginning <= currentCycle &&
-            currentCycle <= metrics.animationEnd) {
-
-            int simDelta = 0;
-            for (auto &sim : sims) {
-                for (auto pid : sim.activePackets) {
-                    int rep = nSims * pid + simDelta;
-                    while (prevInChain[rep] != -1) {
-                        rep = prevInChain[rep];
-                    }
-
-                    metrics.animationStream
-                        << rep << ' ' << sim.packets[pid].source << ' '
-                        << sim.packets[pid].destination << ' ' << simDelta
-                        << ' ' << sim.currentNode[pid] << std::endl;
-                }
-                simDelta++;
-            }
-            metrics.animationStream << "!!!" << std::endl;
-        }
-        if (currentCycle == metrics.animationEnd) {
-            metrics.animationStream.close();
         }
     }
 

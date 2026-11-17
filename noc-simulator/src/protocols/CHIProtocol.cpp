@@ -233,31 +233,6 @@ void CHIProtocol::run() {
                 layer++;
             }
         }
-
-        if (metrics.animationBeginning <= currentCycle &&
-            currentCycle <= metrics.animationEnd) {
-
-            int simDelta = 0;
-            for (auto &simPtr : sims) {
-                const auto &sim = *simPtr;
-                for (auto pid : sim.activePackets) {
-                    int rep = 3 * pid + simDelta;
-                    while (prevInChain[rep] != -1) {
-                        rep = prevInChain[rep];
-                    }
-
-                    metrics.animationStream
-                        << rep << ' ' << sim.packets[pid].source << ' '
-                        << sim.packets[pid].destination << ' ' << simDelta
-                        << ' ' << sim.currentNode[pid] << std::endl;
-                }
-                simDelta++;
-            }
-            metrics.animationStream << "!!!" << std::endl;
-        }
-        if (currentCycle == metrics.animationEnd) {
-            metrics.animationStream.close();
-        }
     }
 
     ASSERT(REQ.generatedPackets == DAT.deliveredPacketsCount,

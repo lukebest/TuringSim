@@ -392,9 +392,7 @@ def get_noc_parameters(results_directory):
     repeats = set()
 
     for file in os.listdir(results_directory):
-        if "statistics" not in file and "animation" not in file:
-            continue
-        if file[-3:] == "dir" or file[-3:] == "mp4":
+        if "statistics" not in file:
             continue
 
         prot, g, algo, arb, gen, rate, repeat = get_noc_file_parameters(file)

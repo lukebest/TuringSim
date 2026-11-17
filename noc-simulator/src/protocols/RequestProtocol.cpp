@@ -85,18 +85,6 @@ void RequestProtocol::run() {
                 metrics.edgeUsage[0][nid][dir]++;
             }
         }
-
-        if (metrics.animationBeginning <= currentCycle &&
-            currentCycle <= metrics.animationEnd) {
-            for (auto pid : sim.activePackets)
-                metrics.animationStream
-                    << pid << ' ' << sim.packets[pid].source << ' '
-                    << sim.packets[pid].destination << ' ' << 0 << ' '
-                    << sim.currentNode[pid] << std::endl;
-            metrics.animationStream << "!!!" << std::endl;
-        }
-        if (currentCycle == metrics.animationEnd)
-            metrics.animationStream.close();
     }
 
     ASSERT(pureDelivered == pureGenerated,

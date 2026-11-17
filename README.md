@@ -4,7 +4,7 @@ This project integrates two existing tools to answer one question: **what does a
 
 ## The NoC simulator (`noc-simulator/`)
 
-A cycle-accurate, **bufferless, deflection-based** Network-on-Chip simulator written in C++17. There are no router buffers: every packet moves one hop per cycle, and contention for an output link is resolved by *deflecting* losing packets onto non-minimal paths. Network behavior under congestion therefore emerges from deflection counts rather than queueing delays. Topology, routing algorithm, arbiter, and traffic are all declared in a config file; outputs are per-run statistics, heatmaps, and animations. See `noc-simulator/README.md` for build, run, and configuration.
+A cycle-accurate, **bufferless, deflection-based** Network-on-Chip simulator written in C++17. There are no router buffers: every packet moves one hop per cycle, and contention for an output link is resolved by *deflecting* losing packets onto non-minimal paths. Network behavior under congestion therefore emerges from deflection counts rather than queueing delays. Topology, routing algorithm, arbiter, and traffic are all declared in a config file; outputs are per-run statistics and heatmaps. See `noc-simulator/README.md` for build, run, and configuration.
 
 ## The WSE workload generator (`wse-workload-generator/`)
 
