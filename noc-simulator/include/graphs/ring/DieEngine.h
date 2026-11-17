@@ -1,0 +1,77 @@
+#ifndef RING_DIE_ENGINE_H
+#define RING_DIE_ENGINE_H
+
+#include "fabric/Kernel.h"
+#include "fabric/Stats.h"
+#include "graphs/ring/Bridge.h"
+#include "graphs/ring/MultiDieTopology.h"
+#include "graphs/ring/RingNet.h"
+#include <map>
+#include <memory>
+#include <vector>
+
+namespace ring {
+
+class MultiRingFabric;
+
+// In-flight bookkeeping shared by all dies of a fabric: flits only carry a
+// raw Transaction*, the owning pointer and the arrival count live here.
+struct InFlight {
+    fabric::TxnPtr txn;
+    std::uint32_t arrived = 0;
+    std::uint32_t total = 0;
+};
+
+// Timing engine of one die: all ring networks (ring x channel x sub-channel),
+// ring bridges (RBRG NI pairs) and device bridges, clocked in the die's NoC
+// clock domain.
+class DieEngine : public fabric::Clocked {
+  public:
+    DieEngine(MultiRingFabric &fab, const DieDef &def, const Mechanisms &mech, FlitPool &pool);
+
+    MultiRingFabric &fabric;
+    const DieDef &def;
+    const MultiRing &mr;
+    const Mechanisms &mech;
+    FlitPool &pool;
+    fabric::ClockDomain domain;
+
+    void evaluate(fabric::Cycle cycle) override;
+    void commit(fabric::Cycle cycle) override;
+
+    RingNet &net(int ring, int ch, int sub) { return *nets_[ring][ch][sub]; }
+    const std::vector<std::unique_ptr<Bridge>> &bridges() const { return bridges_; }
+    Bridge *bridge(std::uint32_t port) const;
+
+    // Local target for a transaction that has to reach `dst` from `srcPort`
+    // on this die (the port itself or a gateway towards dst.die).
+    std::uint32_t localTarget(std::uint32_t srcPort, const fabric::GlobalPortId &dst, int ch,
+                              int &rrCounter) const;
+    InFlight &inflight(const fabric::Transaction *t);
+    void retire(const fabric::Transaction *t);
+    fabric::Tick now() const;
+
+    bool idle() const;
+    std::int64_t staticSlots() const;
+    void collect(fabric::Stats &s, const std::string &prefix) const;
+    void writeLinkLoad(std::ostream &out, std::int64_t cycles) const;
+    std::int64_t cycles = 0;
+
+  private:
+    // nets_[ring][ch][sub]
+    std::vector<std::array<std::vector<std::unique_ptr<RingNet>>, fabric::kChannelCount>> nets_;
+    std::vector<std::unique_ptr<Bridge>> bridges_;
+    std::map<std::uint32_t, Bridge *> bridgeByPort_;
+    // aic3dioAllTgtEn: per ring, remote die -> CS / DOWN masks of gateway NIs
+    std::vector<std::map<int, std::pair<std::uint64_t, std::uint64_t>>> gatewayMask_;
+    std::map<std::uint32_t, int> gatewayPeerDie_;
+    void buildNets();
+    void buildRbrgs();
+    void buildBridges();
+    void expandTargets(Flit &f, int ring) const;
+    friend class MultiRingFabric;
+};
+
+} // namespace ring
+
+#endif

@@ -1,0 +1,16 @@
+# DV200 (die0 bottom + die1..6 top) on the multi-ring fabric, and the same
+# traffic on a grid topology of the deflection engine for comparison.
+# Run from this directory:
+#   ../../build/simulator --results-dir out
+numRepeats 1
+
+MultiRing ../../data/dv200/system.cfg
+Mesh 8 8
+DijkstraRouting
+MinimumAverageArbiter
+NoOpGenerator
+
+# uniform reads, all mechanisms as configured in the export
+FabricProtocol rate=0.2 requests=200 read=0.7 size=256 outstanding=32
+# same traffic with every ring mechanism switched off
+FabricProtocol rate=0.2 requests=200 read=0.7 size=256 outstanding=32 mechanisms=none

@@ -1,0 +1,83 @@
+#ifndef RING_BRIDGE_H
+#define RING_BRIDGE_H
+
+#include "fabric/NocPort.h"
+#include "graphs/ring/Flit.h"
+#include "graphs/ring/MultiRing.h"
+#include <array>
+#include <deque>
+#include <vector>
+
+namespace ring {
+
+class DieEngine;
+class NetworkInterface;
+class InterDieLink;
+
+// Device <-> ring bridge (reference TBridge), 1x1 or 1x2. It is the
+// fabric::NocPort a node binds to: it splits transactions into flits, picks
+// the NI to inject into, reassembles arriving flits and delivers complete
+// transactions to the bound sink. A bridge that is also a die gateway
+// forwards transactions addressed to another die over its InterDieLink.
+class Bridge : public fabric::NocPort {
+  public:
+    Bridge(DieEngine &die, const DeviceAttach &dev, fabric::PortInfo info);
+
+    // NocPort
+    const fabric::PortInfo &info() const override { return info_; }
+    bool canSend(fabric::Channel ch, int sub) const override;
+    bool send(fabric::TxnPtr txn) override;
+    void bindSink(fabric::PortSink *sink) override { sink_ = sink; }
+    double costTo(const fabric::GlobalPortId &dst, fabric::Channel ch) const override;
+
+    // Gateway wiring (one link per gateway bridge).
+    void setLink(InterDieLink *link, int side) {
+        link_ = link;
+        linkSide_ = side;
+    }
+    InterDieLink *link() const { return link_; }
+    bool canAcceptForward(fabric::Channel ch, int sub) const;
+    void acceptForward(fabric::TxnPtr txn); // from the link
+
+    // Die engine phases (die clock).
+    void inject(std::int64_t cycle);  // evaluate: flits -> NIs
+    void drain(std::int64_t cycle);   // commit: NIs -> reassembly -> sink / link
+    bool idle() const;
+
+    const DeviceAttach &dev;
+    // nis[leg][ch][sub]
+    std::vector<std::array<std::vector<NetworkInterface *>, fabric::kChannelCount>> nis;
+
+    std::uint64_t txnsInjected = 0, txnsDelivered = 0, txnsForwarded = 0;
+
+  private:
+    struct Active {
+        fabric::TxnPtr txn;
+        std::uint32_t next = 0, total = 0;
+        std::uint32_t localPort = 0;
+        const Route *route = nullptr;
+    };
+    static constexpr int kMaxSub = fabric::TxStage::kMaxSub;
+    static constexpr std::size_t kFwdDepth = 4;
+    static constexpr std::size_t kOutCap = 2;
+
+    DieEngine &die_;
+    fabric::PortInfo info_;
+    fabric::PortSink *sink_ = nullptr;
+    fabric::TxStage stage_;
+    std::array<std::array<Active, kMaxSub>, fabric::kChannelCount> active_{};
+    std::array<std::array<std::deque<fabric::TxnPtr>, kMaxSub>, fabric::kChannelCount> fwdIn_;
+    std::array<std::array<bool, kMaxSub>, fabric::kChannelCount> lastWasFwd_{};
+    std::array<std::array<int, kMaxSub>, fabric::kChannelCount> niRR_{};
+    std::deque<fabric::TxnPtr> ready_;    // complete, waiting for the sink
+    std::deque<fabric::TxnPtr> toLink_;   // complete, waiting for the link
+    InterDieLink *link_ = nullptr;
+    int linkSide_ = 0;
+
+    bool startNext(int ch, int sub, std::int64_t cycle);
+    int pickNi(Flit *f, int ch, int sub);
+};
+
+} // namespace ring
+
+#endif

@@ -31,6 +31,7 @@ set(SIMULATOR_SOURCES
     src/protocols/ReqRepProtocol.cpp
     src/protocols/RequestProtocol.cpp
     src/protocols/TraceProtocol.cpp
+    src/protocols/FabricProtocol.cpp
     # src/protocols/RTTProtocol.cpp
 
     src/Simulator.cpp
@@ -70,6 +71,28 @@ set(SIMULATOR_SOURCES
     #    src/TrafficLoader.cpp
     src/Utils.cpp
     #    src/DataToCollect.h
+
+    # Composable fabric layer (topology independent)
+    src/fabric/Kernel.cpp
+    src/fabric/Endpoint.cpp
+    src/fabric/Fabric.cpp
+
+    # Multi-ring topology (graphs/ring): static description + timing engine
+    src/graphs/ring/PortConfig.cpp
+    src/graphs/ring/Ring.cpp
+    src/graphs/ring/MultiRing.cpp
+    src/graphs/ring/MultiDieTopology.cpp
+    src/graphs/ring/NetworkInterface.cpp
+    src/graphs/ring/RingNet.cpp
+    src/graphs/ring/Bridge.cpp
+    src/graphs/ring/InterDieLink.cpp
+    src/graphs/ring/DieEngine.cpp
+    src/graphs/ring/MultiRingFabric.cpp
+    src/graphs/ring/policies/Mechanisms.cpp
+    src/graphs/GraphFabric.cpp
+
+    # Reference node models (depend on fabric/ only)
+    src/endpoints/Endpoints.cpp
 )
 
 # Version header for --version flag
@@ -142,4 +165,25 @@ if(BUILD_TESTS)
     endif()
 
     add_subdirectory(tests)
+endif()
+
+# Fabric / multi-ring tests (independent of the legacy GTest suite above).
+option(BUILD_FABRIC_TESTS "Build fabric and multi-ring tests" ON)
+if(BUILD_FABRIC_TESTS)
+    set(FABRIC_LIB_SOURCES ${SIMULATOR_SOURCES})
+    list(REMOVE_ITEM FABRIC_LIB_SOURCES src/main.cpp)
+    add_library(noc_core STATIC ${FABRIC_LIB_SOURCES})
+    get_target_property(SIM_INCLUDES simulator INCLUDE_DIRECTORIES)
+    target_include_directories(noc_core PUBLIC ${SIM_INCLUDES})
+    if(OpenMP_CXX_FOUND)
+        target_link_libraries(noc_core PUBLIC OpenMP::OpenMP_CXX)
+    endif()
+    file(GLOB FABRIC_TEST_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tests/fabric/test_*.cpp)
+    add_executable(fabric_tests ${FABRIC_TEST_SOURCES})
+    target_link_libraries(fabric_tests PRIVATE noc_core)
+    target_compile_definitions(fabric_tests PRIVATE FABRIC_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
+    if(NOT MSVC)
+        target_compile_options(fabric_tests PRIVATE -Wall -Wextra)
+    endif()
+    add_test(NAME fabric_tests COMMAND fabric_tests)
 endif()

@@ -1,0 +1,67 @@
+#ifndef RING_MULTI_RING_FABRIC_H
+#define RING_MULTI_RING_FABRIC_H
+
+#include "fabric/Fabric.h"
+#include "graphs/ring/DieEngine.h"
+#include "graphs/ring/InterDieLink.h"
+#include "graphs/ring/MultiDieTopology.h"
+#include "graphs/ring/policies/Mechanisms.h"
+#include <memory>
+#include <unordered_map>
+#include <vector>
+
+namespace ring {
+
+enum class GatewaySelect { Interleave, Nearest };
+
+// fabric::Fabric implementation for multi-die multi-ring chips (DV200 and any
+// other chip described by a MultiDieTopology). Contains no chip-specific
+// code: everything comes from the system / manyring / port files.
+class MultiRingFabric : public fabric::Fabric {
+  public:
+    MultiRingFabric(std::shared_ptr<const MultiDieTopology> topo, Mechanisms mech,
+                    GatewaySelect gw = GatewaySelect::Interleave);
+    ~MultiRingFabric() override;
+
+    std::string name() const override { return "MultiRing_" + topo_->name; }
+    void elaborate(fabric::SimKernel &k) override;
+    std::vector<fabric::NocPort *> ports() override { return ports_; }
+    std::int64_t inFlight() const override { return inFlight_; }
+    bool quiescent() const override;
+    void collectStats(fabric::Stats &s) const override;
+    void writeDetail(const std::string &dir, const std::string &tag) const override;
+
+    const MultiDieTopology &topology() const { return *topo_; }
+    const Mechanisms &mechanisms() const { return mech_; }
+    GatewaySelect gatewaySelect() const { return gw_; }
+    DieEngine &die(int id);
+    fabric::SimKernel &kernel() const { return *kernel_; }
+    // Gateway bridges of die `d` whose link leads to die `next`.
+    const std::vector<Bridge *> &gateways(int d, int next) const;
+    // Static penalty added to costs that cross a link (fabric cycles).
+    double linkCostHint() const { return linkCostHint_; }
+
+    InFlight &inflight(const fabric::Transaction *t) { return inflight_[t]; }
+    void retire(const fabric::Transaction *t) { inflight_.erase(t); }
+    void onAccepted(const fabric::Transaction &) { inFlight_++; }
+    void onDelivered(const fabric::Transaction &) { inFlight_--; }
+    std::int64_t liveFlits() const { return pool_.live(); }
+
+  private:
+    std::shared_ptr<const MultiDieTopology> topo_;
+    Mechanisms mech_;
+    GatewaySelect gw_;
+    FlitPool pool_;
+    std::vector<std::unique_ptr<DieEngine>> dies_;
+    std::vector<std::unique_ptr<InterDieLink>> links_;
+    std::vector<fabric::NocPort *> ports_;
+    std::map<std::pair<int, int>, std::vector<Bridge *>> gateways_;
+    std::unordered_map<const fabric::Transaction *, InFlight> inflight_;
+    std::int64_t inFlight_ = 0;
+    double linkCostHint_ = 0;
+    fabric::SimKernel *kernel_ = nullptr;
+};
+
+} // namespace ring
+
+#endif

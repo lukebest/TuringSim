@@ -1,0 +1,159 @@
+#include "graphs/ring/MultiDieTopology.h"
+#include "Utils.h"
+#include <filesystem>
+#include <fstream>
+#include <queue>
+#include <sstream>
+#include <stdexcept>
+
+namespace fs = std::filesystem;
+
+namespace ring {
+
+namespace {
+
+std::vector<std::uint32_t> parsePorts(const std::string &s, const std::string &ctx) {
+    std::vector<std::uint32_t> out;
+    std::stringstream ss(s);
+    std::string item;
+    while (std::getline(ss, item, ',')) {
+        try {
+            out.push_back(static_cast<std::uint32_t>(std::stoul(item, nullptr, 0)));
+        } catch (const std::exception &) {
+            throw std::runtime_error(ctx + ": bad port '" + item + "'");
+        }
+    }
+    if (out.empty()) throw std::runtime_error(ctx + ": empty port list");
+    return out;
+}
+
+} // namespace
+
+std::shared_ptr<MultiDieTopology> MultiDieTopology::load(const std::string &path) {
+    auto t = std::make_shared<MultiDieTopology>();
+    t->origin = path;
+    const fs::path dir = fs::path(path).parent_path();
+    t->name = fs::absolute(dir).filename().string();
+    std::ifstream in(path);
+    if (!in.is_open()) throw std::runtime_error("cannot open system file " + path);
+    std::map<std::string, std::shared_ptr<const MultiRing>> cache;
+    std::string line;
+    int lineNo = 0;
+    while (std::getline(in, line)) {
+        lineNo++;
+        auto hash = line.find('#');
+        if (hash != std::string::npos) line = line.substr(0, hash);
+        std::istringstream ss(line);
+        std::string key;
+        if (!(ss >> key)) continue;
+        const std::string ctx = path + ":" + std::to_string(lineNo);
+        if (key == "die") {
+            DieDef d;
+            std::string mr, policy, flag;
+            if (!(ss >> d.id >> d.name >> mr >> d.nocGHz >> d.flitBytes >> policy))
+                throw std::runtime_error(ctx + ": die <id> <name> <manyring> <GHz> <flitBytes> <dv200|any> [top]");
+            while (ss >> flag) {
+                if (flag == "top") d.topDie = true;
+                else throw std::runtime_error(ctx + ": unknown die flag '" + flag + "'");
+            }
+            if (policy != "dv200" && policy != "any")
+                throw std::runtime_error(ctx + ": two-hop policy must be dv200 or any");
+            d.manyring = (dir / mr).string();
+            const std::string cacheKey = d.manyring + "|" + policy;
+            if (!cache.count(cacheKey))
+                cache[cacheKey] = MultiRing::load(d.manyring,
+                                                  policy == "dv200" ? TwoHopPolicy::DV200 : TwoHopPolicy::Any);
+            d.mr = cache[cacheKey];
+            for (auto &o : t->dies)
+                if (o.id == d.id) throw std::runtime_error(ctx + ": duplicate die id");
+            t->dies.push_back(d);
+        } else if (key == "link") {
+            LinkDef l;
+            std::string pa, pb;
+            if (!(ss >> l.name >> l.die[0] >> pa >> l.die[1] >> pb))
+                throw std::runtime_error(ctx + ": link <name> <dieA> <ports> <dieB> <ports>");
+            l.ports[0] = parsePorts(pa, ctx);
+            l.ports[1] = parsePorts(pb, ctx);
+            t->links.push_back(l);
+        } else if (key == "linkparam") {
+            LinkParams &p = t->linkParams;
+            if (!(ss >> p.ghz >> p.latency >> p.bytesPerCycle >> p.depth >> p.beatBytes))
+                throw std::runtime_error(ctx + ": linkparam <GHz> <latency> <bytesPerCycle> <depth> <beatBytes>");
+        } else if (key == "role") {
+            std::string kind, role;
+            if (!(ss >> kind >> role)) throw std::runtime_error(ctx + ": role <device kind> <role>");
+            t->roles[kind] = fabric::roleFromString(role);
+        } else if (key == "mechanisms") {
+            std::getline(ss, t->mechanisms);
+            t->mechanisms = utils::trim(t->mechanisms);
+        } else {
+            throw std::runtime_error(ctx + ": unknown key '" + key + "'");
+        }
+    }
+    if (t->dies.empty()) throw std::runtime_error(path + ": no dies");
+
+    // Validate links against die topologies.
+    for (auto &l : t->links)
+        for (int s = 0; s < 2; s++) {
+            const DieDef &d = t->die(l.die[s]);
+            for (auto p : l.ports[s])
+                if (!d.mr->device(p))
+                    throw std::runtime_error(path + ": link " + l.name + " uses unknown port on die " +
+                                             std::to_string(d.id));
+        }
+
+    // All-pairs next hop via BFS.
+    const int n = static_cast<int>(t->dies.size());
+    t->next_.assign(n, std::vector<int>(n, -1));
+    for (int s = 0; s < n; s++) {
+        std::vector<int> prev(n, -1);
+        std::vector<bool> seen(n, false);
+        std::queue<int> q;
+        q.push(s);
+        seen[s] = true;
+        while (!q.empty()) {
+            int u = q.front();
+            q.pop();
+            for (auto &l : t->links) {
+                int a = t->dieIndex(l.die[0]), b = t->dieIndex(l.die[1]);
+                int v = a == u ? b : (b == u ? a : -1);
+                if (v < 0 || seen[v]) continue;
+                seen[v] = true;
+                prev[v] = u;
+                q.push(v);
+            }
+        }
+        for (int dst = 0; dst < n; dst++) {
+            if (dst == s || !seen[dst]) continue;
+            int v = dst;
+            while (prev[v] != s) v = prev[v];
+            t->next_[s][dst] = t->dies[v].id;
+        }
+    }
+    return t;
+}
+
+int MultiDieTopology::dieIndex(int id) const {
+    for (std::size_t i = 0; i < dies.size(); i++)
+        if (dies[i].id == id) return static_cast<int>(i);
+    throw std::runtime_error(origin + ": unknown die " + std::to_string(id));
+}
+
+const DieDef &MultiDieTopology::die(int id) const { return dies[dieIndex(id)]; }
+
+int MultiDieTopology::nextHop(int from, int to) const {
+    if (from == to) return from;
+    int n = next_[dieIndex(from)][dieIndex(to)];
+    if (n < 0) throw std::runtime_error("no die path from " + std::to_string(from) + " to " + std::to_string(to));
+    return n;
+}
+
+std::vector<int> MultiDieTopology::linksBetween(int a, int b) const {
+    std::vector<int> out;
+    for (std::size_t i = 0; i < links.size(); i++)
+        if ((links[i].die[0] == a && links[i].die[1] == b) || (links[i].die[0] == b && links[i].die[1] == a))
+            out.push_back(static_cast<int>(i));
+    return out;
+}
+
+} // namespace ring

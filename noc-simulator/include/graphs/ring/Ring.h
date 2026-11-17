@@ -1,0 +1,58 @@
+#ifndef RING_RING_H
+#define RING_RING_H
+
+#include "graphs/ring/RingTypes.h"
+#include <array>
+#include <cstdint>
+#include <map>
+#include <string>
+#include <vector>
+
+namespace ring {
+
+// Static description of one ring for one channel: cross stations, links,
+// shortest paths and ring-level mechanism parameters. Parsed from the ESL
+// Network_parameter files:
+//   Network_parameter_common.csv, Network_parameter<N>.csv,
+//   Network_parameter<N>.csv_<Req|Rsp|Snp|Dat>   (later files override)
+struct RingParams {
+    int csNum = 0;
+    Topology topology = Topology::HalfRing;
+    std::vector<int> nodeIds;      // ring order (position -> cs id)
+    std::vector<int> posOf;        // cs id -> position
+    // linkLatency[cs][CC|CW]: cycles to the CC (left) / CW (right) neighbour
+    std::vector<std::array<int, kDirs>> linkLatency;
+    std::vector<std::vector<int>> weight;  // routing weight graph
+    std::vector<std::vector<int>> dist;    // shortest weighted distance
+    std::vector<std::vector<int>> nextHop; // Floyd next node
+    std::vector<std::map<int, int>> neighbourPort; // [cs][neighbour] -> port (0 CC / 1 CW)
+    std::vector<int> circleDirection;      // direction used for "same CS" targets
+    std::vector<std::vector<int>> routeDir;// [src][dst] -> CC/CW
+    int oneCycleLatency = 0;               // e-tag timing base (sum of CC link latencies)
+
+    // ---- ring-level mechanism parameters
+    int etagReserveCycle = 0;
+    int etagMaxReserveSlots = 1;
+    bool reservedChangeRingSlot = false;
+    int changeRingSlotNum = 2;
+    std::vector<int> staLeafTagCc, staLeafTagCw;
+    bool dynLeafTagEn = false;
+    int dynLeafTagWindow = 0;
+    std::vector<int> dynLeafTagTh, dynLeafTagNum;
+    bool flowCtrlEn = false;
+    int flowCtrlStaticRate = 128;
+    int flowCtrlCredit = 4;
+    std::array<std::uint64_t, 2> flowCtrlStaticCs{{0, 0}}; // UP / DOWN NI masks
+    int inoutStatWinSize = 64;
+    int inoutStatWinNum = 2;
+
+    // Load for ring file `base` (".../Network_parameterN.csv") and channel
+    // suffix ("Req", "Rsp", "Snp", "Dat"). `common` may be empty / missing.
+    static RingParams load(const std::string &common, const std::string &base,
+                           const std::string &channelSuffix);
+    void finalize(); // Floyd + derived tables; called by load()
+};
+
+} // namespace ring
+
+#endif

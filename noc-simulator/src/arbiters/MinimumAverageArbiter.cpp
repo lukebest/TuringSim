@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "MinimumAverageArbiter.h"
 #include "Utils.h"
 

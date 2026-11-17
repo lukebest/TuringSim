@@ -61,6 +61,7 @@ experiments/                 reqrep_sweep/ example sweep
 verify/                      verify_xy.cpp (external XY-optimality checker)
 plans/                       assumptions.txt (RTT design notes), todo.txt (original goals)
 tests/                       STALE — targets the legacy API, won't compile
+tests/fabric/                fabric / multi-ring tests (build/fabric_tests)
 ```
 
 ---
@@ -321,3 +322,28 @@ Interfaces to implement:
 - **`DijkstraRoutingThresholdPropagation::clear()` does not reset weights** (it's a debug dump).
 - **Legacy traps:** `src/legacy_topology/` and `include/PacketScheduler.h` will not compile (missing `Traffic.h`, `SimulatorTypes.h`, old `Graph` API). `tests/` will not compile. Do not "fix" them unless restoring the old design is the actual goal.
 - **Animation window** is cycles [0,100] by default (`Metrics::animationBeginning/End`) and is not config-driven.
+
+## 9. Composable fabric layer and multi-ring (DV200) topology
+
+Added alongside the engine above; nothing in sections 1-8 changed. Full
+description: `docs/DV200_IMPLEMENTATION.md`.
+
+- `include/fabric/`: topology-independent node interface. `SimKernel`
+  (multi-clock + events, two-phase evaluate/commit), `Transaction`
+  (CHI-style REQ/RSP/SNP/DAT), `NocPort` (credit send / sink delivery),
+  `CycleEndpoint` (cycle-accurate nodes) and `TlmEndpoint` (transaction-level
+  nodes), `Fabric`. Node models include only these headers.
+- `include/graphs/ring/`: multi-ring topology at the same level as Mesh/Torus:
+  ESL loaders (`manyring.csv`, `Network_parameter*.csv`, `port_*.toml`,
+  `system.cfg`), routing (0/1/2-hop), and a separate ring timing engine
+  (cross stations, NIs, ring bridges, device bridges, 3DIO links) with the
+  i-tag / e-tag / L1-L2 swap / cbusy / leaf-tag / flow-control mechanisms in
+  `policies/`. It does not use `Simulator`, `Arbiter` or `RoutingAlgorithm`.
+- `include/graphs/GraphFabric.h`: the same `Fabric` interface over the
+  existing engine (one `Simulator` per channel), so traffic written against
+  `fabric/` runs on Mesh/Torus/TileGraph/Graph too.
+- Config: `MultiRing <system.cfg>` (topology) and `FabricProtocol key=value...`
+  (traffic; grid topologies also need `NoOpGenerator`). Example:
+  `experiments/dv200/config.txt`; DV200 data: `data/dv200/`.
+- Tests: `build/fabric_tests` (`tests/fabric/`, no external dependencies,
+  option `BUILD_FABRIC_TESTS`, ON by default).

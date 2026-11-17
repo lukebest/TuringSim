@@ -1,0 +1,283 @@
+#include "graphs/ring/DieEngine.h"
+#include "Utils.h"
+#include "graphs/ring/MultiRingFabric.h"
+#include <iomanip>
+#include <limits>
+#include <sstream>
+
+namespace ring {
+
+using fabric::Channel;
+
+DieEngine::DieEngine(MultiRingFabric &fab, const DieDef &d, const Mechanisms &m, FlitPool &p)
+    : fabric(fab), def(d), mr(*d.mr), mech(m), pool(p) {
+    buildNets();
+    buildRbrgs();
+    buildBridges();
+    for (auto &ring : nets_)
+        for (auto &ch : ring)
+            for (auto &n : ch) n->finalizeNis();
+}
+
+void DieEngine::buildNets() {
+    nets_.resize(mr.ringCnt);
+    for (int r = 0; r < mr.ringCnt; r++)
+        for (int ch = 0; ch < fabric::kChannelCount; ch++)
+            for (int sub = 0; sub < mr.subCnt[ch]; sub++) {
+                nets_[r][ch].push_back(std::make_unique<RingNet>(mr, r, static_cast<Channel>(ch), sub, def.id,
+                                                                 def.topDie, mech, pool));
+                if (mr.aic3dioAllTgtEn)
+                    nets_[r][ch].back()->expandTargets = [this](Flit &f, int ringId) { expandTargets(f, ringId); };
+            }
+}
+
+void DieEngine::buildRbrgs() {
+    for (const ConnectPointDef &cp : mr.connectPoints) {
+        auto cfgA = mr.portConfigs.at(cp.cfgA);
+        auto cfgB = mr.portConfigs.at(cp.cfgB);
+        for (int ch = 0; ch < fabric::kChannelCount; ch++) {
+            std::vector<NetworkInterface *> datA, datB, rspA, rspB;
+            for (int sub = 0; sub < mr.subCnt[ch]; sub++) {
+                const Channel c = static_cast<Channel>(ch);
+                NetworkInterface *a = net(cp.a.ring, ch, sub).addNi(cp.a.cs, cp.a.slot, (*cfgA)[c], DeviceKind::RBRG, 0, true);
+                NetworkInterface *b = net(cp.b.ring, ch, sub).addNi(cp.b.cs, cp.b.slot, (*cfgB)[c], DeviceKind::RBRG, 0, true);
+                a->peer = b;
+                b->peer = a;
+            }
+        }
+        // RSP NIs read the eject-cbusy of the DAT NIs at the same location.
+        for (int sub = 0; sub < mr.subCnt[fabric::idx(Channel::RSP)]; sub++)
+            for (const NiAddr &ad : {cp.a, cp.b}) {
+                NetworkInterface *rsp = net(ad.ring, fabric::idx(Channel::RSP), sub).cs(ad.cs).ni[ad.slot];
+                for (int ds = 0; ds < mr.subCnt[fabric::idx(Channel::DAT)]; ds++)
+                    rsp->datPeers.push_back(net(ad.ring, fabric::idx(Channel::DAT), ds).cs(ad.cs).ni[ad.slot]);
+            }
+    }
+}
+
+void DieEngine::buildBridges() {
+    const MultiDieTopology &topo = fabric.topology();
+    for (const DeviceAttach &d : mr.devices) {
+        fabric::PortInfo info;
+        info.id = {def.id, d.portId};
+        std::ostringstream nm;
+        nm << "die" << def.id << '.' << d.kind << ".0x" << std::hex << d.portId;
+        info.name = nm.str();
+        info.deviceType = d.kind;
+        auto rit = topo.roles.find(d.kind);
+        info.role = rit == topo.roles.end() ? fabric::Role::Other : rit->second;
+        info.flitBytes = static_cast<std::uint32_t>(def.flitBytes);
+        for (int ch = 0; ch < fabric::kChannelCount; ch++) info.subChannels[ch] = mr.subCnt[ch];
+        auto b = std::make_unique<Bridge>(*this, d, info);
+        auto cfg = mr.portConfigs.at(d.cfgPath);
+        b->nis.resize(d.legs.size());
+        for (std::size_t leg = 0; leg < d.legs.size(); leg++) {
+            for (int ch = 0; ch < fabric::kChannelCount; ch++) {
+                const NiAddr &ad = d.legs[leg][ch];
+                for (int sub = 0; sub < mr.subCnt[ch]; sub++) {
+                    NetworkInterface *ni = net(ad.ring, ch, sub).addNi(ad.cs, ad.slot, (*cfg)[static_cast<Channel>(ch)],
+                                                                       d.deviceKind, d.portId, false);
+                    auto g = mr.groupOfPort.find(d.portId);
+                    if (g != mr.groupOfPort.end()) {
+                        ni->isGroupPort = true;
+                        ni->groupId = g->second;
+                    }
+                    b->nis[leg][ch].push_back(ni);
+                }
+            }
+            for (NetworkInterface *rsp : b->nis[leg][fabric::idx(Channel::RSP)])
+                rsp->datPeers = b->nis[leg][fabric::idx(Channel::DAT)];
+        }
+        bridgeByPort_[d.portId] = b.get();
+        bridges_.push_back(std::move(b));
+    }
+}
+
+Bridge *DieEngine::bridge(std::uint32_t port) const {
+    auto it = bridgeByPort_.find(port);
+    return it == bridgeByPort_.end() ? nullptr : it->second;
+}
+
+fabric::Tick DieEngine::now() const { return fabric.kernel().now(); }
+
+InFlight &DieEngine::inflight(const fabric::Transaction *t) { return fabric.inflight(t); }
+void DieEngine::retire(const fabric::Transaction *t) { fabric.retire(t); }
+
+std::uint32_t DieEngine::localTarget(std::uint32_t srcPort, const fabric::GlobalPortId &dst, int ch, int &) const {
+    if (dst.die == def.id) {
+        if (!mr.device(dst.port))
+            throw std::runtime_error("die " + std::to_string(def.id) + " has no port " + dst.str());
+        return dst.port;
+    }
+    const int next = fabric.topology().nextHop(def.id, dst.die);
+    const auto &gws = fabric.gateways(def.id, next);
+    if (gws.empty())
+        throw std::runtime_error("die " + std::to_string(def.id) + " has no gateway towards die " + std::to_string(next));
+    const Channel c = static_cast<Channel>(ch);
+    auto cost = [&](const Bridge *g) {
+        const Route &r = mr.route(c, srcPort, g->dev.portId);
+        return r.reachable ? r.priDist[r.selectId] : std::numeric_limits<int>::max();
+    };
+    // Gateways are grouped by link; Interleave spreads destinations over the
+    // links (the reference uses DAW address interleaving), Nearest takes the
+    // closest gateway. Inside a link the nearest reachable port wins.
+    std::vector<const InterDieLink *> linkOrder;
+    for (const Bridge *g : gws)
+        if (std::find(linkOrder.begin(), linkOrder.end(), g->link()) == linkOrder.end())
+            linkOrder.push_back(g->link());
+    const Bridge *best = nullptr;
+    int bestCost = std::numeric_limits<int>::max();
+    if (fabric.gatewaySelect() == GatewaySelect::Interleave) {
+        const std::size_t n = linkOrder.size();
+        const std::size_t first = (dst.port + static_cast<std::uint32_t>(dst.die) * 7u) % n;
+        for (std::size_t k = 0; k < n && !best; k++) {
+            const InterDieLink *l = linkOrder[(first + k) % n];
+            for (const Bridge *g : gws) {
+                if (g->link() != l) continue;
+                int cst = cost(g);
+                if (cst < bestCost) {
+                    bestCost = cst;
+                    best = g;
+                }
+            }
+            if (bestCost == std::numeric_limits<int>::max()) best = nullptr;
+        }
+    } else {
+        for (const Bridge *g : gws) {
+            int cst = cost(g);
+            if (cst < bestCost) {
+                bestCost = cst;
+                best = g;
+            }
+        }
+    }
+    if (!best || bestCost == std::numeric_limits<int>::max())
+        throw std::runtime_error("die " + std::to_string(def.id) + ": no reachable gateway from port " +
+                                 std::to_string(srcPort) + " towards die " + std::to_string(next));
+    return best->dev.portId;
+}
+
+void DieEngine::expandTargets(Flit &f, int ringId) const {
+    // Reference aic3dioAllTgtEn: a non-DAT flit heading for a gateway on this
+    // ring may leave through any gateway on this ring that serves the same
+    // remote die.
+    if (!f.txn || f.txn->channel == Channel::DAT || f.txn->dst.die == def.id) return;
+    auto gp = gatewayPeerDie_.find(f.localPort);
+    if (gp == gatewayPeerDie_.end()) return;
+    if (mr.distOfRingToPort(ringId, f.localPort) != 1) return;
+    auto it = gatewayMask_[ringId].find(gp->second);
+    if (it == gatewayMask_[ringId].end()) return;
+    f.tgtCs |= it->second.first;
+    f.tgtAllCs |= it->second.first;
+    f.tgtPort |= it->second.second;
+}
+
+void DieEngine::evaluate(fabric::Cycle cycle) {
+    cycles = cycle + 1;
+    for (auto &ring : nets_)
+        for (auto &ch : ring)
+            for (auto &n : ch) n->evaluate(cycle);
+}
+
+void DieEngine::commit(fabric::Cycle cycle) {
+    for (auto &ring : nets_)
+        for (auto &ch : ring)
+            for (auto &n : ch) n->commitHighway(cycle);
+    for (auto &b : bridges_) b->drain(cycle);
+    for (auto &b : bridges_) b->inject(cycle);
+    for (auto &ring : nets_)
+        for (auto &ch : ring)
+            for (auto &n : ch) n->commitNis(cycle);
+}
+
+bool DieEngine::idle() const {
+    for (auto &b : bridges_)
+        if (!b->idle()) return false;
+    for (auto &ring : nets_)
+        for (auto &ch : ring)
+            for (auto &n : ch)
+                if (n->awake()) return false;
+    return true;
+}
+
+std::int64_t DieEngine::staticSlots() const {
+    std::int64_t n = 0;
+    for (auto &ring : nets_)
+        for (auto &ch : ring)
+            for (auto &net : ch) n += net->staticSlots;
+    return n;
+}
+
+void DieEngine::collect(fabric::Stats &s, const std::string &pre) const {
+    std::uint64_t inj = 0, ej = 0, ejFail = 0, itagI = 0, itagR = 0, itagC = 0, etagT = 0, etagG = 0, etagH = 0,
+                  etagTo = 0, l1E = 0, l1C = 0, l2E = 0, l2C = 0, cb = 0, fcB = 0, leafS = 0, leafC = 0, l2M = 0;
+    std::uint64_t busy = 0, vbusy = 0, slots = 0;
+    for (auto &ring : nets_)
+        for (auto &ch : ring)
+            for (auto &n : ch) {
+                inj += n->injections;
+                ej += n->ejections;
+                ejFail += n->ejectFailures;
+                leafS += n->leafSet;
+                leafC += n->leafCleared;
+                l2M += n->l2Marked;
+                for (int c = 0; c < n->csCount(); c++) {
+                    const CrossStation &x = n->cs(c);
+                    itagI += x.itagIssued;
+                    itagR += x.itagReplaced;
+                    itagC += x.itagCancelled;
+                    busy += x.busy[0] + x.busy[1];
+                    vbusy += x.validBusy[0] + x.validBusy[1];
+                    slots += 2;
+                }
+                for (auto &ni : n->nis()) {
+                    etagT += ni->reserve.tagsIssued;
+                    etagG += ni->reserve.grants;
+                    etagH += ni->reserve.hits;
+                    etagTo += ni->reserve.timeouts;
+                    l1E += ni->swap.l1Entries;
+                    l1C += ni->swap.l1Cycles;
+                    l2E += ni->swap.l2Entries;
+                    l2C += ni->swap.l2Cycles;
+                    cb += ni->cbusy.marks;
+                    fcB += ni->fc.blocked;
+                }
+            }
+    s.set(pre + "Cycles", static_cast<double>(cycles));
+    s.set(pre + "FlitInjections", static_cast<double>(inj));
+    s.set(pre + "FlitEjections", static_cast<double>(ej));
+    s.set(pre + "EjectFailures", static_cast<double>(ejFail));
+    s.set(pre + "HighwayUtilization", cycles && slots ? static_cast<double>(busy) / (slots * cycles) : 0.0);
+    s.set(pre + "HighwayValidUtilization", cycles && slots ? static_cast<double>(vbusy) / (slots * cycles) : 0.0);
+    s.set(pre + "ItagIssued", static_cast<double>(itagI));
+    s.set(pre + "ItagReplaced", static_cast<double>(itagR));
+    s.set(pre + "ItagCancelled", static_cast<double>(itagC));
+    s.set(pre + "EtagTags", static_cast<double>(etagT));
+    s.set(pre + "EtagGrants", static_cast<double>(etagG));
+    s.set(pre + "EtagHits", static_cast<double>(etagH));
+    s.set(pre + "EtagTimeouts", static_cast<double>(etagTo));
+    s.set(pre + "L1SwapEntries", static_cast<double>(l1E));
+    s.set(pre + "L1SwapCycles", static_cast<double>(l1C));
+    s.set(pre + "L2SwapEntries", static_cast<double>(l2E));
+    s.set(pre + "L2SwapCycles", static_cast<double>(l2C));
+    s.set(pre + "L2SwapMarkedFlits", static_cast<double>(l2M));
+    s.set(pre + "CbusyMarks", static_cast<double>(cb));
+    s.set(pre + "FlowCtrlBlocks", static_cast<double>(fcB));
+    s.set(pre + "LeafTagsSet", static_cast<double>(leafS));
+    s.set(pre + "LeafTagsCleared", static_cast<double>(leafC));
+}
+
+void DieEngine::writeLinkLoad(std::ostream &out, std::int64_t cyc) const {
+    for (int r = 0; r < static_cast<int>(nets_.size()); r++)
+        for (int ch = 0; ch < fabric::kChannelCount; ch++)
+            for (auto &n : nets_[r][ch])
+                for (int c = 0; c < n->csCount(); c++) {
+                    const CrossStation &x = n->cs(c);
+                    for (int d = 0; d < kDirs; d++)
+                        out << def.id << ',' << r << ',' << fabric::channelName(static_cast<Channel>(ch)) << ','
+                            << n->sub << ',' << c << ',' << dirName(d) << ',' << x.busy[d] << ',' << x.validBusy[d]
+                            << ',' << (cyc ? static_cast<double>(x.validBusy[d]) / cyc : 0.0) << '\n';
+                }
+}
+
+} // namespace ring

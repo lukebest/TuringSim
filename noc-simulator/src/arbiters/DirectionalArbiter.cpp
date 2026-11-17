@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "DirectionalArbiter.h"
 
 DirectionalArbiter::DirectionalArbiter(RoutingAlgorithm &algo,

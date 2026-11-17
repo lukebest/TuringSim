@@ -1,0 +1,228 @@
+#include "graphs/ring/Bridge.h"
+#include "Utils.h"
+#include "graphs/ring/DieEngine.h"
+#include "graphs/ring/InterDieLink.h"
+#include "graphs/ring/MultiRingFabric.h"
+#include "graphs/ring/NetworkInterface.h"
+#include <limits>
+
+namespace ring {
+
+using fabric::Channel;
+using fabric::TxnPtr;
+
+Bridge::Bridge(DieEngine &die, const DeviceAttach &d, fabric::PortInfo info)
+    : dev(d), die_(die), info_(std::move(info)) {}
+
+bool Bridge::canSend(Channel ch, int sub) const {
+    if (sub < 0 || sub >= die_.mr.subCnt[fabric::idx(ch)]) return false;
+    return stage_.empty(ch, sub);
+}
+
+bool Bridge::send(TxnPtr txn) {
+    ASSERT(txn, "send(nullptr)");
+    if (!canSend(txn->channel, txn->subChannel)) return false;
+    ASSERT(txn->src == info_.id, "transaction src " << txn->src.str() << " sent through port " << info_.id.str());
+    if (txn->id == 0) txn->id = die_.fabric.newTxnId();
+    const fabric::Tick now = die_.now();
+    if (txn->created < 0) txn->created = now;
+    die_.fabric.onAccepted(*txn);
+    stage_.put(std::move(txn), now);
+    return true;
+}
+
+double Bridge::costTo(const fabric::GlobalPortId &dst, Channel ch) const {
+    int rr = 0;
+    std::uint32_t tgt;
+    try {
+        tgt = die_.localTarget(dev.portId, dst, fabric::idx(ch), rr);
+    } catch (const std::exception &) {
+        return -1;
+    }
+    const Route &r = die_.mr.route(ch, dev.portId, tgt);
+    if (!r.reachable) return -1;
+    double c = r.priDist[r.selectId];
+    if (dst.die != die_.def.id) c += die_.fabric.linkCostHint();
+    return c;
+}
+
+bool Bridge::canAcceptForward(Channel ch, int sub) const {
+    return fwdIn_[fabric::idx(ch)][sub].size() < kFwdDepth;
+}
+
+void Bridge::acceptForward(TxnPtr txn) {
+    ASSERT(canAcceptForward(txn->channel, txn->subChannel), "forward queue overflow");
+    fwdIn_[fabric::idx(txn->channel)][txn->subChannel].push_back(std::move(txn));
+}
+
+bool Bridge::startNext(int ch, int sub, std::int64_t) {
+    const fabric::Tick now = die_.now();
+    const TxnPtr *staged = stage_.peek(static_cast<Channel>(ch), sub, now);
+    auto &fq = fwdIn_[ch][sub];
+    bool useFwd;
+    if (staged && !fq.empty()) useFwd = !lastWasFwd_[ch][sub];
+    else if (staged) useFwd = false;
+    else if (!fq.empty()) useFwd = true;
+    else return false;
+    lastWasFwd_[ch][sub] = useFwd;
+
+    TxnPtr t;
+    if (useFwd) {
+        t = std::move(fq.front());
+        fq.pop_front();
+    } else {
+        t = stage_.take(static_cast<Channel>(ch), sub);
+    }
+    Active &a = active_[ch][sub];
+    int rr = 0;
+    a.localPort = die_.localTarget(dev.portId, t->dst, ch, rr);
+    a.route = &die_.mr.route(static_cast<Channel>(ch), dev.portId, a.localPort);
+    if (!a.route->reachable)
+        throw std::runtime_error("no ring route on die " + std::to_string(die_.def.id) + " from port " +
+                                 std::to_string(dev.portId) + " to port " + std::to_string(a.localPort) +
+                                 " for " + fabric::channelName(static_cast<Channel>(ch)));
+    const std::uint32_t fb = static_cast<std::uint32_t>(die_.def.flitBytes);
+    a.total = ch == fabric::idx(Channel::DAT) ? std::max<std::uint32_t>(1, (t->sizeBytes + fb - 1) / fb) : 1;
+    a.next = 0;
+    if (t->injected < 0) t->injected = now;
+    InFlight &st = die_.inflight(t.get());
+    st.txn = t;
+    st.arrived = 0;
+    st.total = a.total;
+    a.txn = std::move(t);
+    return true;
+}
+
+int Bridge::pickNi(Flit *f, int ch, int sub) {
+    const int legs = static_cast<int>(nis.size());
+    if (legs == 1) return 0;
+    const Route &r = *f->route;
+    std::array<int, 2> shortLen{{std::numeric_limits<int>::max(), std::numeric_limits<int>::max()}};
+    int pathCnt = 0, preferred = -1;
+    for (int j = 0; j < legs; j++) {
+        NetworkInterface *ni = nis[j][ch][sub];
+        bool match = false;
+        for (std::size_t i = 0; i < r.paths.size(); i++) {
+            const RouteNode &n = r.paths[i][0];
+            if (n.ring == ni->net.ring && n.cs == ni->cs && n.slot == ni->slot) {
+                match = true;
+                shortLen[j] = std::min(shortLen[j], r.priDist[i]);
+                if (static_cast<int>(i) == f->routeSelect) preferred = j;
+            }
+        }
+        if (match) pathCnt++;
+    }
+    ASSERT(pathCnt > 0 && preferred >= 0, "no bridge leg on the route");
+    const PortParams &p0 = nis[0][ch][sub]->cfg;
+    int pick = preferred;
+    if (pathCnt == 1 || (!p0.dualRingRouteFlag && !p0.dualRingRRFlag)) {
+        NetworkInterface *ni = nis[pick][ch][sub];
+        NetworkInterface *other = nis[pick ^ 1][ch][sub];
+        if (ni->cfg.adaptRouteFlag &&
+            ni->creditNum() + ni->cfg.adaptBridgeThreshold * ni->cfg.splitBufferDepth < other->creditNum())
+            pick ^= 1;
+        return pick;
+    }
+    if (p0.dualRingRouteFlag) {
+        NetworkInterface *pref = nis[preferred][ch][sub];
+        NetworkInterface *oth = nis[preferred ^ 1][ch][sub];
+        if (pref->creditNum() <= p0.dualRingLowCrd && oth->creditNum() >= nis[1][ch][sub]->cfg.dualRingHighCrd)
+            pick = preferred ^ 1;
+    }
+    if (p0.dualRingRRFlag) {
+        if (shortLen[0] == shortLen[1]) pick = niRR_[ch][sub];
+        niRR_[ch][sub] = (pick + 1) % legs;
+    }
+    NetworkInterface *cur = nis[pick][ch][sub];
+    int best = std::numeric_limits<int>::max();
+    for (std::size_t i = 0; i < r.paths.size(); i++) {
+        const RouteNode &n = r.paths[i][0];
+        if (n.ring == cur->net.ring && n.cs == cur->cs && n.slot == cur->slot && r.priDist[i] < best) {
+            f->routeSelect = static_cast<int>(i);
+            best = r.priDist[i];
+        }
+    }
+    return pick;
+}
+
+void Bridge::inject(std::int64_t cycle) {
+    for (int ch = 0; ch < fabric::kChannelCount; ch++) {
+        for (int sub = 0; sub < die_.mr.subCnt[ch]; sub++) {
+            Active &a = active_[ch][sub];
+            if (!a.txn && !startNext(ch, sub, cycle)) continue;
+            Flit *f = die_.pool.alloc();
+            f->txn = a.txn.get();
+            f->seq = a.next;
+            f->total = a.total;
+            f->route = a.route;
+            f->routeSelect = a.route->selectId;
+            f->routerLevel = 0;
+            f->localPort = a.localPort;
+            const int leg = pickNi(f, ch, sub);
+            NetworkInterface *ni = nis[leg][ch][sub];
+            if (ni->creditNum() <= 0) {
+                die_.pool.release(f);
+                continue;
+            }
+            ni->pushFlitToIn(f, cycle);
+            if (++a.next == a.total) {
+                a.txn.reset();
+                txnsInjected++;
+            }
+        }
+    }
+}
+
+void Bridge::drain(std::int64_t cycle) {
+    const fabric::Tick now = die_.now();
+    const int credits = static_cast<int>(kOutCap) - static_cast<int>(std::max(ready_.size(), toLink_.size()));
+    for (auto &leg : nis)
+        for (int ch = 0; ch < fabric::kChannelCount; ch++)
+            for (NetworkInterface *ni : leg[ch]) {
+                ni->deviceCredits = std::max(0, credits);
+                if (ready_.size() >= kOutCap || toLink_.size() >= kOutCap) continue;
+                Flit *f = ni->getFlitFromOut(cycle, die_.mech);
+                if (!f) continue;
+                fabric::Transaction *t = f->txn;
+                ASSERT(t, "placeholder flit reached a device bridge");
+                t->cbusy = std::max(t->cbusy, f->cbusy);
+                die_.pool.release(f);
+                InFlight &st = die_.inflight(t);
+                if (++st.arrived < st.total) continue;
+                TxnPtr done = st.txn;
+                die_.retire(t);
+                if (done->dst.die == die_.def.id) ready_.push_back(std::move(done));
+                else toLink_.push_back(std::move(done));
+            }
+    while (!ready_.empty()) {
+        TxnPtr &t = ready_.front();
+        if (sink_ && !sink_->canAccept(*t)) break;
+        t->delivered = now;
+        TxnPtr out = std::move(t);
+        ready_.pop_front();
+        txnsDelivered++;
+        die_.fabric.onDelivered(*out);
+        if (sink_) sink_->deliver(std::move(out), now);
+    }
+    while (!toLink_.empty()) {
+        ASSERT(link_, "transaction for die " << toLink_.front()->dst.die << " reached port " << info_.name
+                                            << " which is not a die gateway");
+        if (!link_->canPush(linkSide_, toLink_.front()->channel)) break;
+        toLink_.front()->dieCrossings++;
+        link_->push(linkSide_, std::move(toLink_.front()), now);
+        toLink_.pop_front();
+        txnsForwarded++;
+    }
+}
+
+bool Bridge::idle() const {
+    if (!ready_.empty() || !toLink_.empty()) return false;
+    for (int ch = 0; ch < fabric::kChannelCount; ch++)
+        for (int sub = 0; sub < kMaxSub; sub++)
+            if (active_[ch][sub].txn || !fwdIn_[ch][sub].empty() ||
+                !stage_.empty(static_cast<Channel>(ch), sub))
+                return false;
+    return true;
+}
+
+} // namespace ring

@@ -1,6 +1,7 @@
 #include "Arbiter.h"
 #include "ConfigParser.h"
 #include "DijkstraRouting.h"
+#include "FabricProtocol.h"
 #include "Generator.h"
 #include "Graph.h"
 #include "MinimumAverageArbiter.h"
@@ -86,6 +87,29 @@ int main(int argc, char **argv) {
 #else
     std::cerr << ">>> Running sequentially (OpenMP not available)" << std::endl;
 #endif
+
+    // Multi-ring systems (fabric layer): FabricProtocol x repeat. Routing
+    // algorithms, arbiters and generators belong to the grid engine and do
+    // not apply here.
+    if (!config.multiRingSystems.empty()) {
+        if (config.fabricTrafficSpecs.empty())
+            throw std::runtime_error("MultiRing topologies need at least one FabricProtocol line");
+        if (config.protocolCreators.size() > config.fabricTrafficSpecs.size())
+            std::cerr << ">>> NOTE: only FabricProtocol runs on MultiRing topologies" << std::endl;
+        for (const auto &system : config.multiRingSystems)
+            for (const auto &specText : config.fabricTrafficSpecs) {
+                auto spec = FabricTrafficSpec::parse(specText);
+                for (int repeat = 0; repeat < config.numRepeats; repeat++)
+                    runMultiRingExperiment(system, spec, repeat, resultsDirectory);
+            }
+    }
+
+    // FabricProtocol drives its own traffic; on grid topologies it still runs
+    // inside the generator loop, so it needs NoOpGenerator (like TraceProtocol).
+    if (!config.fabricTrafficSpecs.empty() && !config.graphCreators.empty() &&
+        config.generatorCreators.empty())
+        throw std::runtime_error(
+            "FabricProtocol on Mesh/Torus/TileGraph/Graph needs a generator line; add NoOpGenerator");
 
     for (const auto &graphCreator : config.graphCreators) {
         const auto g = graphCreator();

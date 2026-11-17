@@ -11,6 +11,7 @@
 #include "DijkstraRoutingPropagateQueueSize.h"
 #include "DijkstraRoutingThresholdPropagation.h"
 #include "DirectionalArbiter.h"
+#include "FabricProtocol.h"
 #include "Mesh.h"
 #include "MinimumAverageArbiter.h"
 #include "NoOpGenerator.h"
@@ -108,6 +109,24 @@ SimulationConfig::SimulationConfig(const std::string &filepath) {
                         dagFile, g, algoc, arbc, gen, repeat,
                         resultsDirectory);
                 });
+        } else if (token == "FabricProtocol") {
+            std::string rest;
+            std::getline(stream, rest);
+            auto spec = FabricTrafficSpec::parse(rest); // validate early
+            fabricTrafficSpecs.push_back(rest);
+            protocolCreators.push_back(
+                [spec](const Graph &g, const RoutingAlgorithmCreator &algoc,
+                       const ArbiterCreator &arbc, Generator &, int repeat,
+                       const std::string &resultsDirectory) {
+                    return std::make_unique<FabricProtocol>(
+                        spec, g, algoc, arbc, repeat, resultsDirectory);
+                });
+        } else if (token == "MultiRing") {
+            std::string file;
+            stream >> file;
+            if (file.empty())
+                throw std::runtime_error("MultiRing needs a system file");
+            multiRingSystems.push_back(file);
         } else if (token == "Graph") {
             std::string file;
             stream >> file;
