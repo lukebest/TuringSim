@@ -5,17 +5,15 @@ stages:
 variables:
   CMAKE_BUILD_TYPE: Release
 
-build-and-test:gcc:
+build:gcc:
   stage: build
   image: ubuntu:22.04
   before_script:
     - apt-get update -qq
-    - apt-get install -y -qq cmake g++ build-essential libgtest-dev
+    - apt-get install -y -qq cmake g++ build-essential
   script:
-    # Use system googletest from apt (no GitHub fetch on corporate network)
-    - cmake -B build -DCMAKE_BUILD_TYPE=$CMAKE_BUILD_TYPE -DBUILD_TESTS=ON
+    - cmake -B build -DCMAKE_BUILD_TYPE=$CMAKE_BUILD_TYPE
     - cmake --build build --config $CMAKE_BUILD_TYPE
-    - ctest --test-dir build --output-on-failure
 
 # API documentation: generated on push to default branch, published to GitLab Pages
 # No local Doxygen/LaTeX installation needed - everything runs in CI

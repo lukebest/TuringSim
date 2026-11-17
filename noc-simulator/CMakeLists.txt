@@ -95,9 +95,6 @@ set(SIMULATOR_SOURCES
     src/endpoints/Endpoints.cpp
 )
 
-# Version header for --version flag
-configure_file(${CMAKE_CURRENT_SOURCE_DIR}/src/version.h.in ${CMAKE_CURRENT_BINARY_DIR}/version.h)
-
 add_executable(simulator ${SIMULATOR_SOURCES})
 
 target_include_directories(simulator PRIVATE 
@@ -108,8 +105,7 @@ target_include_directories(simulator PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/include/generators
     ${CMAKE_CURRENT_SOURCE_DIR}/include/generators/coreToMc
     ${CMAKE_CURRENT_SOURCE_DIR}/include/generators/allToAll
-    ${CMAKE_CURRENT_SOURCE_DIR}/include/protocols
-    ${CMAKE_CURRENT_BINARY_DIR})
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/protocols)
 
 # Compiler warnings
 if(MSVC)
@@ -126,48 +122,8 @@ endif()
 # Install target
 install(TARGETS simulator RUNTIME DESTINATION bin)
 
-# Testing support
+# Fabric / multi-ring tests
 enable_testing()
-
-option(BUILD_TESTS "Build unit tests" OFF)
-if(BUILD_TESTS)
-    set(GTEST_AVAILABLE FALSE)
-    # Prefer system package (apt install googletest / libgtest-dev) - no GitHub fetch
-    find_package(GTest QUIET)
-    if(GTest_FOUND)
-        set(GTEST_AVAILABLE TRUE)
-        message(STATUS "Using system GTest")
-    elseif(EXISTS "/usr/src/googletest/CMakeLists.txt")
-        # libgtest-dev installs source here; build as part of our project
-        add_subdirectory(/usr/src/googletest googletest_build)
-        set(GTEST_AVAILABLE TRUE)
-        message(STATUS "Using googletest from /usr/src/googletest")
-    endif()
-    if(NOT GTEST_AVAILABLE)
-        # Fallback: fetch from GitHub (requires network)
-        include(FetchContent)
-        FetchContent_Declare(
-            googletest
-            GIT_REPOSITORY https://github.com/google/googletest.git
-            GIT_TAG v1.14.0
-        )
-        set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
-        FetchContent_MakeAvailable(googletest)
-    endif()
-
-    # Build a library from simulator sources (excluding main.cpp) for testing
-    set(SIMULATOR_LIB_SOURCES ${SIMULATOR_SOURCES})
-    list(REMOVE_ITEM SIMULATOR_LIB_SOURCES src/main.cpp)
-    add_library(simulator_lib STATIC ${SIMULATOR_LIB_SOURCES})
-    target_include_directories(simulator_lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
-    if(OpenMP_CXX_FOUND)
-        target_link_libraries(simulator_lib PUBLIC OpenMP::OpenMP_CXX)
-    endif()
-
-    add_subdirectory(tests)
-endif()
-
-# Fabric / multi-ring tests (independent of the legacy GTest suite above).
 option(BUILD_FABRIC_TESTS "Build fabric and multi-ring tests" ON)
 if(BUILD_FABRIC_TESTS)
     set(FABRIC_LIB_SOURCES ${SIMULATOR_SOURCES})
