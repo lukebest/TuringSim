@@ -1,0 +1,11 @@
+# Store text files with LF line endings, in the repository and in every checkout.
+* text=auto eol=lf
+
+# Never convert binary files.
+*.png binary
+*.jpg binary
+*.pdf binary
+*.mp4 binary
+*.npy binary
+*.npz binary
+*.pkl binary
