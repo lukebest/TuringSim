@@ -15,8 +15,9 @@ TraceProtocol::TraceProtocol(const std::string &dagFile, const Graph &g,
                              const std::string &resultsDirectory)
     : dagName(std::filesystem::path(dagFile).stem().string()),
       repeat(repeat), _algo(algoc(g)), _arb(arbc(*_algo)), sim(*_arb),
-      metrics(1, g, resultsDirectory) {
+      metrics(sim.metrics) {
     loadDag(dagFile);
+    metrics.resultsDirectory = resultsDirectory;
     metrics.protName = getName();
 }
 
@@ -208,7 +209,6 @@ void TraceProtocol::fireOp(int id) {
             pidToOp.resize(pid + 1, -1);
         pidToOp[pid] = id;
         inFlight++;
-        metrics.totalPackets++;
         break;
     }
     case OpType::COMPUTE:
@@ -240,16 +240,6 @@ void TraceProtocol::step() {
     // Packets delivered by the last sim.step() complete their COMM ops
     for (int pid : sim.deliveredLastCycle) {
         inFlight--;
-        metrics.deliveredPackets++;
-
-        PacketInfo pinfo;
-        pinfo.deflections = sim.deflections[pid];
-        pinfo.source = sim.packets[pid].source;
-        pinfo.networkLatency = sim.deliveryCycle[pid] - sim.injectionCycle[pid];
-        pinfo.injectionDelay = sim.injectionCycle[pid] - sim.generationCycle[pid];
-        pinfo.packetLatency = sim.deliveryCycle[pid] - sim.generationCycle[pid];
-        metrics.addPacket(pinfo);
-
         completeOp(pidToOp[pid]);
     }
 
@@ -261,7 +251,6 @@ void TraceProtocol::step() {
     }
 
     sim.step();
-    metrics.totalCycles++;
     currentCycle++;
 }
 
@@ -302,18 +291,6 @@ void TraceProtocol::run() {
         }
 
         step();
-
-        // heatmap accounting (same occupancy semantics as ReqRepProtocol)
-        for (int pid : sim.activePackets) {
-            int nid = sim.currentNode[pid];
-            int neigh = 0;
-            for (auto x : sim.g.adjacencyList[nid])
-                neigh += x != -1;
-            metrics.nodeUsage[nid] += 1.0 / neigh;
-            metrics.edgeUsage[0][nid]
-                               [utils::opposite(
-                                   sim.packets[pid].previousDirection)]++;
-        }
     }
 }
 

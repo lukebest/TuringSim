@@ -2,7 +2,8 @@
 #include "Utils.h"
 #include <set>
 
-Simulator::Simulator(Arbiter &arb) : arb(arb), algo(arb.algo), g(algo.g) {
+Simulator::Simulator(Arbiter &arb)
+    : arb(arb), algo(arb.algo), g(algo.g), metrics(1, g, "") {
     entering.resize(g.n);
     exiting.resize(g.n);
 
@@ -25,6 +26,7 @@ int Simulator::generatePacket(int destination, int source) {
     deflections.push_back(0);
 
     generatedPackets++;
+    metrics.totalPackets++;
 
     injectionQueue[source].push_back(pid);
     activeQueues.insert(source);
@@ -55,6 +57,10 @@ void Simulator::step() {
         deliveredPacketsCount++;
 
         deliveryCycle[pid] = currentCycle + 1;
+
+        metrics.deliveredPackets++;
+        PacketInfo pinfo = packetInfo(pid);
+        metrics.addPacket(pinfo);
 
         deliveredLastCycle.push_back(pid);
 
@@ -206,4 +212,27 @@ void Simulator::step() {
         }
         exiting[node].clear();
     }
+
+    metrics.totalCycles++;
+
+    for (int pid : activePackets) {
+        int nid = currentNode[pid];
+        int neigh = 0;
+        for (auto x : g.adjacencyList[nid])
+            neigh += x != -1;
+        metrics.nodeUsage[nid] += ((double)1) / neigh;
+
+        int dir = utils::opposite(packets[pid].previousDirection);
+        metrics.edgeUsage[0][nid][dir]++;
+    }
+}
+
+PacketInfo Simulator::packetInfo(int pid) const {
+    PacketInfo pinfo;
+    pinfo.source = packets[pid].source;
+    pinfo.deflections = deflections[pid];
+    pinfo.networkLatency = deliveryCycle[pid] - injectionCycle[pid];
+    pinfo.packetLatency = deliveryCycle[pid] - generationCycle[pid];
+    pinfo.injectionDelay = injectionCycle[pid] - generationCycle[pid];
+    return pinfo;
 }

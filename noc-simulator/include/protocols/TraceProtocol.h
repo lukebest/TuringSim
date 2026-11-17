@@ -68,7 +68,7 @@ class TraceProtocol : public Protocol {
     std::unique_ptr<RoutingAlgorithm> _algo;
     std::unique_ptr<Arbiter> _arb;
     Simulator sim;
-    Metrics metrics;
+    Metrics &metrics;
 
     std::vector<Op> ops;
     // Names are concatenated without terminators. Offsets delimit each name;

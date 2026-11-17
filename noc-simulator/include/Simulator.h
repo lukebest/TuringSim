@@ -3,6 +3,7 @@
 
 #include "Arbiter.h"
 #include "Graph.h"
+#include "Metrics.h"
 #include "Packet.h"
 #include "RoutingAlgorithm.h"
 #include "Utils.h"
@@ -24,6 +25,8 @@ class Simulator {
 
     int deliveredPacketsCount = 0;
     std::vector<int> deliveredLastCycle;
+
+    Metrics metrics;
 
     Simulator(Arbiter &arb);
     virtual ~Simulator() = default;
@@ -59,6 +62,8 @@ class Simulator {
     }
 
     int generatePacket(int destination, int source);
+
+    PacketInfo packetInfo(int pid) const;
 
     void injectPacket(int pid, int node);
 

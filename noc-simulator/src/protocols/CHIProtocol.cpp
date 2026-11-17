@@ -89,9 +89,68 @@ void CHIProtocol::step() {
         }
     }
 
-    for (auto simDatPid : DAT.deliveredLastCycle) {
-        pureDelivered++;
+    pureDelivered += DAT.deliveredLastCycle.size();
 
+    for (auto simPid : RSP.deliveredLastCycle) {
+
+        int pid = 3 * simPid + 2;
+        if (packetType[pid] == MEM_WRITE_BID) {
+
+            int newPid =
+                generatePacket(RSP.packets[simPid].source,
+                               RSP.packets[simPid].destination, MEM_WRITE_DAT);
+            nextInChain[pid] = newPid;
+            prevInChain[newPid] = pid;
+
+        } else {
+            ASSERT(false, "Unexpected Packet Type in RSP simulator");
+        }
+    };
+
+    REQ.step();
+    DAT.step();
+    RSP.step();
+
+    metrics.totalCycles++;
+    currentCycle++;
+}
+
+void CHIProtocol::run() {
+
+    while (currentCycle < gen.generationLimit ||
+           pureDelivered != pureGenerated) {
+
+        if (currentCycle && currentCycle % 10000 == 0) {
+            std::cerr << "AT CYCLE " << currentCycle << " : generated "
+
+                      << (REQ.generatedPackets + DAT.generatedPackets +
+                          RSP.generatedPackets)
+                      << ", injected "
+                      << (REQ.injectedPackets + DAT.injectedPackets +
+                          RSP.injectedPackets)
+                      << ", delivered "
+                      << (REQ.deliveredPacketsCount +
+                          DAT.deliveredPacketsCount + RSP.deliveredPacketsCount)
+                      << " ("
+                      << (REQ.generatedPackets - REQ.injectedPackets) +
+                             (DAT.generatedPackets - DAT.injectedPackets) +
+                             (RSP.generatedPackets - RSP.injectedPackets)
+                      << " in queue, "
+                      << REQ.activePackets.size() + DAT.activePackets.size() +
+                             RSP.activePackets.size()
+                      << " in the network)" << std::endl;
+        }
+
+        step();
+    }
+
+    ASSERT(REQ.generatedPackets == DAT.deliveredPacketsCount,
+           "Packets generated and delivered "
+           "mismatch! Some packet was dropped!");
+}
+
+void CHIProtocol::writeMetrics() {
+    for (int simDatPid = 0; simDatPid < DAT.packetsInSimulation; simDatPid++) {
         metrics.deliveredPackets++;
 
         int pid = 3 * simDatPid + 1;
@@ -155,87 +214,13 @@ void CHIProtocol::step() {
         metrics.addPacket(pinfo);
     }
 
-    for (auto simPid : RSP.deliveredLastCycle) {
-
-        int pid = 3 * simPid + 2;
-        if (packetType[pid] == MEM_WRITE_BID) {
-
-            int newPid =
-                generatePacket(RSP.packets[simPid].source,
-                               RSP.packets[simPid].destination, MEM_WRITE_DAT);
-            nextInChain[pid] = newPid;
-            prevInChain[newPid] = pid;
-
-        } else {
-            ASSERT(false, "Unexpected Packet Type in RSP simulator");
-        }
-    };
-
-    REQ.step();
-    DAT.step();
-    RSP.step();
-
-    metrics.totalCycles++;
-    currentCycle++;
-}
-
-void CHIProtocol::run() {
-
-    while (currentCycle < gen.generationLimit ||
-           pureDelivered != pureGenerated) {
-
-        if (currentCycle && currentCycle % 10000 == 0) {
-            std::cerr << "AT CYCLE " << currentCycle << " : generated "
-
-                      << (REQ.generatedPackets + DAT.generatedPackets +
-                          RSP.generatedPackets)
-                      << ", injected "
-                      << (REQ.injectedPackets + DAT.injectedPackets +
-                          RSP.injectedPackets)
-                      << ", delivered "
-                      << (REQ.deliveredPacketsCount +
-                          DAT.deliveredPacketsCount + RSP.deliveredPacketsCount)
-                      << " ("
-                      << (REQ.generatedPackets - REQ.injectedPackets) +
-                             (DAT.generatedPackets - DAT.injectedPackets) +
-                             (RSP.generatedPackets - RSP.injectedPackets)
-                      << " in queue, "
-                      << REQ.activePackets.size() + DAT.activePackets.size() +
-                             RSP.activePackets.size()
-                      << " in the network)" << std::endl;
-        }
-
-        step();
-
-        std::vector<const Simulator *> sims{&REQ, &DAT, &RSP};
-
-        { // heatmap info
-
-            for (auto &simPtr : sims) {
-                const auto &sim = *simPtr;
-                for (int pid : sim.activePackets) {
-                    int nid = sim.currentNode[pid];
-                    int neigh = 0;
-                    for (auto x : sim.g.adjacencyList[nid])
-                        neigh += x != -1;
-                    metrics.nodeUsage[nid] += ((double)1) / neigh;
-                }
-            }
-            int layer = 0;
-            for (auto &simPtr : sims) {
-                const auto &sim = *simPtr;
-                for (int pid : sim.activePackets) {
-                    int x = sim.currentNode[pid];
-                    int dir =
-                        utils::opposite(sim.packets[pid].previousDirection);
-                    metrics.edgeUsage[layer][x][dir]++;
-                }
-                layer++;
-            }
-        }
+    const Simulator *layers[] = {&REQ, &DAT, &RSP};
+    for (int layer = 0; layer < 3; layer++) {
+        auto &layerMetrics = layers[layer]->metrics;
+        metrics.edgeUsage[layer] = layerMetrics.edgeUsage[0];
+        for (int nid = 0; nid < (int)metrics.nodeUsage.size(); nid++)
+            metrics.nodeUsage[nid] += layerMetrics.nodeUsage[nid];
     }
 
-    ASSERT(REQ.generatedPackets == DAT.deliveredPacketsCount,
-           "Packets generated and delivered "
-           "mismatch! Some packet was dropped!");
+    metrics.writeToFile();
 }

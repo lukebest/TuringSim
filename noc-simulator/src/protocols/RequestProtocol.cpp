@@ -13,8 +13,10 @@ RequestProtocol::RequestProtocol(const Graph &g,
                                  int repeat,
                                  const std::string &resultsDirectory)
     : Protocol(), _ownerAlgo(algoc(g)), _ownerArb(arbc(*_ownerAlgo)),
-      sim(*_ownerArb), gen(gen), repeat(repeat),
-      metrics(1, g, resultsDirectory, getName()) {}
+      sim(*_ownerArb), gen(gen), repeat(repeat), metrics(sim.metrics) {
+    metrics.resultsDirectory = resultsDirectory;
+    metrics.protName = getName();
+}
 
 void RequestProtocol::generatePacket(int destination, int source) {
     // WARNING: assumes no faults
@@ -34,25 +36,12 @@ void RequestProtocol::step() {
             // type is ignored: every packet is a plain request.
             generatePacket(destination, node);
             pureGenerated++;
-            metrics.totalPackets++;
         }
 
-    for (auto pid : sim.deliveredLastCycle) {
-        pureDelivered++;
-        metrics.deliveredPackets++;
-
-        PacketInfo pinfo;
-        pinfo.source = sim.packets[pid].source;
-        pinfo.deflections = sim.deflections[pid];
-        pinfo.networkLatency = sim.deliveryCycle[pid] - sim.injectionCycle[pid];
-        pinfo.packetLatency = sim.deliveryCycle[pid] - sim.generationCycle[pid];
-        pinfo.injectionDelay = sim.injectionCycle[pid] - sim.generationCycle[pid];
-        metrics.addPacket(pinfo);
-    }
+    pureDelivered += sim.deliveredLastCycle.size();
 
     sim.step();
 
-    metrics.totalCycles++;
     currentCycle++;
 }
 
@@ -72,19 +61,6 @@ void RequestProtocol::run() {
         }
 
         step();
-
-        { // heatmap info
-            for (int pid : sim.activePackets) {
-                int nid = sim.currentNode[pid];
-                int neigh = 0;
-                for (auto x : sim.g.adjacencyList[nid])
-                    neigh += x != -1;
-                metrics.nodeUsage[nid] += ((double)1) / neigh;
-
-                int dir = utils::opposite(sim.packets[pid].previousDirection);
-                metrics.edgeUsage[0][nid][dir]++;
-            }
-        }
     }
 
     ASSERT(pureDelivered == pureGenerated,

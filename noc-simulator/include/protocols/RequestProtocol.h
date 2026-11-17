@@ -29,7 +29,7 @@ class RequestProtocol : public Protocol {
 
     utils::Cycle currentCycle = 0;
 
-    Metrics metrics;
+    Metrics &metrics;
 
     RequestProtocol(const Graph &g, const RoutingAlgorithmCreator &,
                     const ArbiterCreator &, Generator &gen, int repeat,

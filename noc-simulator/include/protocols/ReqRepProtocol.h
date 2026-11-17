@@ -54,7 +54,7 @@ class ReqRepProtocol : public Protocol {
 
     ~ReqRepProtocol() override = default;
 
-    void writeMetrics() override { metrics.writeToFile(); }
+    void writeMetrics() override;
 
     inline std::string getName() const override {
         std::stringstream filenameStream;

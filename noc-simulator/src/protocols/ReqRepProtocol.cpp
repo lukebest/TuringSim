@@ -85,34 +85,6 @@ void ReqRepProtocol::step() {
                 prevInChain[newPid] = pid;
             } else {
                 pureDelivered++;
-                metrics.deliveredPackets++;
-
-                int reqPid = prevInChain[pid];
-                ASSERT(reqPid != -1, "Error writing statistics, "
-                                     "unexpected end of chain");
-                int simReqPid = reqPid / nSims;
-
-                auto &firstSim = sims[targetSim[packetType[reqPid]]];
-
-                PacketInfo pinfo;
-
-                pinfo.deflections =
-                    firstSim.deflections[simReqPid] + sim.deflections[simPid];
-
-                pinfo.source = firstSim.packets[simReqPid].source;
-
-                pinfo.networkLatency = firstSim.deliveryCycle[simReqPid] -
-                                       firstSim.injectionCycle[simReqPid] +
-                                       sim.deliveryCycle[simPid] -
-                                       sim.injectionCycle[simPid];
-
-                pinfo.packetLatency = sim.deliveryCycle[simPid] -
-                                      firstSim.generationCycle[simReqPid];
-
-                pinfo.injectionDelay = firstSim.injectionCycle[simReqPid] -
-                                       firstSim.generationCycle[simReqPid];
-
-                metrics.addPacket(pinfo);
             }
         }
     }
@@ -150,32 +122,58 @@ void ReqRepProtocol::run() {
         }
 
         step();
-
-        { // heatmap info
-
-            for (auto &sim : sims) {
-                for (int pid : sim.activePackets) {
-                    int nid = sim.currentNode[pid];
-                    int neigh = 0;
-                    for (auto x : sim.g.adjacencyList[nid])
-                        neigh += x != -1;
-                    metrics.nodeUsage[nid] += ((double)1) / neigh;
-                }
-            }
-            int layer = 0;
-            for (auto &sim : sims) {
-                for (int pid : sim.activePackets) {
-                    int x = sim.currentNode[pid];
-                    int dir =
-                        utils::opposite(sim.packets[pid].previousDirection);
-                    metrics.edgeUsage[layer][x][dir]++;
-                }
-                layer++;
-            }
-        }
     }
 
     ASSERT(pureDelivered == pureGenerated,
            "Packets generated and delivered "
            "mismatch! Some packet was dropped!");
+}
+
+void ReqRepProtocol::writeMetrics() {
+    for (int pid : validPacketIds) {
+        if (packetType[pid] != READ_REP && packetType[pid] != WRITE_REP)
+            continue;
+
+        metrics.deliveredPackets++;
+
+        int simId = pid % nSims;
+        int simPid = pid / nSims;
+        auto &sim = sims[simId];
+
+        int reqPid = prevInChain[pid];
+        ASSERT(reqPid != -1, "Error writing statistics, "
+                             "unexpected end of chain");
+        int simReqPid = reqPid / nSims;
+
+        auto &firstSim = sims[targetSim[packetType[reqPid]]];
+
+        PacketInfo pinfo;
+
+        pinfo.deflections =
+            firstSim.deflections[simReqPid] + sim.deflections[simPid];
+
+        pinfo.source = firstSim.packets[simReqPid].source;
+
+        pinfo.networkLatency = firstSim.deliveryCycle[simReqPid] -
+                               firstSim.injectionCycle[simReqPid] +
+                               sim.deliveryCycle[simPid] -
+                               sim.injectionCycle[simPid];
+
+        pinfo.packetLatency =
+            sim.deliveryCycle[simPid] - firstSim.generationCycle[simReqPid];
+
+        pinfo.injectionDelay = firstSim.injectionCycle[simReqPid] -
+                               firstSim.generationCycle[simReqPid];
+
+        metrics.addPacket(pinfo);
+    }
+
+    for (int layer = 0; layer < nSims; layer++) {
+        auto &layerMetrics = sims[layer].metrics;
+        metrics.edgeUsage[layer] = layerMetrics.edgeUsage[0];
+        for (int nid = 0; nid < (int)metrics.nodeUsage.size(); nid++)
+            metrics.nodeUsage[nid] += layerMetrics.nodeUsage[nid];
+    }
+
+    metrics.writeToFile();
 }
