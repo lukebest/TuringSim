@@ -50,7 +50,7 @@ class CHIProtocol : public Protocol {
                 const ArbiterCreator &, Generator &gen, int repeat,
                 const std::string &resultsDirectory);
 
-    ~CHIProtocol() override { std::cerr << "Deleted CHIProtocol" << std::endl; }
+    ~CHIProtocol() override = default;
 
     void writeMetrics() override { metrics.writeToFile(); }
 

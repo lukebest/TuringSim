@@ -34,7 +34,6 @@ with app.setup:
     import os
 
     display_dict = {
-        "RTTProtocol": "RTT Protocol",
         "CHIProtocol": "CHI Protocol",
         "WithUTurnRouters": "Topology With U-Turn Routers",
         "WithUTurnRoutersSplitRouters": "Topology With U-Turn Routers, Split Bridges",

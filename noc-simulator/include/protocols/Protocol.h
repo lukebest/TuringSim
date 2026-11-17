@@ -16,8 +16,6 @@ class Protocol {
   public:
     Protocol() = default;
     virtual ~Protocol() = default;
-    Protocol(const Graph &, const RoutingAlgorithmCreator &,
-             const ArbiterCreator &, Generator &, int, const std::string &);
     virtual std::string getName() const {
         ASSERT(false, "Calling virtual getName function of Protocol");
     }

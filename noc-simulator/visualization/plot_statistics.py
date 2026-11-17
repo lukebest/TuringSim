@@ -1138,47 +1138,5 @@ def _():
     return
 
 
-@app.cell
-def _():
-    def tmp_tie_stats():
-        file = "scratch/tie_stats"
-        with open(file) as f:
-            d = {}
-            arbitrations_at_node = {}
-            for line in f:
-                node, tie_val, val = map(int, line.split())
-
-                if node not in d:
-                    d[node] = {}
-                if tie_val not in d[node]:
-                    d[node][tie_val] = {}
-                if val not in d[node][tie_val]:
-                    d[node][tie_val][val] = 0
-                d[node][tie_val][val] += 1
-
-                if node not in arbitrations_at_node:
-                    arbitrations_at_node[node] = 0
-                arbitrations_at_node[node] += 1
-
-            for node in d:
-                print(f"Node {node} ", end="")
-                if node == 131:
-                    print("(on the edge, connected to UTurn router)")
-                elif node == 116:
-                    print("(not the most central)")
-                else:
-                    print("(central node)")
-
-                for tie_val in sorted(d[node]):
-                    new_d = {}
-                    for x in sorted(d[node][tie_val]):
-                        new_d[x] = d[node][tie_val][x]
-                    print(f"Tie value {tie_val} : {new_d}")
-
-
-    tmp_tie_stats()
-    return
-
-
 if __name__ == "__main__":
     app.run()

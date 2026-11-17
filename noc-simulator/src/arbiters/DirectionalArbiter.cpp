@@ -71,7 +71,6 @@ DirectionalArbiter::arbitrate(const std::vector<Packet> &packetStorage,
     int solutionCost = utils::INF;
     std::vector<int> solution;
 
-    int tieCounter = 0;
     int cost = 0;
     std::vector<int> currentCandidate(nPackets);
 
@@ -81,9 +80,6 @@ DirectionalArbiter::arbitrate(const std::vector<Packet> &packetStorage,
             if (cost < solutionCost) {
                 solutionCost = cost;
                 solution = currentCandidate;
-                tieCounter = 1;
-            } else if (cost == solutionCost) {
-                tieCounter++;
             }
             return;
         }

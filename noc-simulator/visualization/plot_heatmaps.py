@@ -276,23 +276,6 @@ def _():
     return
 
 
-@app.cell
-def _():
-    def rewriting_metrics():
-
-        g = utils.parse_graph("data/WithUTurnRoutersLegacy")
-
-        hook = utils.draw_noc_heatmap(
-            "output/results-822/heatmap_CHIProtocol_WithUTurnRouters_DijkstraRouting_MinimumAverageArbiter_RateWithFixedPacketsGenerator_100000Packets_Rate0.80_Repeat0",
-            g,
-        )
-
-        return show_hook(hook)
-
-
-    rewriting_metrics()
-    return
-
 
 @app.cell
 def _():

@@ -29,23 +29,7 @@ struct PropagationInfo {
 
 const int INF = 1e9;
 
-std::string joinOutputPath(const std::string &outputDir,
-                           const std::string &fileName);
-
 std::string trim(const std::string &s);
-
-/// Replace the extension of a filename, or append suffix before extension.
-/// e.g. replaceExtension("results.txt", "_heatmap.json") ->
-/// "results_heatmap.json"
-std::string insertBeforeExtension(const std::string &filepath,
-                                  const std::string &suffix);
-
-/// Build a results/log filename with scenario parameters embedded.
-std::string buildScenarioFilename(const std::string &prefix,
-                                  const std::string &algoShortName,
-                                  const std::string &trafficName,
-                                  const std::string &topoLabel, int repeat,
-                                  const std::string &extension);
 
 std::ofstream getFileStream(const std::string &file);
 
@@ -66,8 +50,6 @@ const std::vector<Direction> allDirections{
 };
 
 Direction opposite(Direction);
-
-Direction nextDirection(Direction);
 
 const std::vector<std::pair<const std::string, Direction>> stringDirectionPairs{
     {"East", East},

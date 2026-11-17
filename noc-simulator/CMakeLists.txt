@@ -22,17 +22,14 @@ endif()
 
 # Explicit source file listing (CMake best practice over GLOB)
 set(SIMULATOR_SOURCES
-    #src/tmpMain.cpp
     src/main.cpp
     src/ConfigParser.cpp
-    #    src/Packet.cpp
-    #    src/PacketScheduler.cpp
+
     src/protocols/CHIProtocol.cpp
     src/protocols/ReqRepProtocol.cpp
     src/protocols/RequestProtocol.cpp
     src/protocols/TraceProtocol.cpp
     src/protocols/FabricProtocol.cpp
-    # src/protocols/RTTProtocol.cpp
 
     src/Simulator.cpp
     src/arbiters/DirectionalArbiter.cpp
@@ -58,19 +55,8 @@ set(SIMULATOR_SOURCES
     src/graphs/TileGraph.cpp
     src/graphs/Mesh.cpp
     src/graphs/Torus.cpp
-    #    src/SimulationReporter.cpp
-    #    src/SimulationRunner.cpp
 
-    # src/TopologyGenerator.cpp
-    # src/ProcessingElement.cpp
-    # src/Router.cpp
-    # src/Link.cpp
-    #    src/TopologyHelpers.cpp
-    #    src/Traffic.cpp
-    #    src/TrafficGenerator.cpp
-    #    src/TrafficLoader.cpp
     src/Utils.cpp
-    #    src/DataToCollect.h
 
     # Composable fabric layer (topology independent)
     src/fabric/Kernel.cpp
@@ -97,8 +83,8 @@ set(SIMULATOR_SOURCES
 
 add_executable(simulator ${SIMULATOR_SOURCES})
 
-target_include_directories(simulator PRIVATE 
-    ${CMAKE_CURRENT_SOURCE_DIR}/include 
+target_include_directories(simulator PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
     ${CMAKE_CURRENT_SOURCE_DIR}/include/graphs
     ${CMAKE_CURRENT_SOURCE_DIR}/include/routingAlgorithms
     ${CMAKE_CURRENT_SOURCE_DIR}/include/arbiters

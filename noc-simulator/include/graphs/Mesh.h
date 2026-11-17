@@ -6,13 +6,9 @@
 
 class Mesh : public Graph {
   public:
-    std::string name;
-
     Mesh(int maxX, int maxY);
 
     ~Mesh() override = default;
-
-    inline std::string getName() const override { return name; }
 };
 
 #endif

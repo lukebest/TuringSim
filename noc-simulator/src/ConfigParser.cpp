@@ -56,16 +56,6 @@ SimulationConfig::SimulationConfig(const std::string &filepath) {
             int val;
             stream >> val;
             numRepeats = val;
-            // } else if (token == "RTTProtocol") {
-            //     protocolCreators.push_back(
-            //         [](const Graph &g, const RoutingAlgorithmCreator &algoc,
-            //            const ArbiterCreator &arbc, Generator &gen, int
-            //            repeat, const std::string& resultsDirectory) {
-            //             return std::make_unique<RTTProtocol>(g, algoc, arbc,
-            //             gen,
-            //                                                  repeat,
-            //                                                  resultsDirectory);
-            //         });
         } else if (token == "CHIProtocol") {
             protocolCreators.push_back(
                 [](const Graph &g, const RoutingAlgorithmCreator &algoc,
@@ -154,8 +144,6 @@ SimulationConfig::SimulationConfig(const std::string &filepath) {
             graphCreators.push_back(
                 [maxX, maxY]() { return std::make_unique<Torus>(maxX, maxY); });
 
-            // } else if (token == "WithoutUTurnRouters") {
-            //    graphDescriptions.push_back(token);
         } else if (token == "DijkstraRouting") {
             routingAlgorithmCreators.push_back([](const Graph &g) {
                 return std::make_unique<DijkstraRouting>(g);
@@ -202,18 +190,6 @@ SimulationConfig::SimulationConfig(const std::string &filepath) {
             arbiterCreators.push_back([](RoutingAlgorithm &algo) {
                 return std::make_unique<MinimumAverageArbiter>(algo);
             });
-            // } else if (token == "MinimumAverageArbiterTestAllOptions") {
-            //     arbiterCreators.push_back([](const RoutingAlgorithm &algo) {
-            //         return
-            //         std::make_unique<MinimumAverageArbiterTestAllOptions>(
-            //             algo);
-            //     });
-            // } else if (token ==
-            // "MinimumAverageArbiterTestAllOptionsChooseLast") {
-            //     arbiterCreators.push_back([](const RoutingAlgorithm &algo) {
-            //         return std::make_unique<
-            //             MinimumAverageArbiterTestAllOptionsChooseLast>(algo);
-            //     });
         } else if (token == "DirectionalArbiter") {
             std::string order;
             stream >> order;

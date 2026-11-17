@@ -1,19 +1,9 @@
-#include "Arbiter.h"
 #include "ConfigParser.h"
-#include "DijkstraRouting.h"
 #include "FabricProtocol.h"
-#include "Generator.h"
 #include "Graph.h"
-#include "MinimumAverageArbiter.h"
-#include "Packet.h"
 #include "Protocol.h"
-#include "ReqRepProtocol.h"
-#include "RoutingAlgorithm.h"
-#include "Simulator.h"
 #include "Utils.h"
-#include <algorithm>
 #include <filesystem>
-#include <fstream>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -22,28 +12,6 @@
 #ifdef _OPENMP
 #include <omp.h>
 #endif
-
-void testing(const std::string &results) {
-
-    Graph g("data/Mesh4x4");
-    RoutingAlgorithmCreator algoc = [](const Graph &g) {
-        return std::make_unique<DijkstraRouting>(g);
-    };
-    ArbiterCreator arbc = [](RoutingAlgorithm &algo) {
-        return std::make_unique<MinimumAverageArbiter>(algo);
-    };
-
-    struct MyGen : Generator {
-        std::string getName() const override { return "MyGen_Rate0.00"; }
-    };
-
-    MyGen gen;
-    gen.loadPacket(3, 8, Generator::Read, 0);
-
-    ReqRepProtocol prot(2, {0, 1, 0, 1}, g, algoc, arbc, gen, 0, results);
-    prot.run();
-    prot.writeMetrics();
-}
 
 int main(int argc, char **argv) {
 
@@ -66,9 +34,6 @@ int main(int argc, char **argv) {
     }
 
     std::cerr << ">>> RESULTS DIRECTORY : " << resultsDirectory << std::endl;
-
-    // testing(resultsDirectory);
-    // return 0;
 
     SimulationConfig config("config.txt");
     std::cerr << ">>> PARSED CONFIG" << std::endl;
@@ -133,11 +98,9 @@ int main(int argc, char **argv) {
 
                             auto generator = generatorCreator(*g, 42 + repeat);
 
-                            std::cerr << "CREATING PROTOCOL" << std::endl;
                             auto prot = protocolCreator(
                                 *g, routingAlgorithmCreator, arbiterCreator,
                                 *generator, repeat, resultsDirectory);
-                            std::cerr << "CREATED PROTOCOL" << std::endl;
 
 #ifdef _OPENMP
 #pragma omp critical
@@ -150,10 +113,6 @@ int main(int argc, char **argv) {
                             prot->run();
 
                             prot->writeMetrics();
-                            // prot->writeStatistics(resultsDirectory);
-                            // prot->writeHeatmap(resultsDirectory);
-                            // prot->writeAnimation(resultsDirectory, 70'000,
-                            //                     70'100);
                         }
                     }
                 }
