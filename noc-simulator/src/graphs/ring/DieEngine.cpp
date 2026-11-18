@@ -120,6 +120,26 @@ std::uint32_t DieEngine::localTarget(std::uint32_t srcPort, const fabric::Global
         const Route &r = mr.route(c, srcPort, g->dev.portId);
         return r.reachable ? r.priDist[r.selectId] : std::numeric_limits<int>::max();
     };
+    // An IO port is only reachable through its own link: take the nearest
+    // local gateway of that link if this die has one.
+    if (const LinkGateway *io = fabric.ioGateway(dst)) {
+        const Bridge *best = nullptr;
+        int bestCost = std::numeric_limits<int>::max();
+        for (const Bridge *g : gws) {
+            if (&g->gateway()->link() != &io->link()) continue;
+            const int cst = cost(g);
+            if (!best || cst < bestCost) {
+                bestCost = cst;
+                best = g;
+            }
+        }
+        if (best) {
+            if (bestCost == std::numeric_limits<int>::max())
+                throw std::runtime_error("die " + std::to_string(def.id) + ": no reachable gateway from port " +
+                                         std::to_string(srcPort) + " towards " + dst.str());
+            return best->dev.portId;
+        }
+    }
     // Gateways are grouped by link; Interleave spreads destinations over the
     // links (the reference uses DAW address interleaving), Nearest takes the
     // closest gateway. Inside a link the nearest reachable port wins.
@@ -168,6 +188,7 @@ void DieEngine::expandTargets(Flit &f, int ringId) const {
     auto gp = gatewayPeerDie_.find(f.localPort);
     if (gp == gatewayPeerDie_.end()) return;
     if (mr.distOfRingToPort(ringId, f.localPort) != 1) return;
+    if (fabric.ioGateway(f.txn->dst)) return; // pinned to its link
     auto it = gatewayMask_[ringId].find(gp->second);
     if (it == gatewayMask_[ringId].end()) return;
     f.tgtCs |= it->second.first;

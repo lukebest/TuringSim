@@ -164,12 +164,16 @@ def write_system(out: Path) -> None:
         "# 3DIO: link i joins bottom ports 0x100+2i (H ring pair) / 0x101+2i (V ring pair)",
         "# with the COC group i%8 (ports 0x40+2q / 0x41+2q) of top die 1+i/8. Each link",
         "# is one T3Dio: src port = TOP COC IO_PORT, tgt ports = the two BOTTOM ports.",
+        "# io=0x50+q is the port id of that COC IO_PORT (a COC node may bind to it).",
         "# 3dio <3Dio.cfg>  (docs/external_impl/04_3dio.md 3.2)",
         "3dio parameter_base/3Dio.cfg",
     ]
     for i in range(TOP_DIES * LINKS_PER_TOP):
         top, q = 1 + i // LINKS_PER_TOP, i % LINKS_PER_TOP
-        lines.append(f"link 3dio{i} 0 {0x100 + 2 * i:#x},{0x101 + 2 * i:#x} {top} {0x40 + 2 * q:#x},{0x41 + 2 * q:#x}")
+        lines.append(
+            f"link 3dio{i} 0 {0x100 + 2 * i:#x},{0x101 + 2 * i:#x} {top} {0x40 + 2 * q:#x},{0x41 + 2 * q:#x}"
+            f" io={0x50 + q:#x}"
+        )
     lines += [
         "",
         "# Roles used by role-based traffic binding.",

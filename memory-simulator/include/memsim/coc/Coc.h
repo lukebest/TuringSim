@@ -1,0 +1,87 @@
+#ifndef MEMSIM_COC_COC_H
+#define MEMSIM_COC_COC_H
+
+#include "endpoints/Protocol.h"
+#include "memsim/api/CocNodeIf.h"
+#include "memsim/coc/CoalesceBuffer.h"
+#include "memsim/coc/CocConfig.h"
+#include <map>
+#include <unordered_map>
+
+namespace memsim {
+
+// TLM COC node on one TOP-die 3DIO link. Ports: RING_PORTs first, IO_PORT
+// last (CocNodeIf.h). The shell owns the ports and the CHI choreography; all
+// scheduling and coalescing decisions are made by the ICoalesceBuffer.
+//
+// Upstream (cores, ring ports)          Downstream (home, IO port)
+//   REQ ReadNoSnp      ─▶ buffer ─▶      REQ ReadNoSnp (one per entry)
+//   CompData per member ◀───────────     CompData
+//   REQ Write/Atomic   ─▶ buffer ─▶      REQ Write/Atomic
+//   DBIDResp at grant
+//   NCBWrData per member ─▶ (all in + DBIDResp) ─▶ NCBWrData
+//   Comp per member (AtomicLoad: CompData) ◀─      Comp (AtomicLoad: CompData)
+// Upstream responses carry the cbusy of the downstream response they answer
+// (DBIDResp: the latest one seen).
+class Coc final : public fabric::TlmEndpoint, public ICocNode, private ICoalesceBuffer::Host {
+  public:
+    Coc(std::string name, const CocConfig &cfg, std::uint32_t id);
+
+    // fabric::Endpoint
+    void start() override;
+    bool busy() const override;
+    bool takesTransit() const override { return true; }
+    bool canAccept(const fabric::Transaction &t) override;
+    void onReceive(fabric::TxnPtr t, fabric::Tick now) override;
+
+    // ICocNode
+    std::uint32_t cocId() const override { return id_; }
+    const CocCounters &counters() const override { return ctr_; }
+
+    const CocConfig &config() const { return cfg_; }
+
+  private:
+    struct DownState {
+        DownReqPtr down;
+        std::shared_ptr<endpoints::ReqInfo> info; // payload of the downstream REQ / NCBWrData
+        bool dbid = false, dataSent = false;
+        fabric::GlobalPortId dbidSrc;
+        std::size_t dataIn = 0; // members whose NCBWrData arrived
+    };
+
+    CocConfig cfg_;
+    std::uint32_t id_;
+    fabric::Tick period_;
+    CocCounters ctr_;
+    std::unique_ptr<ICoalesceBuffer> cb_;
+    std::size_t ringPorts_ = 0, io_ = 0; // ports_[0..ringPorts_), ports_[io_]
+    int die_ = -1;
+    std::uint64_t nextReq_ = 0;
+    std::uint8_t lastDownCbusy_ = 0;
+    fabric::Tick upDatFree_ = 0, downDatFree_ = 0; // DAT throughput per direction
+    std::map<std::pair<fabric::GlobalPortId, std::uint64_t>, CocReqPtr> upWrites_; // (core port, tag)
+    std::unordered_map<std::uint64_t, DownState> down_;
+
+    // ICoalesceBuffer::Host
+    void onGrant(const CocReq &req, const DownReqPtr &down, fabric::Tick when) override;
+    void onIssue(const DownReqPtr &down, fabric::Tick when) override;
+    bool canIssue() const override;
+
+    void requestIn(const fabric::TxnPtr &t, fabric::Tick now);
+    void writeDataIn(const fabric::TxnPtr &t, fabric::Tick now);
+    void fromHome(const fabric::TxnPtr &t, fabric::Tick now);
+    void maybeSendWriteData(DownState &st, fabric::Tick base);
+    // Upstream response to `m`; returns its send time.
+    fabric::Tick respond(const CocReq &m, endpoints::Opcode op, fabric::Tick base, std::uint8_t cbusy);
+    std::size_t bestRingPort(const fabric::GlobalPortId &dst) const;
+    bool isRingPort(const fabric::GlobalPortId &id) const;
+    fabric::Tick edge(fabric::Tick t) const { return (t + period_ - 1) / period_ * period_; }
+    fabric::Tick lat(int cycles) const { return cycles * period_; }
+    // Start of a DAT transfer of `bytes` no earlier than `base` on the
+    // direction whose next free time is `freeAt`.
+    fabric::Tick datSlot(fabric::Tick &freeAt, fabric::Tick base, std::uint32_t bytes) const;
+};
+
+} // namespace memsim
+
+#endif

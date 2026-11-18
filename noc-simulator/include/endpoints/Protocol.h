@@ -34,6 +34,7 @@ struct ReqInfo {
     fabric::Tick issued = -1;    // first REQ handed to the fabric
     ReqKind kind = ReqKind::Unspecified;
     int datSlot = -1;            // DAT sub-channel key for the data response (-1: use the tag)
+    std::uint64_t addr = 0;      // byte address of the access (for address-aware nodes, e.g. the COC)
 };
 
 inline fabric::TxnPtr makeTxn(fabric::Channel ch, Opcode op, const fabric::GlobalPortId &src,

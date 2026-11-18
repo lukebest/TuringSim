@@ -4,22 +4,36 @@
 #include "coresim/api/Dispatcher.h"
 #include "endpoints/Endpoints.h"
 #include "graphs/ring/MultiRingFabric.h"
+#include "memsim/api/CocNodeIf.h"
 #include <algorithm>
 #include <filesystem>
 #include <iostream>
 #include <sstream>
 
 namespace {
-const std::vector<std::string> kKeys = {"workload", "corecfg", "cores",   "mem",    "memNs",  "maxNs",
-                                        "mechanisms", "gateway", "detail", "percore"};
+const std::vector<std::string> kKeys = {"workload", "corecfg", "cores",  "mem",    "memNs", "maxNs",  "mechanisms",
+                                        "gateway",  "detail",  "percore", "coc",   "coccfg", "percoc"};
 const std::string kCorePrefix = "core.";
+const std::string kCocPrefix = "coc.";
 } // namespace
 
 CoreWorkloadSpec CoreWorkloadSpec::parse(const std::string &text) {
     CoreWorkloadSpec s;
-    s.kv = parseKv(text, kKeys, "CoreProtocol", {kCorePrefix});
+    s.kv = parseKv(text, kKeys, "CoreProtocol", {kCorePrefix, kCocPrefix});
     if (!s.kv.count("workload")) throw std::runtime_error("CoreProtocol: missing key 'workload'");
+    const std::string coc = s.str("coc", "off");
+    if (coc != "on" && coc != "off") throw std::runtime_error("CoreProtocol: coc must be on or off");
     return s;
+}
+
+bool CoreWorkloadSpec::cocEnabled() const { return str("coc", "off") == "on"; }
+
+memsim::MemParams CoreWorkloadSpec::cocParams() const {
+    memsim::MemParams p;
+    if (kv.count("coccfg")) p = memsim::MemParams::load(kv.at("coccfg"));
+    for (const auto &e : kv)
+        if (e.first.compare(0, kCocPrefix.size(), kCocPrefix) == 0) p.set(e.first.substr(kCocPrefix.size()), e.second);
+    return p;
 }
 
 double CoreWorkloadSpec::num(const std::string &k, double def) const {
@@ -53,6 +67,12 @@ std::string CoreWorkloadSpec::tag() const {
     for (const auto &e : kv)
         if (e.first.compare(0, kCorePrefix.size(), kCorePrefix) == 0)
             os << "_" << e.first.substr(kCorePrefix.size()) << e.second;
+    if (cocEnabled()) {
+        os << "_coc";
+        for (const auto &e : kv)
+            if (e.first.compare(0, kCocPrefix.size(), kCocPrefix) == 0)
+                os << "_" << e.first.substr(kCocPrefix.size()) << e.second;
+    }
     std::string s = os.str();
     for (char &c : s)
         if (c == ',' || c == '/' || c == ' ' || c == '=') c = '-';
@@ -64,8 +84,8 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
                               const std::string &name) {
     using namespace endpoints;
     // Grid fabrics have one Core port per node and stamp no cbusy.
-    if (!dynamic_cast<ring::MultiRingFabric *>(&fab))
-        throw std::runtime_error("CoreProtocol: runs on MultiRing fabrics only, not on " + fab.name());
+    auto *mrf = dynamic_cast<ring::MultiRingFabric *>(&fab);
+    if (!mrf) throw std::runtime_error("CoreProtocol: runs on MultiRing fabrics only, not on " + fab.name());
     fabric::SimKernel kernel;
     fab.elaborate(kernel);
 
@@ -115,6 +135,22 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
             throw std::runtime_error("CoreProtocol: mem must be tlm or cycle");
         }
     }
+    // One COC per link with a TOP IO port: its TOP gateway bridges, then the IO port.
+    std::vector<memsim::ICocNode *> cocNodes;
+    if (spec.cocEnabled()) {
+        const memsim::MemParams cp = spec.cocParams();
+        for (const ring::LinkDef &l : mrf->topology().links) {
+            if (!l.ioPort) continue;
+            const int die = l.die[l.topSide];
+            memsim::ICocNode *cn = nullptr;
+            auto &e = nodes.adopt(memsim::createCocNode(cp, static_cast<std::uint32_t>(cocNodes.size()), &cn));
+            for (std::uint32_t p : l.ports[l.topSide]) nodes.bind(e, *fab.port(fabric::GlobalPortId{die, p}));
+            nodes.bind(e, *fab.port(fabric::GlobalPortId{die, *l.ioPort}));
+            cocNodes.push_back(cn);
+        }
+        if (cocNodes.empty())
+            throw std::runtime_error("CoreProtocol: coc=on needs system links with an IO port (link ... io=<port>)");
+    }
     nodes.finalize(kernel);
 
     coresim::RoundRobinDispatcher disp(table, coreNodes);
@@ -146,10 +182,18 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
     s.set("cubeUtilization", coreCycles > 0 ? static_cast<double>(total.cubeBusyCycles) /
                                                   (coreCycles * static_cast<double>(coreNodes.size()))
                                             : 0.0);
+    if (!cocNodes.empty()) {
+        s.set("cocNodes", static_cast<double>(cocNodes.size()));
+        memsim::CocCounters cocTotal;
+        for (auto *c : cocNodes) cocTotal.merge(c->counters());
+        cocTotal.write(s, "coc");
+    }
     s.set("inFlightAtEnd", static_cast<double>(fab.inFlight()));
     fab.collectStats(s);
     if (spec.num("percore", 0) != 0)
         for (auto *c : coreNodes) c->collectStats(s, "core" + std::to_string(c->coreId()) + "_");
+    if (spec.num("percoc", 0) != 0)
+        for (auto *c : cocNodes) c->collectStats(s, "coc" + std::to_string(c->cocId()) + "_");
     if (spec.num("detail", 0) != 0 && !resultsDir.empty()) fab.writeDetail(resultsDir, name);
     if (!res.drained)
         std::cerr << ">>> WARNING: " << name << " did not finish before maxNs (" << disp.completed() << "/"

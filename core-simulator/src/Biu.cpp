@@ -95,6 +95,7 @@ void Biu::issueReads(Tick now) {
         info->size = op.size;
         info->kind = ReqKind::Read;
         info->datSlot = static_cast<int>(f.chan);
+        info->addr = op.addr;
         f.info = info;
         submit_(request(tag, f, endpoints::ReadNoSnp), chan_[f.chan].first);
         (f.chan ? ctr_.requestsPort1 : ctr_.requestsPort0)++;
@@ -122,6 +123,7 @@ void Biu::pushWrite(const MemOp &op, Tick now) {
     info->size = op.size;
     info->kind = reqKind(op.kind);
     info->datSlot = static_cast<int>(f.chan);
+    info->addr = op.addr;
     f.info = info;
     std::uint16_t opcode = op.kind == MemOp::Kind::Write         ? endpoints::WriteNoSnp
                            : op.kind == MemOp::Kind::AtomicStore ? endpoints::AtomicStore

@@ -33,6 +33,9 @@ class PortSink {
     virtual bool canAccept(const Transaction &) { return true; }
     // Called from the fabric's commit phase. `now` is the delivery time.
     virtual void deliver(TxnPtr txn, Tick now) = 0;
+    // True if the node also wants the transactions that only pass through
+    // its port (die gateways forward them to the next die otherwise).
+    virtual bool takesTransit() const { return false; }
 };
 
 // The only NoC interface a node sees.

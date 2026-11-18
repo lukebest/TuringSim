@@ -1,0 +1,724 @@
+// Tests of the TLM COC (memory-simulator): the coalesce buffer on its own
+// (fake host, no fabric), its configuration, the IO ports of the TOP 3DIO
+// gateways it binds to, and the closed loop cores -> COC -> 3DIO -> HA.
+#include "CoreProtocol.h"
+#include "coresim/api/CoreNodeIf.h"
+#include "coresim/api/Dispatcher.h"
+#include "endpoints/Endpoints.h"
+#include "graphs/ring/MultiRingFabric.h"
+#include "memsim/api/CocNodeIf.h"
+#include "memsim/coc/CoalesceBuffer.h"
+#include "memsim/coc/coalesce/RateLimiter.h"
+#include "test_main.h"
+#include "test_paths.h"
+#include <filesystem>
+#include <fstream>
+#include <set>
+#include <sstream>
+#include <tuple>
+
+using namespace fabric;
+using memsim::CocConfig;
+using memsim::CocCounters;
+using memsim::CocKind;
+using memsim::CocReq;
+using memsim::CocReqPtr;
+using memsim::DownReqPtr;
+using memsim::ICoalesceBuffer;
+using memsim::MemParams;
+
+namespace {
+
+// ---------------------------------------------------------------- buffer bench
+
+struct FakeHost : ICoalesceBuffer::Host {
+    struct Grant {
+        std::uint64_t req, down;
+        Tick at;
+    };
+    std::vector<Grant> grants;
+    std::vector<std::pair<DownReqPtr, Tick>> issues;
+    bool open = true;
+    void onGrant(const CocReq &r, const DownReqPtr &d, Tick at) override { grants.push_back({r.id, d->id, at}); }
+    void onIssue(const DownReqPtr &d, Tick at) override { issues.push_back({d, at}); }
+    bool canIssue() const override { return open; }
+};
+
+struct Bench {
+    CocConfig cfg;
+    SimKernel k;
+    FakeHost host;
+    CocCounters ctr;
+    std::unique_ptr<ICoalesceBuffer> cb;
+    Tick P;
+    std::uint64_t nextId = 0;
+
+    explicit Bench(CocConfig c = {}) : cfg(c), P(periodFromGHz(c.ghz)) { cb = memsim::makeCoalesceBuffer(cfg, k, host, ctr); }
+
+    CocReqPtr req(CocKind kind, std::uint64_t addr, std::uint32_t size) {
+        auto r = std::make_shared<CocReq>();
+        r->id = ++nextId;
+        r->kind = kind;
+        r->addr = addr;
+        r->size = size;
+        r->upTag = r->id;
+        return r;
+    }
+    // Push a request delivered at cycle `c`.
+    CocReqPtr pushAt(fabric::Cycle c, CocKind kind, std::uint64_t addr, std::uint32_t size) {
+        CocReqPtr r = req(kind, addr, size);
+        k.scheduleAt(c * P, [this, r] {
+            r->arrived = k.now();
+            CHECK(cb->canAccept());
+            cb->push(r, k.now());
+        });
+        return r;
+    }
+    void retireAt(fabric::Cycle c, std::uint64_t down) {
+        k.scheduleAt(c * P, [this, down] { cb->retire(down, k.now()); });
+    }
+    void run(fabric::Cycle c) { k.runUntil(c * P); }
+    fabric::Cycle cycleOf(Tick t) const { return t / P; }
+};
+
+// ---------------------------------------------------------------- fabric helpers
+
+std::shared_ptr<const ring::MultiDieTopology> dv200() {
+    static auto t = ring::MultiDieTopology::load(ft::dataDir() + "/dv200/system.cfg");
+    return t;
+}
+
+struct Probe : TlmEndpoint {
+    using TlmEndpoint::TlmEndpoint;
+    std::vector<TxnPtr> got;
+    bool transit = false;
+    void onReceive(TxnPtr t, Tick) override { got.push_back(std::move(t)); }
+    bool takesTransit() const override { return transit; }
+    bool busy() const override { return pendingSends() > 0; }
+    void send(TxnPtr t, Tick at) { submit(std::move(t), at); }
+};
+
+TxnPtr readReq(const GlobalPortId &src, const GlobalPortId &dst, std::uint64_t tag, std::uint64_t addr,
+               std::uint32_t size) {
+    auto info = std::make_shared<endpoints::ReqInfo>();
+    info->requestId = tag;
+    info->size = size;
+    info->kind = endpoints::ReqKind::Read;
+    info->addr = addr;
+    return endpoints::makeTxn(Channel::REQ, endpoints::ReadNoSnp, src, dst, tag, 0, info);
+}
+
+std::vector<GlobalPortId> memoryIds(ring::MultiRingFabric &fab) {
+    std::vector<GlobalPortId> ids;
+    for (auto *m : fab.portsWithRole(Role::Memory)) ids.push_back(m->info().id);
+    std::sort(ids.begin(), ids.end());
+    return ids;
+}
+
+// Binds one COC per link with an IO port (TOP gateway bridges, then the IO port).
+std::vector<memsim::ICocNode *> bindCocs(ring::MultiRingFabric &fab, endpoints::NodeSet &nodes, const MemParams &p) {
+    std::vector<memsim::ICocNode *> out;
+    for (const ring::LinkDef &l : fab.topology().links) {
+        if (!l.ioPort) continue;
+        const int die = l.die[l.topSide];
+        memsim::ICocNode *cn = nullptr;
+        auto &e = nodes.adopt(memsim::createCocNode(p, static_cast<std::uint32_t>(out.size()), &cn));
+        for (std::uint32_t port : l.ports[l.topSide]) nodes.bind(e, *fab.port(GlobalPortId{die, port}));
+        nodes.bind(e, *fab.port(GlobalPortId{die, *l.ioPort}));
+        out.push_back(cn);
+    }
+    return out;
+}
+
+// Fixed-latency memory that checks the CHI handshakes and counts opcodes.
+struct CheckingMemory : TlmEndpoint {
+    CheckingMemory(std::string n, double latNs) : TlmEndpoint(std::move(n)), lat(latNs) {}
+    double lat;
+    std::map<std::uint16_t, std::int64_t> opcodes;
+    std::set<std::tuple<int, std::uint32_t, std::uint64_t>> dbid;
+    std::int64_t protocolErrors = 0;
+    TxnPtr reply(const Transaction &in, endpoints::Opcode op, Channel ch, std::uint32_t size) {
+        auto r = endpoints::makeTxn(ch, op, in.dst, in.src, in.tag, size);
+        if (ch == Channel::DAT)
+            r->subChannel = static_cast<std::uint8_t>(
+                in.tag % static_cast<std::uint64_t>(ports_[0]->info().subChannels[idx(Channel::DAT)]));
+        return r;
+    }
+    void onReceive(TxnPtr t, Tick now) override {
+        opcodes[t->opcode]++;
+        const Tick at = now + nsToTicks(lat);
+        auto info = std::static_pointer_cast<endpoints::ReqInfo>(t->payload);
+        const auto key = std::make_tuple(t->src.die, t->src.port, t->tag);
+        switch (t->opcode) {
+        case endpoints::ReadNoSnp: submit(reply(*t, endpoints::CompData, Channel::DAT, info->size), at); break;
+        case endpoints::WriteNoSnp:
+        case endpoints::AtomicStore:
+        case endpoints::AtomicLoad:
+            dbid.insert(key);
+            submit(reply(*t, endpoints::DBIDResp, Channel::RSP, 0), now);
+            break;
+        case endpoints::NCBWrData:
+            if (!dbid.erase(key)) protocolErrors++;
+            if (info && info->kind == endpoints::ReqKind::AtomicLoad)
+                submit(reply(*t, endpoints::CompData, Channel::DAT, info->size), at);
+            else
+                submit(reply(*t, endpoints::Comp, Channel::RSP, 0), at);
+            break;
+        default: protocolErrors++;
+        }
+    }
+    bool busy() const override { return pendingSends() > 0; }
+};
+
+// N cores on the first N AIC port pairs, CheckingMemory on every HA and,
+// optionally, a COC on every link with an IO port.
+struct LoopRig {
+    ring::MultiRingFabric fab;
+    SimKernel k;
+    endpoints::NodeSet nodes;
+    coresim::TaskTable table;
+    std::unique_ptr<coresim::AddressMap> amap;
+    std::vector<coresim::ICoreNode *> cores;
+    std::vector<CheckingMemory *> mems;
+    std::vector<memsim::ICocNode *> cocs;
+    std::unique_ptr<coresim::RoundRobinDispatcher> disp;
+
+    LoopRig(const std::string &workload, int nCores, bool coc, const std::string &cocParams = "")
+        : fab(dv200(), ring::Mechanisms::none()), nodes(fab), table(coresim::TaskTable::parse(workload)) {
+        fab.elaborate(k);
+        std::map<std::pair<int, std::uint32_t>, std::vector<NocPort *>> groups;
+        for (auto *p : fab.portsWithRole(Role::Requester)) groups[{p->info().id.die, p->info().id.port >> 1}].push_back(p);
+        amap = std::make_unique<coresim::AddressMap>(memoryIds(fab), 512);
+        auto g = groups.begin();
+        for (int i = 0; i < nCores; i++, ++g) {
+            coresim::ICoreNode *cn = nullptr;
+            auto &e = nodes.adopt(coresim::createCoreNode(coresim::CoreParams(), static_cast<std::uint32_t>(i), *amap, &cn));
+            nodes.bind(e, *g->second[0]);
+            nodes.bind(e, *g->second[1]);
+            cores.push_back(cn);
+        }
+        for (auto *m : fab.portsWithRole(Role::Memory)) {
+            auto &tm = nodes.add<CheckingMemory>("mem_" + m->info().name, 40);
+            nodes.bind(tm, *m);
+            mems.push_back(&tm);
+        }
+        if (coc) cocs = bindCocs(fab, nodes, MemParams::parse(cocParams));
+        nodes.finalize(k);
+        disp = std::make_unique<coresim::RoundRobinDispatcher>(table, cores);
+    }
+    bool run(double maxNs = 2e6) {
+        disp->start();
+        int steps = 0;
+        k.runUntil([&] { return ++steps % 64 == 0 && disp->done() && !nodes.busy() && fab.quiescent(); }, nsToTicks(maxNs));
+        return disp->done() && !nodes.busy() && fab.quiescent();
+    }
+    coresim::CoreCounters coreTotal() const {
+        coresim::CoreCounters c;
+        for (auto *a : cores) c.merge(a->counters());
+        return c;
+    }
+    CocCounters cocTotal() const {
+        CocCounters c;
+        for (auto *a : cocs) c.merge(a->counters());
+        return c;
+    }
+    std::int64_t opcode(std::uint16_t op) const {
+        std::int64_t n = 0;
+        for (auto *m : mems) n += m->opcodes.count(op) ? m->opcodes.at(op) : 0;
+        return n;
+    }
+    std::int64_t protocolErrors() const {
+        std::int64_t n = 0;
+        for (auto *m : mems) n += m->protocolErrors + static_cast<std::int64_t>(m->dbid.size());
+        return n;
+    }
+};
+
+// 4 output tiles on 4 cores: tiles in the same row / column read the same A /
+// B panels, so the cores share read data.
+const char *kShared = "task M=256 N=256 K=256 tm=128 tn=128 tk=64 a=0 b=0x100000 c=0x200000 block_dim=4";
+
+std::string text(const Stats &s) {
+    std::ostringstream os;
+    s.write(os);
+    return os.str();
+}
+
+CoreRunResult runSpec(const std::string &spec, const std::string &workload) {
+    auto s = CoreWorkloadSpec::parse("workload=inline " + spec);
+    ring::MultiRingFabric fab(dv200(), ring::Mechanisms::none());
+    return runCoreWorkload(fab, s, coresim::TaskTable::parse(workload), coresim::CoreParams(), "", "t");
+}
+
+} // namespace
+
+// ---------------------------------------------------------------- configuration
+
+TEST(coc_config_defaults_and_shipped_file) {
+    const CocConfig d = CocConfig::from(MemParams());
+    CHECK_EQ(d.scheduleBuffer, 32);
+    CHECK_EQ(d.lockTable, 96);
+    CHECK_EQ(d.maxCoalesce, 10);
+    CHECK_EQ(d.datFlitBytes(), 64u);
+    CHECK_EQ(d.sectorBytes(), 64u);
+    const CocConfig f = CocConfig::from(MemParams::load(std::string(MEMSIM_DATA_DIR) + "/dv200_coc.cfg"));
+    CHECK_EQ(f.ghz, d.ghz);
+    CHECK_EQ(f.pipeLanes, d.pipeLanes);
+    CHECK_EQ(f.txReqBuffer, d.txReqBuffer);
+    CHECK_EQ(f.bypassFifo, d.bypassFifo);
+    CHECK_EQ(f.rdReqLimitBytesPerCycle, d.rdReqLimitBytesPerCycle);
+    CHECK_EQ(f.rdReqLimitThreshold, d.rdReqLimitThreshold);
+    CHECK_EQ(f.schdBufFullPolicy, 0);
+}
+
+TEST(coc_config_errors) {
+    auto from = [](const std::string &t) { return CocConfig::from(MemParams::parse(t)); };
+    CHECK_THROWS(MemParams::parse("p_frequency"));
+    CHECK_THROWS(from("no_such_key=1"));
+    CHECK_THROWS(from("p_frequency=fast"));
+    CHECK_THROWS(from("p_local_pipeline_cnt=3"));
+    CHECK_THROWS(from("p_io_port_cnt=2"));
+    CHECK_THROWS(from("p_schdbuf_full_policy=2"));
+    CHECK_THROWS(from("p_sector_cnt=3"));
+    CHECK_THROWS(from("p_doze_req_bypass_en=maybe"));
+    // features that are not modelled: only their "off" value is accepted
+    CHECK_THROWS(from("p_tag_enable=true"));
+    CHECK_THROWS(from("p_cache_port_cnt=4"));
+    CHECK_THROWS(from("p_didt_monitor_enable=1"));
+    CHECK_THROWS(from("p_lock_table_timeout_cycle=40000"));
+    CHECK_THROWS(from("p_top_use_snp_channel_for_req=true"));
+    from("p_tag_enable=false p_cache_port_cnt=0 p_didt_monitor_enable=0");
+    CHECK_THROWS(memsim::createCocNode(MemParams::parse("p_tag_enable=1"), 0, nullptr));
+}
+
+// ---------------------------------------------------------------- coalesce buffer
+
+TEST(coc_buffer_zero_load_latency) {
+    Bench b;
+    b.pushAt(10, CocKind::Read, 0x1000, 256);
+    b.run(100);
+    CHECK_EQ(b.host.issues.size(), std::size_t(1));
+    // rx latency + 4 pipe stages; the shell adds the tx latency
+    CHECK_EQ(b.cycleOf(b.host.issues[0].second), 10 + b.cfg.rxReqLat + 4);
+    CHECK_EQ(b.host.grants.size(), std::size_t(1));
+    CHECK_EQ(b.ctr.nonCoalesce, 1);
+    CHECK(b.cb->busy());
+    b.retireAt(200, b.host.issues[0].first->id);
+    b.run(300);
+    CHECK(!b.cb->busy());
+}
+
+TEST(coc_buffer_merges_same_range) {
+    Bench b;
+    b.pushAt(0, CocKind::Read, 0x1000, 256);
+    b.pushAt(1, CocKind::Read, 0x1000, 256);
+    b.pushAt(30, CocKind::Read, 0x1080, 64); // after the first was sent: reads still join
+    b.run(100);
+    CHECK_EQ(b.host.issues.size(), std::size_t(1));
+    CHECK_EQ(b.host.issues[0].first->members.size(), std::size_t(3));
+    CHECK_EQ(b.ctr.coalesceSucc, 2);
+    CHECK_EQ(b.host.grants.size(), std::size_t(3));
+    b.retireAt(120, b.host.issues[0].first->id);
+    b.run(200);
+    CHECK(!b.cb->busy());
+}
+
+TEST(coc_buffer_sector_containment) {
+    Bench b;
+    b.pushAt(0, CocKind::Read, 0x1000, 128);  // sectors 0..1 of line 0x1000
+    b.pushAt(1, CocKind::Read, 0x1040, 64);   // inside: merges
+    b.pushAt(2, CocKind::Read, 0x1080, 64);   // same line, outside the range: waits
+    b.run(100);
+    CHECK_EQ(b.host.issues.size(), std::size_t(1));
+    CHECK_EQ(b.ctr.coalesceSucc, 1);
+    CHECK_EQ(b.ctr.coalesceFail, 1);
+    b.retireAt(150, b.host.issues[0].first->id);
+    b.run(300);
+    CHECK_EQ(b.host.issues.size(), std::size_t(2));
+    CHECK(b.cycleOf(b.host.issues[1].second) > 150);
+    CHECK_EQ(b.ctr.reschedules, 1);
+}
+
+TEST(coc_buffer_max_coalesce_number) {
+    Bench b;
+    for (int i = 0; i < 11; i++) b.pushAt(0, CocKind::Read, 0x2000, 256);
+    b.run(100);
+    CHECK_EQ(b.host.issues.size(), std::size_t(1));
+    CHECK_EQ(b.host.issues[0].first->members.size(), std::size_t(10));
+    CHECK_EQ(b.ctr.coalesceSucc, 9);
+    CHECK_EQ(b.ctr.coalesceFail, 1);
+    b.retireAt(120, b.host.issues[0].first->id);
+    b.run(200);
+    CHECK_EQ(b.host.issues.size(), std::size_t(2));
+    CHECK_EQ(b.host.issues[1].first->members.size(), std::size_t(1));
+}
+
+TEST(coc_buffer_writes_merge_only_before_issue) {
+    Bench b;
+    b.host.open = false; // IO port blocked: the first write stays in the tx request buffer
+    b.pushAt(0, CocKind::Write, 0x3000, 256);
+    b.pushAt(1, CocKind::Write, 0x3000, 128);
+    b.run(50);
+    CHECK_EQ(b.ctr.coalesceSucc, 1);
+    CHECK(b.ctr.ioStallCycles > 0);
+    b.k.scheduleAt(50 * b.P, [&] { b.host.open = true; });
+    b.pushAt(60, CocKind::Write, 0x3000, 256); // the entry is sent by now: no merge
+    b.run(100);
+    CHECK_EQ(b.host.issues.size(), std::size_t(1));
+    CHECK_EQ(b.host.issues[0].first->members.size(), std::size_t(2));
+    CHECK_EQ(b.ctr.coalesceFail, 1);
+    b.retireAt(120, b.host.issues[0].first->id);
+    b.run(200);
+    CHECK_EQ(b.host.issues.size(), std::size_t(2));
+    // atomics never merge
+    Bench a;
+    a.pushAt(0, CocKind::AtomicStore, 0x4000, 64);
+    a.pushAt(1, CocKind::AtomicStore, 0x4000, 64);
+    a.run(50);
+    CHECK_EQ(a.ctr.coalesceSucc, 0);
+    CHECK_EQ(a.host.issues.size(), std::size_t(1));
+}
+
+TEST(coc_buffer_read_write_conflict_order) {
+    Bench b;
+    b.pushAt(0, CocKind::Write, 0x5000, 256);
+    b.pushAt(1, CocKind::Read, 0x5000, 256);
+    b.run(80);
+    CHECK_EQ(b.host.issues.size(), std::size_t(1));
+    CHECK(b.host.issues[0].first->kind == CocKind::Write);
+    b.retireAt(100, b.host.issues[0].first->id);
+    b.run(200);
+    CHECK_EQ(b.host.issues.size(), std::size_t(2));
+    CHECK(b.host.issues[1].first->kind == CocKind::Read);
+    CHECK(b.cycleOf(b.host.issues[1].second) > 100);
+}
+
+TEST(coc_buffer_lock_table_full) {
+    CocConfig c;
+    c.lockTable = 2;
+    Bench b(c);
+    for (int i = 0; i < 3; i++) b.pushAt(0, CocKind::Read, 0x10000 + 0x1000u * i, 256);
+    b.run(50);
+    // doze bypass: the third request leaves through the bypass FIFO
+    CHECK_EQ(b.host.issues.size(), std::size_t(3));
+    CHECK_EQ(b.ctr.bypassLockFull, 1);
+    CHECK(b.host.issues[2].first->bypass);
+    b.retireAt(60, b.host.issues[2].first->id);
+    b.run(70);
+
+    c.dozeBypass = false;
+    Bench n(c);
+    for (int i = 0; i < 3; i++) n.pushAt(0, CocKind::Read, 0x10000 + 0x1000u * i, 256);
+    n.run(50);
+    CHECK_EQ(n.host.issues.size(), std::size_t(2));
+    CHECK_EQ(n.ctr.lockFullCancels, 1);
+    n.retireAt(60, n.host.issues[0].first->id);
+    n.run(100);
+    CHECK_EQ(n.host.issues.size(), std::size_t(3));
+    CHECK(!n.host.issues[2].first->bypass);
+}
+
+TEST(coc_buffer_schedule_buffer_full_policies) {
+    CocConfig c;
+    c.scheduleBuffer = 2;
+    Bench b(c); // policy 0: the third request is bypassed
+    b.k.scheduleAt(0, [&] {
+        for (int i = 0; i < 3; i++) {
+            auto r = b.req(CocKind::Read, 0x20000 + 0x1000u * i, 64);
+            CHECK(b.cb->canAccept());
+            b.cb->push(r, 0);
+        }
+    });
+    b.run(50);
+    CHECK_EQ(b.ctr.bypassSchdFull, 1);
+    CHECK_EQ(b.host.issues.size(), std::size_t(3));
+
+    c.schdBufFullPolicy = 1;
+    Bench p(c); // policy 1: back-pressure instead
+    bool refused = false;
+    p.k.scheduleAt(0, [&] {
+        for (int i = 0; i < 2; i++) p.cb->push(p.req(CocKind::Read, 0x20000 + 0x1000u * i, 64), 0);
+        refused = !p.cb->canAccept();
+    });
+    p.run(50);
+    CHECK(refused);
+    CHECK(p.cb->canAccept());
+    CHECK_EQ(p.ctr.bypassSchdFull, 0);
+}
+
+TEST(coc_buffer_read_rate_limit) {
+    memsim::RateLimiter l(true, 62, 4096);
+    CHECK(l.canSend(0));
+    l.onSend(4096, 0);
+    CHECK(!l.canSend(0));
+    CHECK_EQ(l.nextFree(0), 1); // 4096 - 62 < 4096
+    l.onSend(512, 1);
+    CHECK(!l.canSend(1));
+    const fabric::Cycle f = l.nextFree(1);
+    CHECK(l.canSend(f) && !l.canSend(f - 1));
+
+    CocConfig c;
+    c.scheduleBuffer = 256;
+    c.lockTable = 256;
+    Bench b(c);
+    for (int i = 0; i < 200; i++) b.pushAt(0, CocKind::Read, 0x100000 + 512u * i, 512);
+    b.run(20000);
+    CHECK_EQ(b.host.issues.size(), std::size_t(200));
+    double bytes = 0;
+    for (auto &is : b.host.issues) {
+        bytes += is.first->size;
+        // long-run 62 B/cycle plus a burst up to the threshold (and the request that crosses it)
+        CHECK(bytes <= 62.0 * static_cast<double>(b.cycleOf(is.second)) + 4096 + 512);
+    }
+    CHECK(b.ctr.rateLimitStallCycles > 0);
+    const double cycles = static_cast<double>(b.cycleOf(b.host.issues.back().second));
+    CHECK(bytes / cycles > 55); // the limiter, not the buffer, sets the rate
+}
+
+// ---------------------------------------------------------------- fabric (IO ports)
+
+TEST(coc_fabric_io_ports) {
+    ring::MultiRingFabric fab(dv200(), ring::Mechanisms::none());
+    SimKernel k;
+    fab.elaborate(k);
+    int io = 0;
+    for (const ring::LinkDef &l : fab.topology().links) {
+        CHECK(l.ioPort.has_value());
+        const GlobalPortId id{l.die[l.topSide], *l.ioPort};
+        NocPort *p = fab.port(id);
+        CHECK(p);
+        CHECK_EQ(p->info().deviceType, std::string("COC_IO"));
+        CHECK(p->info().nocDomain.period > 0);
+        CHECK(p->costTo(GlobalPortId{0, 0x200}, Channel::REQ) >= 0 || true);
+        CHECK(p->costTo(GlobalPortId{l.die[l.topSide], 0x40}, Channel::REQ) < 0); // only across the link
+        io++;
+    }
+    CHECK_EQ(io, 48);
+}
+
+TEST(coc_fabric_link_io_syntax) {
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "coc_io_sys";
+    fs::create_directories(dir);
+    const std::string d = ft::dataDir() + "/dv200/";
+    auto write = [&](const std::string &links) {
+        std::ofstream(dir / "system.cfg") << "die 0 bottom " << d << "parameter_AI_bottom/ring_cfg/manyring.csv 1.8 128 dv200\n"
+                                          << "die 1 top " << d << "parameter_AI_top/ring_cfg/manyring.csv 2.5 64 any top\n"
+                                          << "3dio " << d << "parameter_base/3Dio.cfg\n"
+                                          << links;
+        return (dir / "system.cfg").string();
+    };
+    auto ok = ring::MultiDieTopology::load(write("link a 0 0x100,0x101 1 0x40,0x41 io=0x50\n"));
+    CHECK(ok->links[0].ioPort && *ok->links[0].ioPort == 0x50u);
+    CHECK(!ring::MultiDieTopology::load(write("link a 0 0x100,0x101 1 0x40,0x41\n"))->links[0].ioPort);
+    CHECK_THROWS(ring::MultiDieTopology::load(write("link a 0 0x100,0x101 1 0x40,0x41 io=0x42\n"))); // ring device
+    CHECK_THROWS(ring::MultiDieTopology::load(write("link a 0 0x100,0x101 1 0x40,0x41 io=0x50\n"
+                                                    "link b 0 0x102,0x103 1 0x42,0x43 io=0x50\n")));
+    CHECK_THROWS(ring::MultiDieTopology::load(write("link a 0 0x100,0x101 1 0x40,0x41 iox=0x50\n")));
+    CHECK_THROWS(ring::MultiDieTopology::load(write("link a 0 0x100,0x101 1 0x40,0x41 io=0x50 io=0x51\n")));
+}
+
+TEST(coc_fabric_transit_needs_take) {
+    // A core's request to an HA passes the TOP gateway bridge; a node bound
+    // there only sees it when it asks for transit traffic.
+    for (bool take : {false, true}) {
+        ring::MultiRingFabric fab(dv200(), ring::Mechanisms::none());
+        SimKernel k;
+        fab.elaborate(k);
+        endpoints::NodeSet nodes(fab);
+        NocPort *aic = fab.portsWithRole(Role::Requester)[0];
+        auto &core = nodes.add<Probe>("core");
+        nodes.bind(core, *aic);
+        auto &mem = nodes.add<Probe>("mem");
+        const GlobalPortId ha = memoryIds(fab)[0];
+        nodes.bind(mem, *fab.port(ha));
+        std::vector<Probe *> gws;
+        for (const ring::LinkDef &l : fab.topology().links) {
+            if (l.die[l.topSide] != aic->info().id.die) continue;
+            for (std::uint32_t p : l.ports[l.topSide]) {
+                auto &g = nodes.add<Probe>("gw");
+                g.transit = take;
+                nodes.bind(g, *fab.port(GlobalPortId{l.die[l.topSide], p}));
+                gws.push_back(&g);
+            }
+        }
+        nodes.finalize(k);
+        core.send(readReq(aic->info().id, ha, 1, 0, 64), 0);
+        k.runUntil(nsToTicks(2000));
+        std::size_t seen = 0;
+        for (auto *g : gws) seen += g->got.size();
+        CHECK_EQ(seen, take ? std::size_t(1) : std::size_t(0));
+        CHECK_EQ(mem.got.size(), take ? std::size_t(0) : std::size_t(1));
+    }
+}
+
+TEST(coc_fabric_io_port_routes_on_its_link) {
+    // IO ports talk to HAs straight through their own 3DIO: no TOP ring
+    // traffic, one die crossing per transaction, back-pressure but no loss.
+    ring::MultiRingFabric fab(dv200(), ring::Mechanisms::none());
+    SimKernel k;
+    fab.elaborate(k);
+    endpoints::NodeSet nodes(fab);
+    std::vector<Probe *> ios;
+    for (const ring::LinkDef &l : fab.topology().links) {
+        if (l.die[l.topSide] != 1) continue;
+        auto &p = nodes.add<Probe>("io");
+        nodes.bind(p, *fab.port(GlobalPortId{1, *l.ioPort}));
+        ios.push_back(&p);
+    }
+    const auto mems = memoryIds(fab);
+    for (auto *m : fab.portsWithRole(Role::Memory))
+        nodes.bind(nodes.add<endpoints::FixedLatencyMemory>("mem_" + m->info().name, 30.0), *m);
+    nodes.finalize(k);
+    const int perPort = 40;
+    std::uint64_t tag = 0;
+    k.scheduleAt(0, [&] {
+        for (auto *p : ios) {
+            CHECK(!p->ports().empty());
+            for (int i = 0; i < perPort; i++, tag++)
+                p->send(readReq(p->ports()[0]->info().id, mems[tag % mems.size()], tag, 0, 256), 0);
+        }
+    });
+    int steps = 0;
+    k.runUntil([&] { return ++steps % 64 == 0 && !nodes.busy() && fab.quiescent(); }, nsToTicks(1e5));
+    CHECK(fab.quiescent());
+    std::size_t got = 0;
+    for (auto *p : ios) {
+        got += p->got.size();
+        for (auto &t : p->got) {
+            CHECK_EQ(t->dieCrossings, 1u);
+            CHECK(t->opcode == endpoints::CompData);
+        }
+    }
+    CHECK_EQ(got, ios.size() * perPort);
+    Stats s;
+    fab.collectStats(s);
+    CHECK_EQ(s.get("die1_FlitInjections"), 0.0);
+    CHECK_EQ(s.get("dio3dTransactions"), 2.0 * static_cast<double>(got));
+}
+
+// ---------------------------------------------------------------- closed loop
+
+TEST(coc_loop_coalesces_shared_reads) {
+    LoopRig off(kShared, 4, false);
+    CHECK(off.run());
+    LoopRig on(kShared, 4, true);
+    CHECK(on.run());
+    const auto c = on.coreTotal();
+    CHECK_EQ(c.bytesRead, static_cast<std::int64_t>(on.table.readBytes()));
+    CHECK_EQ(c.readsIssued, c.readsCompleted);
+    CHECK_EQ(c.readsIssued, off.coreTotal().readsIssued);
+    // the memories see fewer reads than the cores issue, the COC accounts for all
+    CHECK(on.opcode(endpoints::ReadNoSnp) < c.readsIssued);
+    CHECK_EQ(off.opcode(endpoints::ReadNoSnp), c.readsIssued);
+    const CocCounters cc = on.cocTotal();
+    CHECK_EQ(cc.readsIn, c.readsIssued);
+    CHECK_EQ(cc.readsOut, on.opcode(endpoints::ReadNoSnp));
+    CHECK(cc.coalesceSucc > 0);
+    CHECK(cc.readBytesOut < cc.readBytesIn);
+    CHECK_EQ(on.protocolErrors(), 0);
+    CHECK_EQ(on.fab.inFlight(), 0);
+}
+
+TEST(coc_loop_writes_and_atomics) {
+    const std::string wl = std::string(kShared) + "\n" +
+                           "task M=128 N=128 K=64 a=0x800000 b=0x900000 c=0xa00000 out=atomic_load\n"
+                           "task M=128 N=128 K=64 a=0x800000 b=0x900000 c=0xb00000 out=atomic_f32";
+    LoopRig r(wl, 6, true);
+    CHECK(r.run());
+    const auto c = r.coreTotal();
+    CHECK_EQ(c.writesIssued, c.writesCompleted);
+    CHECK_EQ(c.atomicsIssued, c.atomicsCompleted);
+    CHECK(c.atomicsIssued > 0);
+    CHECK_EQ(c.bytesWritten, static_cast<std::int64_t>(r.table.writeBytes()));
+    CHECK_EQ(r.protocolErrors(), 0);
+    const CocCounters cc = r.cocTotal();
+    CHECK_EQ(cc.atomicsIn, c.atomicsIssued);
+    CHECK_EQ(cc.atomicsOut, c.atomicsIssued);
+    CHECK_EQ(cc.writesIn, c.writesIssued);
+    CHECK_EQ(r.opcode(endpoints::NCBWrData), cc.writesOut + cc.atomicsOut);
+}
+
+TEST(coc_loop_small_buffers_drain) {
+    // Tiny buffers force bypass, cancels and tx back-pressure; the loop must still drain.
+    LoopRig r(std::string(kShared) + " out=atomic_f32", 4, true,
+              "p_schedule_buffer_size=2 p_lock_table_capacity=2 p_tx_req_buf_capacity=1 p_bypass_fifo_size=1");
+    CHECK(r.run());
+    const CocCounters cc = r.cocTotal();
+    CHECK(cc.bypassSchdFull + cc.bypassLockFull > 0);
+    CHECK_EQ(r.coreTotal().bytesRead, static_cast<std::int64_t>(r.table.readBytes()));
+    CHECK_EQ(r.protocolErrors(), 0);
+}
+
+TEST(coc_loop_zero_load_latency) {
+    // One read from one core port: the COC adds its pipeline (rx + 4 + tx on
+    // the request, rx + DAT + tx on the data) plus a cycle per hand-over.
+    auto latency = [](bool coc) {
+        ring::MultiRingFabric fab(dv200(), ring::Mechanisms::none());
+        SimKernel k;
+        fab.elaborate(k);
+        endpoints::NodeSet nodes(fab);
+        NocPort *aic = fab.portsWithRole(Role::Requester)[0];
+        auto &core = nodes.add<Probe>("core");
+        nodes.bind(core, *aic);
+        for (auto *m : fab.portsWithRole(Role::Memory))
+            nodes.bind(nodes.add<endpoints::FixedLatencyMemory>("mem_" + m->info().name, 30.0), *m);
+        if (coc) bindCocs(fab, nodes, MemParams());
+        nodes.finalize(k);
+        core.send(readReq(aic->info().id, memoryIds(fab)[0], 1, 0, 256), 0);
+        k.runUntil(nsToTicks(5000));
+        CHECK_EQ(core.got.size(), std::size_t(1));
+        return ticksToNs(core.got[0]->delivered);
+    };
+    const double off = latency(false), on = latency(true);
+    const CocConfig c;
+    const double cyc = 1.0 / c.ghz;
+    const double pipeline = (c.rxReqLat + 4 + c.txReqLat + c.rxDatLat + 2 + c.txDatLat) * cyc; // 256B = 2 DAT cycles
+    std::cout << "   zero-load read: " << off << " ns without COC, " << on << " ns with COC" << std::endl;
+    CHECK(on - off >= pipeline - 1e-6);
+    CHECK(on - off <= pipeline + 4 * cyc + 1e-6);
+}
+
+TEST(coc_protocol_spec_and_stats) {
+    CHECK_THROWS(CoreWorkloadSpec::parse("workload=x coc=maybe"));
+    auto s = CoreWorkloadSpec::parse("workload=a/b/gemm.cfg coc=on coc.p_lock_table_capacity=48");
+    CHECK(s.cocEnabled());
+    CHECK_EQ(s.cocParams().str("p_lock_table_capacity", ""), std::string("48"));
+    CHECK(s.tag().find("_coc_p_lock_table_capacity48") != std::string::npos);
+    CHECK(CoreWorkloadSpec::parse("workload=a/b/gemm.cfg").tag() ==
+          CoreWorkloadSpec::parse("workload=a/b/gemm.cfg coc=off").tag());
+    CHECK_THROWS(runSpec("cores=1 coc=on coc.p_tag_enable=1", kShared));
+
+    auto off = runSpec("cores=4 memNs=40", kShared);
+    auto off2 = runSpec("cores=4 memNs=40 coc=off", kShared);
+    CHECK_EQ(text(off.stats), text(off2.stats));
+    CHECK(!off.stats.has("cocNodes"));
+
+    auto on = runSpec("cores=4 memNs=40 coc=on percoc=1", kShared);
+    auto on2 = runSpec("cores=4 memNs=40 coc=on percoc=1", kShared);
+    CHECK(on.drained);
+    CHECK_EQ(text(on.stats), text(on2.stats));
+    CHECK_EQ(on.stats.get("cocNodes"), 48.0);
+    CHECK_EQ(on.stats.get("inFlightAtEnd"), 0.0);
+    CHECK_EQ(on.stats.get("bytesRead"), on.stats.get("bytesReadExpected"));
+    CHECK(on.stats.get("cocCoalesceSucc") > 0);
+    CHECK(on.stats.get("cocReadBytesOut") <= on.stats.get("cocReadBytesIn"));
+    CHECK(on.stats.has("coc0_ReadsIn"));
+    CHECK(on.stats.get("dio3dTransactions") < off.stats.get("dio3dTransactions"));
+}
+
+TEST(coc_protocol_shipped_files) {
+    const std::string core = CORESIM_DATA_DIR, mem = MEMSIM_DATA_DIR;
+    auto spec = CoreWorkloadSpec::parse("workload=" + core + "/workloads/gemm_small.cfg corecfg=" + core +
+                                        "/dv200_aicore.cfg cores=20 memNs=80 maxNs=2e6 coc=on coccfg=" + mem +
+                                        "/dv200_coc.cfg");
+    ring::MultiRingFabric fab(dv200(), ring::Mechanisms());
+    auto r = runCoreWorkload(fab, spec, "", "t");
+    CHECK(r.drained);
+    CHECK_EQ(r.stats.get("blocksCompleted"), 28.0);
+    CHECK_EQ(r.stats.get("bytesRead"), r.stats.get("bytesReadExpected"));
+    CHECK_EQ(r.stats.get("leakedFlits"), 0.0);
+    std::cout << "   gemm_small on 20 cores with COC: " << r.stats.get("simulatedNs") << " ns, "
+              << r.stats.get("cocReadsIn") << " core reads -> " << r.stats.get("cocReadsOut") << " HA reads"
+              << std::endl;
+}

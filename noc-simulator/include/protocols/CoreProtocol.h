@@ -5,6 +5,7 @@
 #include "coresim/api/TaskTable.h"
 #include "fabric/Fabric.h"
 #include "fabric/Stats.h"
+#include "memsim/api/MemParams.h"
 #include <map>
 #include <string>
 
@@ -25,6 +26,12 @@
 //   gateway [interleave] interleave | nearest
 //   detail [0]         1 = write per-link load CSVs
 //   percore [0]        1 = also write per-core counters (core<id>_...)
+//   coc [off]          on = a COC model (memsim/api) on every link with an IO
+//                      port: it takes the cores' traffic at the TOP gateway
+//                      and re-issues it through the IO port (coc* stats)
+//   coccfg []          COC parameter file (key=value), optional
+//   coc.<key>=<v>      override one COC parameter (e.g. coc.p_lock_table_capacity=48)
+//   percoc [0]         1 = also write per-COC counters (coc<id>_...)
 struct CoreWorkloadSpec {
     std::map<std::string, std::string> kv;
     static CoreWorkloadSpec parse(const std::string &text);
@@ -32,6 +39,9 @@ struct CoreWorkloadSpec {
     std::string str(const std::string &k, const std::string &def) const;
     // Core parameters: corecfg file (if any) plus core.<key> overrides.
     coresim::CoreParams coreParams() const;
+    bool cocEnabled() const;
+    // COC parameters: coccfg file (if any) plus coc.<key> overrides.
+    memsim::MemParams cocParams() const;
     std::string tag() const;
 };
 

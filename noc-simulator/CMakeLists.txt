@@ -98,8 +98,14 @@ endif()
 set(CORESIM_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../core-simulator CACHE PATH "core simulator implementing coresim/api")
 add_subdirectory(${CORESIM_DIR} ${CMAKE_CURRENT_BINARY_DIR}/coresim)
 
+# Memory-side models (COC today) attached to the TOP gateways (CoreProtocol
+# coc=on). Any directory that provides a `memsim` target implementing
+# memsim/api/ can be swapped in.
+set(MEMSIM_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../memory-simulator CACHE PATH "memory simulator implementing memsim/api")
+add_subdirectory(${MEMSIM_DIR} ${CMAKE_CURRENT_BINARY_DIR}/memsim)
+
 add_executable(simulator ${SIMULATOR_SOURCES})
-target_link_libraries(simulator PRIVATE noc_fabric coresim)
+target_link_libraries(simulator PRIVATE noc_fabric coresim memsim)
 
 target_include_directories(simulator PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/include
@@ -135,7 +141,7 @@ if(BUILD_FABRIC_TESTS)
     add_library(noc_core STATIC ${FABRIC_LIB_SOURCES})
     get_target_property(SIM_INCLUDES simulator INCLUDE_DIRECTORIES)
     target_include_directories(noc_core PUBLIC ${SIM_INCLUDES})
-    target_link_libraries(noc_core PUBLIC noc_fabric coresim)
+    target_link_libraries(noc_core PUBLIC noc_fabric coresim memsim)
     if(OpenMP_CXX_FOUND)
         target_link_libraries(noc_core PUBLIC OpenMP::OpenMP_CXX)
     endif()
@@ -143,7 +149,8 @@ if(BUILD_FABRIC_TESTS)
     add_executable(fabric_tests ${FABRIC_TEST_SOURCES})
     target_link_libraries(fabric_tests PRIVATE noc_core)
     target_compile_definitions(fabric_tests PRIVATE FABRIC_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
-                                                    CORESIM_DATA_DIR="${CORESIM_DIR}/data")
+                                                    CORESIM_DATA_DIR="${CORESIM_DIR}/data"
+                                                    MEMSIM_DATA_DIR="${MEMSIM_DIR}/data")
     if(NOT MSVC)
         target_compile_options(fabric_tests PRIVATE -Wall -Wextra)
     endif()

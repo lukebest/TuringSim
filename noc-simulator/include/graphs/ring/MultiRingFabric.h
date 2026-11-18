@@ -42,6 +42,8 @@ class MultiRingFabric : public fabric::Fabric {
     // Gateway bridges of die `d` whose link leads to die `next`.
     const std::vector<Bridge *> &gateways(int d, int next) const;
     const std::vector<std::unique_ptr<fabric::DieLink>> &links() const { return links_; }
+    // TOP gateway owning the IO port `id` (link `io=`), nullptr otherwise.
+    const LinkGateway *ioGateway(const fabric::GlobalPortId &id) const;
     // Static penalty added to costs that cross a link (fabric cycles).
     double linkCostHint() const { return linkCostHint_; }
 
@@ -61,6 +63,7 @@ class MultiRingFabric : public fabric::Fabric {
     std::vector<std::unique_ptr<LinkGateway>> linkGateways_;
     std::vector<fabric::NocPort *> ports_;
     std::map<std::pair<int, int>, std::vector<Bridge *>> gateways_;
+    std::map<fabric::GlobalPortId, LinkGateway *> ioGateways_;
     std::unordered_map<const fabric::Transaction *, InFlight> inflight_;
     std::int64_t inFlight_ = 0;
     double linkCostHint_ = 0;

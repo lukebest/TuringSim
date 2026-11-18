@@ -1,6 +1,8 @@
 #include "graphs/ring/LinkGateway.h"
 #include "Utils.h"
 #include "graphs/ring/Bridge.h"
+#include "graphs/ring/DieEngine.h"
+#include "graphs/ring/MultiRingFabric.h"
 #include <algorithm>
 #include <limits>
 
@@ -9,11 +11,57 @@ namespace ring {
 using fabric::Channel;
 using fabric::TxnPtr;
 
+// ------------------------------------------------------------- IO port
+
+bool GatewayIoPort::canSend(Channel ch, int sub) const {
+    if (sub < 0 || sub >= info_.subChannels[fabric::idx(ch)]) return false;
+    return stage_.empty(ch, sub);
+}
+
+bool GatewayIoPort::send(TxnPtr txn) {
+    ASSERT(txn, "send(nullptr)");
+    if (!canSend(txn->channel, txn->subChannel)) return false;
+    ASSERT(txn->src == info_.id, "transaction src " << txn->src.str() << " sent through port " << info_.id.str());
+    ASSERT(txn->dst.die == peerDie_,
+           "IO port " << info_.name << " only reaches die " << peerDie_ << ", not " << txn->dst.str());
+    if (txn->id == 0) txn->id = die_.fabric.newTxnId();
+    const fabric::Tick now = die_.now();
+    if (txn->created < 0) txn->created = now;
+    die_.fabric.onAccepted(*txn);
+    stage_.put(std::move(txn), now);
+    return true;
+}
+
+double GatewayIoPort::costTo(const fabric::GlobalPortId &dst, Channel) const {
+    return dst.die == peerDie_ ? die_.fabric.linkCostHint() : -1;
+}
+
+bool GatewayIoPort::tryDeliver(TxnPtr &t, fabric::Tick now) {
+    if (sink_ && !sink_->canAccept(*t)) return false;
+    t->delivered = now;
+    TxnPtr out = std::move(t);
+    txnsDelivered++;
+    die_.fabric.onDelivered(*out);
+    if (sink_) sink_->deliver(std::move(out), now);
+    return true;
+}
+
+bool GatewayIoPort::idle() const {
+    for (int c = 0; c < fabric::kChannelCount; c++)
+        for (int sub = 0; sub < fabric::TxStage::kMaxSub; sub++)
+            if (!stage_.empty(static_cast<Channel>(c), sub)) return false;
+    return true;
+}
+
+// ------------------------------------------------------------- gateway
+
 LinkGateway::LinkGateway(const fabric::DieLink &link, fabric::LinkPort &port, std::uint32_t flitBytes)
     : link_(link), port_(port), flitBytes_(flitBytes) {
     ASSERT(flitBytes_ > 0, "link flit size must be positive");
     port_.bind(this);
 }
+
+void LinkGateway::setIoPort(std::unique_ptr<GatewayIoPort> io) { io_ = std::move(io); }
 
 std::uint32_t LinkGateway::flitsFor(const fabric::Transaction &t) const {
     if (t.channel != Channel::DAT) return 1;
@@ -46,6 +94,7 @@ void LinkGateway::accept(fabric::LinkFlit f, fabric::Tick) {
 }
 
 double LinkGateway::costTo(const fabric::GlobalPortId &dst, Channel ch) const {
+    if (io_ && dst == io_->info().id) return 0;
     double best = -1;
     for (const Bridge *b : members_) {
         const double c = b->costTo(dst, ch);
@@ -61,6 +110,14 @@ void LinkGateway::commit(fabric::Tick now) {
             auto &rq = ready_[c][sub];
             while (!rq.empty()) {
                 const fabric::Transaction &t = *rq.front().txn;
+                if (io_ && t.dst == io_->info().id) {
+                    const int flits = static_cast<int>(rq.front().flits);
+                    if (!io_->tryDeliver(rq.front().txn, now)) break;
+                    readyFlits_[c][sub] -= flits;
+                    rq.pop_front();
+                    txnsReceived++;
+                    continue;
+                }
                 Bridge *best = members_.size() == 1 ? members_[0] : nullptr;
                 double bestCost = std::numeric_limits<double>::infinity();
                 if (!best)
@@ -79,6 +136,13 @@ void LinkGateway::commit(fabric::Tick now) {
                 txnsReceived++;
             }
 
+            if (io_ && io_->stage_.peek(ch, sub, now) && out_[c][sub].size() < kOutTxns) {
+                TxnPtr t = io_->stage_.take(ch, sub);
+                if (t->injected < 0) t->injected = now;
+                t->dieCrossings++;
+                out_[c][sub].push_back(std::move(t));
+                io_->txnsSent++;
+            }
             Active &a = active_[c][sub];
             if (!a.txn) {
                 auto &oq = out_[c][sub];
@@ -105,7 +169,7 @@ void LinkGateway::commit(fabric::Tick now) {
 }
 
 bool LinkGateway::idle() const {
-    if (!arrived_.empty()) return false;
+    if (!arrived_.empty() || (io_ && !io_->idle())) return false;
     for (int c = 0; c < fabric::kChannelCount; c++)
         for (int sub = 0; sub < kMaxSub; sub++)
             if (active_[c][sub].txn || !out_[c][sub].empty() || !ready_[c][sub].empty()) return false;

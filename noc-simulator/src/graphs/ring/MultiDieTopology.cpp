@@ -71,9 +71,17 @@ std::shared_ptr<MultiDieTopology> MultiDieTopology::load(const std::string &path
             LinkDef l;
             std::string pa, pb;
             if (!(ss >> l.name >> l.die[0] >> pa >> l.die[1] >> pb))
-                throw std::runtime_error(ctx + ": link <name> <dieA> <ports> <dieB> <ports>");
+                throw std::runtime_error(ctx + ": link <name> <dieA> <ports> <dieB> <ports> [io=<port>]");
             l.ports[0] = parsePorts(pa, ctx);
             l.ports[1] = parsePorts(pb, ctx);
+            std::string opt;
+            while (ss >> opt) {
+                if (opt.rfind("io=", 0) != 0 || l.ioPort)
+                    throw std::runtime_error(ctx + ": unexpected link option '" + opt + "'");
+                const auto p = parsePorts(opt.substr(3), ctx);
+                if (p.size() != 1) throw std::runtime_error(ctx + ": io= takes one port");
+                l.ioPort = p[0];
+            }
             t->links.push_back(l);
         } else if (key == "3dio") {
             std::string cfg;
@@ -117,6 +125,15 @@ std::shared_ptr<MultiDieTopology> MultiDieTopology::load(const std::string &path
         l.topSide = top0 ? 0 : 1;
         if (l.ports[l.topSide ^ 1].empty())
             throw std::runtime_error(path + ": link " + l.name + " has no bottom port");
+        if (l.ioPort) {
+            const int topDie = l.die[l.topSide];
+            if (t->die(topDie).mr->device(*l.ioPort))
+                throw std::runtime_error(path + ": link " + l.name + ": io port is a ring device of die " +
+                                         std::to_string(topDie));
+            for (auto &o : t->links)
+                if (&o != &l && o.topSide >= 0 && o.ioPort == l.ioPort && o.die[o.topSide] == topDie)
+                    throw std::runtime_error(path + ": link " + l.name + ": io port also used by link " + o.name);
+        }
     }
 
     // All-pairs next hop via BFS.

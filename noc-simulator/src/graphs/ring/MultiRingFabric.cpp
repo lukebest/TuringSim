@@ -3,6 +3,7 @@
 #include "dio3d/Dio3d.h"
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 
 namespace ring {
 
@@ -29,6 +30,8 @@ MultiRingFabric::MultiRingFabric(std::shared_ptr<const MultiDieTopology> topo, M
     }
     for (auto &de : dies_)
         for (auto &b : de->bridges()) ports_.push_back(b.get());
+    for (auto &g : linkGateways_)
+        if (g->ioPort()) ports_.push_back(g->ioPort());
     // Cost hint for a die crossing, in fabric cycles of the slowest die.
     double minGHz = 1e9;
     for (const DieDef &d : topo_->dies) minGHz = std::min(minGHz, d.nocGHz);
@@ -65,6 +68,21 @@ void MultiRingFabric::buildLink(const LinkDef &l) {
         linkGateways_.push_back(std::move(g));
     };
     addGateway(ts, 0, l.ports[ts]);
+    if (l.ioPort) {
+        LinkGateway &g = *linkGateways_.back();
+        DieEngine &de = die(l.die[ts]);
+        fabric::PortInfo info;
+        info.id = {l.die[ts], *l.ioPort};
+        std::ostringstream nm;
+        nm << "die" << info.id.die << ".COC_IO.0x" << std::hex << info.id.port;
+        info.name = nm.str();
+        info.deviceType = "COC_IO";
+        info.role = fabric::Role::Forwarder;
+        info.flitBytes = g.flitBytes();
+        for (int ch = 0; ch < fabric::kChannelCount; ch++) info.subChannels[ch] = de.mr.subCnt[ch];
+        g.setIoPort(std::make_unique<GatewayIoPort>(de, info, l.die[bs]));
+        ioGateways_[info.id] = &g;
+    }
     for (std::size_t j = 0; j < l.ports[bs].size(); j++) addGateway(bs, 1 + static_cast<int>(j), {l.ports[bs][j]});
     links_.push_back(std::move(link));
 }
@@ -81,6 +99,7 @@ void MultiRingFabric::elaborate(fabric::SimKernel &k) {
             const_cast<fabric::PortInfo &>(b->info()).nocDomain = de->domain;
         }
     }
+    for (auto &kv : ioGateways_) kv.second->ioPort()->info_.nocDomain = die(kv.first.die).domain;
     for (auto &l : links_) l->elaborate(k);
 }
 
@@ -88,6 +107,12 @@ DieEngine &MultiRingFabric::die(int id) {
     for (auto &d : dies_)
         if (d->def.id == id) return *d;
     throw std::runtime_error("MultiRingFabric: unknown die " + std::to_string(id));
+}
+
+const LinkGateway *MultiRingFabric::ioGateway(const fabric::GlobalPortId &id) const {
+    if (ioGateways_.empty()) return nullptr;
+    auto it = ioGateways_.find(id);
+    return it == ioGateways_.end() ? nullptr : it->second;
 }
 
 const std::vector<Bridge *> &MultiRingFabric::gateways(int d, int next) const {

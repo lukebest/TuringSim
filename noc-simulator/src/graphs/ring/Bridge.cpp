@@ -191,7 +191,7 @@ void Bridge::drain(std::int64_t cycle) {
                 if (++st.arrived < st.total) continue;
                 TxnPtr done = st.txn;
                 die_.retire(t);
-                if (done->dst.die == die_.def.id) ready_.push_back(std::move(done));
+                if (done->dst.die == die_.def.id || (sink_ && sink_->takesTransit())) ready_.push_back(std::move(done));
                 else toLink_.push_back(std::move(done));
             }
     while (!ready_.empty()) {
