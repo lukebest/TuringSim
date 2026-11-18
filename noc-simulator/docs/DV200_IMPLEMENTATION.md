@@ -105,8 +105,9 @@ The 48 3DIO links follow `bottom_daw.cfg`: link `i` joins bottom ports
 `0x100+2i,0x101+2i` with top die `1 + i/8`, COC group `i%8`
 (`0x40+2q,0x41+2q`). Each link is one T3Dio instance (reference
 `SoC_MD::initial3Dio`): src port 0 is the TOP COC IO port, tgt ports 1 and 2
-are the two BOTTOM ports. The COC itself is not modelled; its two ring ports
-share the src port (see 6).
+are the two BOTTOM ports. By default the COC is not modelled and its two ring
+ports share the src port; `io=0x50+q` on each link line names the COC IO
+port, to which an optional COC model binds (see 4b).
 
 ## 4. Ring engine
 
@@ -136,7 +137,12 @@ The engine follows the reference ESL model (`bufferless-ring-noc/src`):
   `flitBytes`, 128 B), sends at most one flit per die cycle and (channel,
   sub) under the link's credits, reassembles arriving flits and hands the
   transaction to the member bridge with the lowest route cost. It is driven
-  in `DieEngine::commit()` between bridge drain and inject.
+  in `DieEngine::commit()` between bridge drain and inject. A TOP gateway of
+  a link with `io=<port>` also owns a `GatewayIoPort` (`die<d>.COC_IO.0x<p>`,
+  device type `COC_IO`, role forwarder): a `NocPort` that is not on the ring
+  and only reaches the peer die. Its sends go straight into the gateway's
+  link queue, transactions addressed to it are delivered from the gateway
+  without touching the ring, and other dies route to it over that link only.
 * Cross-die routing picks the next die by BFS over links and, among its
   gateways, either interleaves destinations over links (default; stands in
   for DAW address interleaving) or takes the nearest (`gateway=nearest`).
@@ -181,6 +187,36 @@ non-xbar mode, behind the fixed interface `fabric/DieLink.h`:
   `p_sub_channel_cnt` different from a linked die's sub channels are errors.
   The former key `linkparam` is rejected with a pointer to `3dio`.
 
+## 4b. COC (optional, `memory-simulator`)
+
+`../memory-simulator` (CMake target `memsim`, path `MEMSIM_DIR`) holds the
+memory side of the chip: the COC with its coalesce buffer
+(`external_impl/03_coc_coalesce_buffer.md`), and placeholders for L2 buffer,
+HomeAgent and HBM. The NoC side only includes `memsim/api/`
+(`CocNodeIf.h`: `ICocNode`, `CocCounters`, `createCocNode`; `MemParams.h`).
+
+* Binding: one COC per link with an IO port; its RING_PORTs are the link's
+  TOP gateway bridges, its IO_PORT is the gateway IO port (bound last).
+* Transit: a sink returning `PortSink::takesTransit() == true` on a gateway
+  bridge receives the transactions that would otherwise go to the link. The
+  COC terminates the cores' requests there and re-issues them towards the HA
+  with its IO port as source; the HA answers to the IO port, the COC answers
+  the cores. Without such a sink the bridge behaves as before.
+* Model (TLM, not cycle accurate, COC cycles at `p_frequency`): rx buffer
+  latency, schedule buffer, `p_local_pipeline_cnt` address-interleaved
+  4-stage lanes, lock table lookup (merge when the sectors are contained,
+  same kind, fewer than `p_coalesce_buffer_max_coalesce_number` members,
+  writes only before they are sent; conflicts wait for the owning entry),
+  tx request buffer and bypass FIFO (schedule buffer full: bypass or
+  back-pressure by `p_schdbuf_full_policy`; lock table full: bypass with
+  `p_doze_req_bypass_en`, otherwise wait), read REQ limiter (accumulator
+  decay), one downstream REQ per cycle, `p_dat_flit_throughput` DAT flits per
+  cycle per direction. Upstream responses carry the downstream cbusy.
+* Parameters: ESL keys of `coalesce_buffer.cfg`,
+  `../memory-simulator/data/dv200_coc.cfg` = defaults. Unknown keys and
+  unmodelled features (tag / L1.5 cache, CACHE_PORT, DIDT, timeouts,
+  SNP-for-REQ, parallel coalescing) set to an enabling value are errors.
+
 ## 5. Mechanisms
 
 Each mechanism is active only if its `Mechanisms` switch is on **and** the
@@ -213,9 +249,15 @@ ejects (found by `tests/fabric/test_mechanisms.cpp`).
 ## 6. Assumptions and open points
 
 * The three generated bottom files (section 3).
-* Top-side 3DIO: the COC is not modelled; the COC ring port pair of the
-  link's COC group shares the 3DIO src port (`role COC forwarder`, sink by
-  default). Replace the sink with a COC model to add its latency.
+* Top-side 3DIO: by default the COC is not modelled; the COC ring port pair
+  of the link's COC group shares the 3DIO src port (`role COC forwarder`,
+  sink by default). `CoreProtocol coc=on` binds the COC model (4b).
+* COC: requests reach a COC through the gateway interleave (stand-in for
+  DAW), so the coalescing domain is "requests that share a link", not the
+  reference's 20-core domain. With `p_schdbuf_full_policy 1` the
+  back-pressure stalls the bridge's shared ready queue, which also holds
+  RSP / DAT; it can deadlock under heavy load (policy 0 is the default).
+  Requests need `ReqInfo::addr` (set by the core model).
 * 3DIO parameters come from `external_impl/04_3dio.md` 3.2, not from the
   ring export (`NOC_TOPOLOGY.md` 14-20: 3DIO width not configured).
 * 3DIO points the reference document leaves open, each in one function:
@@ -264,6 +306,20 @@ crossings, no leaked flits): all mechanisms read 204.14 -> 123.50 ns, write
 30 -> 15 ns; the old link was also the bottleneck under this load (256 B DAT
 took 8 link cycles, now 2 flits at 1 per cycle).
 
+COC: `CoreProtocol ... coc=on [coccfg=<file>] [coc.<key>=<v>] [percoc=1]`
+binds a COC on every link with an IO port and adds `coc*` stats (requests
+in / out, coalescing outcomes, bypasses, buffer peaks, limiter stalls,
+residency); `percoc=1` adds `coc<id>_*`. `coc=off` (default) is
+byte-identical to omitting it. `gemm_small` with `dv200_aicore.cfg`, memNs 80:
+
+| | 20 cores | 20 cores, COC | 60 cores | 60 cores, COC |
+|---|---|---|---|---|
+| simulated ns | 6049 | 4562 | 3880 | 3270 |
+| avg / max core read ns | 294 / 1304 | 255 / 584 | 298 / 1437 | 282 / 710 |
+| 3DIO transactions | 53248 | 34240 | 53248 | 28890 |
+| 3DIO DAT bytes | 4456448 | 2686720 | 4456448 | 2242176 |
+| COC reads in -> out | | 20480 -> 10976 | | 20480 -> 8301 |
+
 Adding a node model: subclass `fabric::CycleEndpoint` or
 `fabric::TlmEndpoint`, include only `fabric/` headers, bind it with
 `endpoints::NodeSet::bind(node, fabric.port(...))` or by role. Adding a chip:
@@ -272,7 +328,7 @@ code changes.
 
 ## 8. Tests
 
-`cmake --build build && ./build/fabric_tests` (31 tests, ~20 s):
+`cmake --build build && ./build/fabric_tests` (76 tests, ~3 min):
 
 * topology counts of the export, ring latency totals, route reachability and
   structure, port-config validation;
@@ -292,7 +348,17 @@ code changes.
   every buffer depth with full recovery and no loss, INTERLEAVE / MAXCREDIT
   and per-transaction stickiness, cbusy levels and switch, idle perf sample
   at cycle 2000; on DV200, 3DIO flit / transit / buffer-peak stats
-  consistency.
+  consistency;
+* AI cores (`test_core.cpp`): core model, closed loop, CoreProtocol;
+* COC (`test_coc.cpp`): coalesce buffer with a fake host (zero-load issue
+  cycle, merging, sector containment, member limit, write merge only before
+  issue, read-after-write order, lock table / schedule buffer full policies,
+  read limiter bound), parameter validation, the 48 IO ports and `io=`
+  syntax, transit only to `takesTransit` sinks, IO-port traffic on its own
+  link without loss, and closed loops with COCs (fewer HA reads than core
+  reads, CHI handshakes for writes / atomics, tiny buffers still drain,
+  rx / tx latencies add exactly their cycles, determinism, `coc=off` =
+  no `coc`).
 
 Legacy regression: the old engine produces byte-identical outputs for a
 Request / CHI / ReqRep x Mesh / Torus x Dijkstra / XY x two generators x two

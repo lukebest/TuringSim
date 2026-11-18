@@ -11,6 +11,7 @@
 #include "memsim/coc/coalesce/RateLimiter.h"
 #include "test_main.h"
 #include "test_paths.h"
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <set>
@@ -96,6 +97,7 @@ struct Probe : TlmEndpoint {
     bool takesTransit() const override { return transit; }
     bool busy() const override { return pendingSends() > 0; }
     void send(TxnPtr t, Tick at) { submit(std::move(t), at); }
+    const GlobalPortId &id() const { return ports_.at(0)->info().id; }
 };
 
 TxnPtr readReq(const GlobalPortId &src, const GlobalPortId &dst, std::uint64_t tag, std::uint64_t addr,
@@ -481,6 +483,7 @@ TEST(coc_fabric_io_ports) {
     ring::MultiRingFabric fab(dv200(), ring::Mechanisms::none());
     SimKernel k;
     fab.elaborate(k);
+    const GlobalPortId ha = memoryIds(fab).at(0);
     int io = 0;
     for (const ring::LinkDef &l : fab.topology().links) {
         CHECK(l.ioPort.has_value());
@@ -489,7 +492,7 @@ TEST(coc_fabric_io_ports) {
         CHECK(p);
         CHECK_EQ(p->info().deviceType, std::string("COC_IO"));
         CHECK(p->info().nocDomain.period > 0);
-        CHECK(p->costTo(GlobalPortId{0, 0x200}, Channel::REQ) >= 0 || true);
+        CHECK(p->costTo(ha, Channel::REQ) >= 0);
         CHECK(p->costTo(GlobalPortId{l.die[l.topSide], 0x40}, Channel::REQ) < 0); // only across the link
         io++;
     }
@@ -573,11 +576,8 @@ TEST(coc_fabric_io_port_routes_on_its_link) {
     const int perPort = 40;
     std::uint64_t tag = 0;
     k.scheduleAt(0, [&] {
-        for (auto *p : ios) {
-            CHECK(!p->ports().empty());
-            for (int i = 0; i < perPort; i++, tag++)
-                p->send(readReq(p->ports()[0]->info().id, mems[tag % mems.size()], tag, 0, 256), 0);
-        }
+        for (auto *p : ios)
+            for (int i = 0; i < perPort; i++, tag++) p->send(readReq(p->id(), mems[tag % mems.size()], tag, 0, 256), 0);
     });
     int steps = 0;
     k.runUntil([&] { return ++steps % 64 == 0 && !nodes.busy() && fab.quiescent(); }, nsToTicks(1e5));
@@ -651,9 +651,10 @@ TEST(coc_loop_small_buffers_drain) {
 }
 
 TEST(coc_loop_zero_load_latency) {
-    // One read from one core port: the COC adds its pipeline (rx + 4 + tx on
-    // the request, rx + DAT + tx on the data) plus a cycle per hand-over.
-    auto latency = [](bool coc) {
+    // One read from one core port. With a COC the response returns on the
+    // COC's own link (without, on the interleaved one), so the paths differ;
+    // the rx / tx buffer latencies must add exactly their cycles.
+    auto latency = [](bool coc, const std::string &params = "") {
         ring::MultiRingFabric fab(dv200(), ring::Mechanisms::none());
         SimKernel k;
         fab.elaborate(k);
@@ -663,7 +664,7 @@ TEST(coc_loop_zero_load_latency) {
         nodes.bind(core, *aic);
         for (auto *m : fab.portsWithRole(Role::Memory))
             nodes.bind(nodes.add<endpoints::FixedLatencyMemory>("mem_" + m->info().name, 30.0), *m);
-        if (coc) bindCocs(fab, nodes, MemParams());
+        if (coc) bindCocs(fab, nodes, MemParams::parse(params));
         nodes.finalize(k);
         core.send(readReq(aic->info().id, memoryIds(fab)[0], 1, 0, 256), 0);
         k.runUntil(nsToTicks(5000));
@@ -671,12 +672,13 @@ TEST(coc_loop_zero_load_latency) {
         return ticksToNs(core.got[0]->delivered);
     };
     const double off = latency(false), on = latency(true);
-    const CocConfig c;
-    const double cyc = 1.0 / c.ghz;
-    const double pipeline = (c.rxReqLat + 4 + c.txReqLat + c.rxDatLat + 2 + c.txDatLat) * cyc; // 256B = 2 DAT cycles
-    std::cout << "   zero-load read: " << off << " ns without COC, " << on << " ns with COC" << std::endl;
-    CHECK(on - off >= pipeline - 1e-6);
-    CHECK(on - off <= pipeline + 4 * cyc + 1e-6);
+    const double slow = latency(true, "p_rx_req_buffer_lat=5 p_tx_req_buffer_lat=5 p_rx_dat_buffer_lat=5 "
+                                      "p_tx_dat_buffer_lat=5");
+    const double cyc = 1.0 / CocConfig().ghz;
+    std::cout << "   zero-load read: " << off << " ns without COC, " << on << " ns with COC, " << slow
+              << " ns with 5-cycle COC buffers" << std::endl;
+    CHECK(std::abs(slow - on - 16 * cyc) <= cyc + 1e-6);
+    CHECK(std::abs(on - off) < 20);
 }
 
 TEST(coc_protocol_spec_and_stats) {
