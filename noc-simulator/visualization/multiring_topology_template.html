@@ -1,0 +1,503 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Multi-ring NoC topology</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --page: #f9f9f7;
+  --surface-1: #fcfcfb;
+  --text-primary: #0b0b0b;
+  --text-secondary: #52514e;
+  --muted: #898781;
+  --grid: #e1e0d9;
+  --axis: #c3c2b7;
+  --border: rgba(11,11,11,0.10);
+  --ring-h: #2a78d6;      /* slot 1: H rings / top ring 0 */
+  --ring-v: #eb6834;      /* slot 2: V rings / top ring 1 */
+  --ring-x: #1baf7a;      /* slot 3: ConnectPoints (ring bridges) */
+  --ring-h-soft: rgba(42,120,214,0.45);
+  --ring-v-soft: rgba(235,104,52,0.45);
+  --hl: #0b0b0b;
+  --dim: 0.16;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --page: #0d0d0d; --surface-1: #1a1a19; --text-primary: #f0efec; --text-secondary: #c3c2b7;
+    --grid: #2c2c2a; --axis: #383835; --border: rgba(255,255,255,0.10);
+    --ring-h: #3987e5; --ring-v: #d95926; --ring-x: #199e70;
+    --ring-h-soft: rgba(57,135,229,0.5); --ring-v-soft: rgba(217,89,38,0.5); --hl: #f0efec;
+  }
+}
+:root[data-theme="dark"] .viz-root {
+  color-scheme: dark;
+  --page: #0d0d0d; --surface-1: #1a1a19; --text-primary: #f0efec; --text-secondary: #c3c2b7;
+  --grid: #2c2c2a; --axis: #383835; --border: rgba(255,255,255,0.10);
+  --ring-h: #3987e5; --ring-v: #d95926; --ring-x: #199e70;
+  --ring-h-soft: rgba(57,135,229,0.5); --ring-v-soft: rgba(217,89,38,0.5); --hl: #f0efec;
+}
+html, body { margin: 0; }
+body.viz-root { background: var(--page); color: var(--text-primary);
+  font: 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+header { padding: 18px 24px 4px; }
+h1 { font-size: 18px; margin: 0 0 4px; font-weight: 600; }
+.sub { color: var(--text-secondary); margin: 0; }
+.controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 12px 24px; }
+.tabs { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.tabs button, .controls button.ghost { font: inherit; background: var(--surface-1); color: var(--text-primary);
+  border: 0; padding: 6px 14px; cursor: pointer; }
+.tabs button + button { border-left: 1px solid var(--border); }
+.tabs button[aria-selected="true"] { background: var(--text-primary); color: var(--surface-1); }
+.controls button.ghost { border: 1px solid var(--border); border-radius: 8px; }
+.controls input[type=search] { font: inherit; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--surface-1); color: var(--text-primary); width: 220px; }
+.controls label { color: var(--text-secondary); display: inline-flex; gap: 4px; align-items: center; }
+.spacer { flex: 1; }
+main { padding: 0 24px 24px; }
+.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+.card h2 { font-size: 15px; margin: 0 0 2px; font-weight: 600; }
+.facts { display: flex; gap: 22px; flex-wrap: wrap; margin: 10px 0 12px; }
+.fact .v { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.fact .k { color: var(--text-secondary); font-size: 12px; }
+.legend { display: flex; gap: 16px; flex-wrap: wrap; color: var(--text-secondary); font-size: 12px; margin-bottom: 8px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend svg { overflow: visible; }
+.stage { position: relative; overflow: auto; border-top: 1px solid var(--grid); }
+svg.topo { display: block; }
+.ring-line { fill: none; stroke-width: 2; }
+.ring-hit { fill: none; stroke: transparent; stroke-width: 14; cursor: pointer; }
+.cs { fill: var(--surface-1); stroke: var(--axis); stroke-width: 1; }
+.cs.has-ni { stroke: var(--text-secondary); }
+.cs-hit { fill: transparent; cursor: pointer; }
+.cp { fill: var(--ring-x); stroke: var(--surface-1); stroke-width: 1.5; }
+.dev { stroke: var(--surface-1); stroke-width: 1.5; cursor: pointer; }
+.dev-label, .ring-label, .cs-label { fill: var(--text-secondary); font-size: 10px; pointer-events: none; }
+.ring-label { font-size: 11px; font-weight: 600; fill: var(--text-primary); }
+.leg-link { stroke: var(--text-secondary); stroke-width: 1.2; stroke-dasharray: 3 2; fill: none; pointer-events: none; }
+.dimmed { opacity: var(--dim); }
+.hl-stroke { stroke: var(--hl) !important; stroke-width: 2.5 !important; }
+.tooltip { position: fixed; pointer-events: none; background: var(--surface-1); color: var(--text-primary);
+  border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; box-shadow: 0 4px 16px rgba(0,0,0,0.12);
+  font-size: 12px; max-width: 320px; display: none; z-index: 10; }
+.tooltip .t { font-weight: 600; font-size: 13px; }
+.tooltip .r { color: var(--text-secondary); }
+.tooltip .r b { color: var(--text-primary); font-weight: 600; font-variant-numeric: tabular-nums; }
+details { margin-top: 14px; }
+summary { cursor: pointer; color: var(--text-secondary); }
+table { border-collapse: collapse; margin-top: 8px; font-size: 12px; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 3px 12px 3px 0; border-bottom: 1px solid var(--grid); }
+th { color: var(--text-secondary); font-weight: 500; }
+.tablewrap { max-height: 360px; overflow: auto; }
+.note { color: var(--muted); font-size: 12px; margin-top: 10px; }
+@media (forced-colors: active) { .ring-line { stroke: CanvasText; } }
+</style>
+</head>
+<body class="viz-root">
+<header>
+  <h1 id="title">Multi-ring NoC topology</h1>
+  <p class="sub" id="subtitle"></p>
+</header>
+<div class="controls">
+  <div class="tabs" role="tablist" id="tabs"></div>
+  <input type="search" id="search" placeholder="Find device: 0x210, HA, 3DIO..." aria-label="Find device">
+  <label><input type="checkbox" id="showLabels" checked> labels</label>
+  <label><input type="checkbox" id="showEmpty" checked> empty CS</label>
+  <span class="spacer"></span>
+  <button class="ghost" id="zoomOut" aria-label="Zoom out">&minus;</button>
+  <button class="ghost" id="zoomFit">fit</button>
+  <button class="ghost" id="zoomIn" aria-label="Zoom in">+</button>
+  <button class="ghost" id="theme">theme</button>
+</div>
+<main>
+  <section class="card" id="card">
+    <h2 id="viewTitle"></h2>
+    <div class="sub" id="viewSub"></div>
+    <div class="facts" id="facts"></div>
+    <div class="legend" id="legend"></div>
+    <div class="stage" id="stage"></div>
+    <p class="note" id="note"></p>
+    <details id="tblDevs"><summary>Device table</summary><div class="tablewrap"></div></details>
+    <details id="tblRings"><summary>Ring table</summary><div class="tablewrap"></div></details>
+    <details id="tblCps"><summary>ConnectPoint table</summary><div class="tablewrap"></div></details>
+    <details id="tblLinks"><summary>Inter-die link table</summary><div class="tablewrap"></div></details>
+  </section>
+</main>
+<div class="tooltip" id="tip" role="status"></div>
+<script>
+const MODEL = /*__MODEL__*/null;
+const NS = "http://www.w3.org/2000/svg";
+const hex = p => "0x" + p.toString(16);
+
+// Device kinds: shape carries identity (no extra hues beyond the 3 validated slots).
+const KIND = {
+  AIC:      {shape: "circle",   label: "AIC"},
+  COC:      {shape: "square",   label: "COC"},
+  HA:       {shape: "circle",   label: "HA"},
+  "3DIO":   {shape: "square",   label: "3DIO"},
+  D2D_SLLC: {shape: "diamond",  label: "D2D SLLC"},
+  D2U_SLLC: {shape: "triangle", label: "D2U SLLC"},
+  STARS:    {shape: "star",     label: "STARS"},
+};
+const kindOf = k => KIND[k] || {shape: "circle", label: k};
+
+function el(tag, attrs, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function shape(kind, x, y, r, parent, cls) {
+  const s = kindOf(kind).shape;
+  let e;
+  if (s === "circle") e = el("circle", {cx: x, cy: y, r: r}, parent);
+  else if (s === "square") e = el("rect", {x: x - r, y: y - r, width: 2 * r, height: 2 * r, rx: 1.5}, parent);
+  else if (s === "diamond") e = el("path", {d: `M${x} ${y - r * 1.3}L${x + r * 1.3} ${y}L${x} ${y + r * 1.3}L${x - r * 1.3} ${y}Z`}, parent);
+  else if (s === "triangle") e = el("path", {d: `M${x} ${y - r * 1.3}L${x + r * 1.2} ${y + r}L${x - r * 1.2} ${y + r}Z`}, parent);
+  else {
+    let d = "";
+    for (let i = 0; i < 10; i++) {
+      const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * 0.55 : r * 1.4;
+      d += (i ? "L" : "M") + (x + rr * Math.cos(a)).toFixed(1) + " " + (y + rr * Math.sin(a)).toFixed(1);
+    }
+    e = el("path", {d: d + "Z"}, parent);
+  }
+  if (cls) e.setAttribute("class", cls);
+  return e;
+}
+
+// ---------------------------------------------------------------- page chrome
+const totalDies = MODEL.views.reduce((n, v) => n + v.dies.length, 0);
+document.getElementById("title").textContent = `${MODEL.system.toUpperCase()} multi-ring NoC topology`;
+document.getElementById("subtitle").textContent =
+  `${totalDies} dies, ${MODEL.links.length} inter-die links. Each die type is drawn once; ` +
+  `CS spacing along a ring is proportional to link latency.`;
+
+const tabs = document.getElementById("tabs");
+MODEL.views.forEach((v, i) => {
+  const b = document.createElement("button");
+  b.setAttribute("role", "tab");
+  b.textContent = `${v.top ? "Top die" : "Bottom die"} (die ${v.dies.join(", ")})`;
+  b.onclick = () => show(i);
+  tabs.appendChild(b);
+});
+
+const tip = document.getElementById("tip");
+function showTip(evt, title, rows) {
+  tip.replaceChildren();
+  const t = document.createElement("div"); t.className = "t"; t.textContent = title; tip.appendChild(t);
+  for (const [k, v] of rows) {
+    const r = document.createElement("div"); r.className = "r";
+    const b = document.createElement("b"); b.textContent = v;
+    r.appendChild(b); r.appendChild(document.createTextNode(" " + k));
+    tip.appendChild(r);
+  }
+  tip.style.display = "block";
+  const pad = 14, w = tip.offsetWidth, h = tip.offsetHeight;
+  let x = evt.clientX + pad, y = evt.clientY + pad;
+  if (x + w > innerWidth - 8) x = evt.clientX - w - pad;
+  if (y + h > innerHeight - 8) y = evt.clientY - h - pad;
+  tip.style.left = x + "px"; tip.style.top = y + "px";
+}
+const hideTip = () => { tip.style.display = "none"; };
+
+function table(container, head, rows) {
+  const wrap = container.querySelector(".tablewrap");
+  wrap.replaceChildren();
+  const t = document.createElement("table");
+  const tr = document.createElement("tr");
+  head.forEach(h => { const th = document.createElement("th"); th.textContent = h; tr.appendChild(th); });
+  t.appendChild(tr);
+  rows.forEach(r => {
+    const row = document.createElement("tr");
+    r.forEach(c => { const td = document.createElement("td"); td.textContent = c; row.appendChild(td); });
+    t.appendChild(row);
+  });
+  wrap.appendChild(t);
+  container.style.display = rows.length ? "" : "none";
+}
+
+// ---------------------------------------------------------------- view
+let cur = 0, zoom = 1, svg = null, state = null;
+
+function ringColor(v, r) {
+  if (r.kind === "V") return "var(--ring-v)";
+  if (r.kind === "R") return r.id % 2 ? "var(--ring-v)" : "var(--ring-h)";
+  return "var(--ring-h)";
+}
+function devColor(v, d) {
+  const r = v.rings[d.legs[0].ring];
+  return ringColor(v, r);
+}
+
+function show(i) {
+  cur = i;
+  document.getElementById("search").value = "";
+  [...tabs.children].forEach((b, k) => b.setAttribute("aria-selected", k === i));
+  const v = MODEL.views[i];
+  document.getElementById("viewTitle").textContent =
+    `${v.top ? "AI_TOP_DIE" : "AI_BOTTOM_DIE"} (${v.name}), dies ${v.dies.join(", ")}`;
+  document.getElementById("viewSub").textContent =
+    `${v.source} · NoC ${v.ghz} GHz · DAT flit ${v.flit} B` +
+    (v.swapMain.length ? ` · L2-swap main rings ${v.swapMain.join(", ")}` : "");
+
+  const kinds = {};
+  v.devs.forEach(d => kinds[d.kind] = (kinds[d.kind] || 0) + 1);
+  const nis = v.devs.reduce((n, d) => n + d.legs.length, 0);
+  const facts = [
+    [v.ringCnt, v.grid ? `rings (${v.hrings} H + ${v.ringCnt - v.hrings} V)` : "rings"],
+    [v.cs.length, "cross stations"],
+    [v.devs.length, "devices"],
+    [nis, "device NIs"],
+  ];
+  if (v.grid) facts.push([v.cps.length, "ConnectPoints"]);
+  const ext = new Set(); v.devs.forEach(d => d.links.forEach(l => ext.add(l.name)));
+  if (ext.size) facts.push([ext.size, "inter-die links"]);
+  const fe = document.getElementById("facts"); fe.replaceChildren();
+  for (const [val, k] of facts) {
+    const f = document.createElement("div"); f.className = "fact";
+    const a = document.createElement("div"); a.className = "v"; a.textContent = val;
+    const b = document.createElement("div"); b.className = "k"; b.textContent = k;
+    f.append(a, b); fe.appendChild(f);
+  }
+  buildLegend(v, kinds);
+  draw(v);
+  buildTables(v);
+  document.getElementById("note").textContent = v.grid
+    ? "Each H/V ring pair is drawn as two nested racetracks; every ConnectPoint (green) sits at the crossing of its H and V ring. " +
+      "Devices with two NIs (1x2 bridges) show a dot on each ring of the pair. Hover a device to see its NIs and inter-die link; " +
+      "click a ring or device to highlight it, click the background to clear."
+    : "Ring 0 holds the even AIC/COC ports, ring 1 the odd ones; COC groups (portIdGroup) span both rings. " +
+      "Gateway COC pairs carry the 3DIO links to the bottom die. Hover for details, click to highlight.";
+}
+
+function buildLegend(v, kinds) {
+  const lg = document.getElementById("legend"); lg.replaceChildren();
+  const item = (draw, text) => {
+    const s = document.createElement("span");
+    const g = document.createElementNS(NS, "svg"); g.setAttribute("width", 22); g.setAttribute("height", 12);
+    draw(g); s.appendChild(g); s.appendChild(document.createTextNode(text)); lg.appendChild(s);
+  };
+  if (v.grid) {
+    item(g => el("line", {x1: 1, y1: 6, x2: 21, y2: 6, stroke: "var(--ring-h)", "stroke-width": 2}, g), "H ring");
+    item(g => el("line", {x1: 1, y1: 6, x2: 21, y2: 6, stroke: "var(--ring-v)", "stroke-width": 2}, g), "V ring");
+    item(g => el("circle", {cx: 11, cy: 6, r: 4, class: "cp"}, g), "ConnectPoint (RBRG pair)");
+  } else {
+    item(g => el("line", {x1: 1, y1: 6, x2: 21, y2: 6, stroke: "var(--ring-h)", "stroke-width": 2}, g), "ring 0");
+    item(g => el("line", {x1: 1, y1: 6, x2: 21, y2: 6, stroke: "var(--ring-v)", "stroke-width": 2}, g), "ring 1");
+  }
+  item(g => el("circle", {cx: 11, cy: 6, r: 2.5, class: "cs"}, g), "empty CS");
+  Object.keys(kinds).forEach(k => item(g => {
+    const e = shape(k, 11, 6, 3.6, g, "dev"); e.setAttribute("fill", "var(--text-secondary)");
+  }, `${kindOf(k).label} (${kinds[k]})`));
+}
+
+function draw(v) {
+  const stage = document.getElementById("stage");
+  stage.replaceChildren();
+  svg = el("svg", {class: "topo", viewBox: `0 0 ${v.width} ${v.height}`, role: "img",
+                   "aria-label": `Topology of the ${v.name} die`});
+  stage.appendChild(svg);
+  const gRings = el("g", {}, svg), gCs = el("g", {}, svg), gLeg = el("g", {}, svg),
+        gDev = el("g", {}, svg), gCps = el("g", {}, svg), gLab = el("g", {}, svg);
+  state = {ring: [], cs: [], dev: [], cp: [], legs: [], labels: gLab, sel: null};
+
+  // rings
+  v.rings.forEach(r => {
+    const g = el("g", {}, gRings);
+    const rad = 6;
+    const line = el("rect", {x: r.x, y: r.y, width: r.w, height: r.h, rx: rad, class: "ring-line",
+                            stroke: ringColor(v, r)}, g);
+    if (r.swapMain) line.setAttribute("stroke-width", 3);
+    const hit = el("rect", {x: r.x, y: r.y, width: r.w, height: r.h, rx: rad, class: "ring-hit"}, g);
+    hit.addEventListener("pointermove", e => showTip(e, `${r.kind === "R" ? "Ring" : r.kind + " ring"} ${r.id}`, [
+      ["cross stations", r.csNum], ["cycles per loop", r.loop],
+      ...(r.swapMain ? [["L2-swap main ring", "yes"]] : [])]));
+    hit.addEventListener("pointerleave", hideTip);
+    hit.addEventListener("click", e => { e.stopPropagation(); select({ring: r.id}); });
+    state.ring[r.id] = line;
+    // ring label
+    if (r.kind === "H") {
+      const odd = r.id % 2;
+      el("text", {x: r.x - 8, y: odd ? r.y + r.h + 4 : r.y - 2, "text-anchor": "end", class: "ring-label"}, gLab)
+        .textContent = `H${r.id}`;
+    } else if (r.kind === "V") {
+      const odd = (r.id - v.hrings) % 2;
+      el("text", {x: odd ? r.x + r.w + 2 : r.x - 2, y: r.y - 6, "text-anchor": odd ? "start" : "end",
+                  class: "ring-label"}, gLab).textContent = `V${r.id}`;
+    } else {
+      el("text", {x: r.x - 12, y: r.y + r.h / 2 + 4, "text-anchor": "end", class: "ring-label"}, gLab)
+        .textContent = `ring ${r.id}`;
+    }
+  });
+
+  // CSs
+  v.cs.forEach((c, i) => {
+    const dot = el("circle", {cx: c.x, cy: c.y, r: v.grid ? 2.2 : 4, class: "cs" + (c.ni ? " has-ni" : "")}, gCs);
+    const hit = el("circle", {cx: c.x, cy: c.y, r: v.grid ? 5 : 9, class: "cs-hit"}, gCs);
+    hit.addEventListener("pointermove", e => showTip(e, `ring ${c.ring} · CS ${c.cs}`, [
+      ["attached", c.ni || (c.note ? `(${c.note})` : "none")],
+      ["cycles to next CS", c.latNext], ["cycles from previous CS", c.latPrev]]));
+    hit.addEventListener("pointerleave", hideTip);
+    state.cs[i] = dot;
+    if (!v.grid) {
+      // CS id inside the ring; on the vertical sides anchor away from the line
+      const side = c.nx !== 0;
+      const off = side ? 8 : 16;
+      el("text", {x: c.x - c.nx * off, y: c.y - c.ny * off + 3,
+                  "text-anchor": side ? (c.nx < 0 ? "start" : "end") : "middle", class: "cs-label"}, gLab)
+        .textContent = c.note ? `${c.cs} ${c.note}` : c.cs;
+    }
+  });
+
+  // ConnectPoints
+  v.cps.forEach((cp, i) => {
+    const d = el("circle", {cx: cp.x, cy: cp.y, r: 3.6, class: "cp"}, gCps);
+    const hit = el("circle", {cx: cp.x, cy: cp.y, r: 7, class: "cs-hit"}, gCps);
+    hit.addEventListener("pointermove", e => showTip(e, "ConnectPoint (ring bridge)", [
+      ["", `ring ${cp.a[0]} CS ${cp.a[1]} ↔ ring ${cp.b[0]} CS ${cp.b[1]}`], ["port config", cp.cfg]]));
+    hit.addEventListener("pointerleave", hideTip);
+    hit.addEventListener("click", e => { e.stopPropagation(); select({rings: [cp.a[0], cp.b[0]]}); });
+    state.cp[i] = d;
+  });
+
+  // devices
+  v.devs.forEach((d, i) => {
+    const marks = [];
+    if (d.legs.length > 1) {
+      const p = d.legs.map(l => `${l.x},${l.y}`).join(" ");
+      const pl = el("polyline", {points: p, class: "leg-link"}, gLeg);
+      if (v.grid) pl.style.display = "none";
+      state.legs[i] = pl;
+    }
+    d.legs.forEach(l => {
+      const m = shape(d.kind, l.x, l.y, v.grid ? 3.2 : 5, gDev, "dev");
+      m.setAttribute("fill", ringColor(v, v.rings[l.ring]));
+      m.addEventListener("pointermove", e => {
+        showTip(e, `${d.kind} ${hex(d.port)}`, devRows(v, d));
+        if (state.legs[i]) state.legs[i].style.display = "";
+      });
+      m.addEventListener("pointerleave", () => {
+        hideTip();
+        const keep = state.sel && ((state.sel.dev === i) || (state.sel.devs && state.sel.devs.includes(i)));
+        if (v.grid && state.legs[i] && !keep) state.legs[i].style.display = "none";
+      });
+      m.addEventListener("click", ev => { ev.stopPropagation(); select({dev: i}); });
+      marks.push(m);
+    });
+    state.dev[i] = marks;
+    if (!v.grid) {
+      const l = d.legs[0];
+      const c = v.cs[l.csi];
+      el("text", {x: c.x + c.nx * 28, y: c.y + c.ny * 28 + 3, "text-anchor": "middle", class: "dev-label"}, gLab)
+        .textContent = `${d.kind} ${hex(d.port)}`;
+    }
+  });
+  svg.addEventListener("click", () => select(null));
+  applyFilters();
+  fit();
+}
+
+function devRows(v, d) {
+  const rows = [["role", d.role], ["bridge", d.legs.length === 1 ? "1x1" : `1x${d.legs.length}`],
+                ["NI", d.legs.map(l => `ring ${l.ring} CS ${l.cs} ${l.slot}`).join(" · ")],
+                ["port config", d.cfg]];
+  if (d.group !== null && d.group !== undefined) rows.push(["portIdGroup", d.group]);
+  d.links.forEach(l => rows.push([`to die ${l.peerDie}`, `${l.name}: die ${l.die} → die ${l.peerDie} ` +
+                                  l.peerPorts.map(hex).join(",")]));
+  return rows;
+}
+
+function select(sel) {
+  state.sel = sel;
+  const v = MODEL.views[cur];
+  const all = !sel;
+  const ringOn = new Set(), devOn = new Set();
+  if (sel && sel.ring !== undefined) ringOn.add(sel.ring);
+  if (sel && sel.rings) sel.rings.forEach(r => ringOn.add(r));
+  if (sel && sel.dev !== undefined) { devOn.add(sel.dev); v.devs[sel.dev].legs.forEach(l => ringOn.add(l.ring)); }
+  if (sel && sel.devs) sel.devs.forEach(i => { devOn.add(i); v.devs[i].legs.forEach(l => ringOn.add(l.ring)); });
+  v.rings.forEach(r => state.ring[r.id].classList.toggle("dimmed", !all && !ringOn.has(r.id)));
+  v.cs.forEach((c, i) => state.cs[i].classList.toggle("dimmed", !all && !ringOn.has(c.ring)));
+  v.cps.forEach((cp, i) => state.cp[i].classList.toggle("dimmed",
+    !all && !(ringOn.has(cp.a[0]) && ringOn.has(cp.b[0])) && !(ringOn.size === 1 && (ringOn.has(cp.a[0]) || ringOn.has(cp.b[0])))));
+  v.devs.forEach((d, i) => state.dev[i].forEach(m => {
+    const on = devOn.size ? devOn.has(i) : d.legs.some(l => ringOn.has(l.ring));
+    m.classList.toggle("dimmed", !all && !on);
+    m.classList.toggle("hl-stroke", devOn.has(i));
+  }));
+  state.legs.forEach((p, i) => {
+    if (!p) return;
+    if (v.grid) p.style.display = devOn.has(i) ? "" : "none";
+    else p.classList.toggle("dimmed", !all && !devOn.has(i));
+  });
+  state.labels.classList.toggle("dimmed", !all && v.grid);
+}
+
+function applyFilters() {
+  const showLabels = document.getElementById("showLabels").checked;
+  const showEmpty = document.getElementById("showEmpty").checked;
+  if (!state) return;
+  state.labels.style.display = showLabels ? "" : "none";
+  const v = MODEL.views[cur];
+  v.cs.forEach((c, i) => state.cs[i].style.display = (!showEmpty && !c.ni) ? "none" : "");
+}
+
+function fit() {
+  const stage = document.getElementById("stage");
+  const v = MODEL.views[cur];
+  zoom = Math.min(1.6, Math.max(0.4, (stage.clientWidth - 2) / v.width));
+  setZoom(zoom);
+}
+function setZoom(z) {
+  zoom = z;
+  const v = MODEL.views[cur];
+  svg.setAttribute("width", Math.round(v.width * z));
+  svg.setAttribute("height", Math.round(v.height * z));
+}
+
+function buildTables(v) {
+  table(document.getElementById("tblDevs"), ["device", "port", "role", "bridge", "NIs (ring CS slot)", "config", "inter-die link"],
+    v.devs.map(d => [d.kind, hex(d.port), d.role, d.legs.length === 1 ? "1x1" : "1x2",
+                     d.legs.map(l => `${l.ring} ${l.cs} ${l.slot}`).join(" | "), d.cfg,
+                     d.links.map(l => `${l.name} → die ${l.peerDie} ${l.peerPorts.map(hex).join(",")}`).join("; ")]));
+  table(document.getElementById("tblRings"), ["ring", "type", "CS", "cycles / loop", "devices", "ConnectPoints"],
+    v.rings.map(r => [r.id, r.kind === "R" ? "ring" : r.kind, r.csNum, r.loop,
+                      v.devs.filter(d => d.legs.some(l => l.ring === r.id)).length,
+                      v.cps.filter(c => c.a[0] === r.id || c.b[0] === r.id).length]));
+  table(document.getElementById("tblCps"), ["H ring", "H CS", "V ring", "V CS", "config"],
+    v.cps.map(c => [c.a[0], c.a[1], c.b[0], c.b[1], c.cfg]));
+  const links = MODEL.links.filter(l => v.dies.includes(l.dieA) || v.dies.includes(l.dieB));
+  table(document.getElementById("tblLinks"), ["link", "die", "ports", "die", "ports"],
+    links.map(l => [l.name, l.dieA, l.portsA.map(hex).join(","), l.dieB, l.portsB.map(hex).join(",")]));
+}
+
+// ---------------------------------------------------------------- controls
+document.getElementById("showLabels").onchange = applyFilters;
+document.getElementById("showEmpty").onchange = applyFilters;
+document.getElementById("zoomIn").onclick = () => setZoom(Math.min(4, zoom * 1.25));
+document.getElementById("zoomOut").onclick = () => setZoom(Math.max(0.3, zoom / 1.25));
+document.getElementById("zoomFit").onclick = fit;
+document.getElementById("theme").onclick = () => {
+  const root = document.documentElement;
+  const dark = root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  root.dataset.theme = dark ? "light" : "dark";
+};
+document.getElementById("search").addEventListener("input", e => {
+  const q = e.target.value.trim().toLowerCase();
+  const v = MODEL.views[cur];
+  if (!q) { select(null); return; }
+  const hits = [];
+  v.devs.forEach((d, i) => {
+    const s = `${d.kind} ${hex(d.port)}`.toLowerCase();
+    if (s.includes(q)) hits.push(i);
+  });
+  select(hits.length ? {devs: hits} : {devs: []});
+});
+addEventListener("resize", () => { if (svg) fit(); });
+show(0);
+</script>
+</body>
+</html>

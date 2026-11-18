@@ -61,4 +61,4 @@ Per run, in the results directory:
 | `experiments/` | `reqrep_sweep/` configs. `experiments/dv200/config.txt` is the multi-ring example |
 | `tests/fabric/` | Fabric and multi-ring tests (`./build/fabric_tests`, on by default) |
 | `docs/DV200_IMPLEMENTATION.md` | Fabric and multi-ring design |
-| `visualization/` | marimo notebooks (`uv run marimo edit visualization/<file>.py`) |
+| `visualization/` | marimo notebooks (`uv run marimo edit visualization/<file>.py`); `plot_multiring_topology.py` renders a `MultiRing` system to one interactive HTML (`dv200_topology.html`, top and bottom die views) |
