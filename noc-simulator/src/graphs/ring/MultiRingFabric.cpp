@@ -1,5 +1,6 @@
 #include "graphs/ring/MultiRingFabric.h"
 #include "Utils.h"
+#include "dio3d/Dio3d.h"
 #include <filesystem>
 #include <fstream>
 
@@ -9,20 +10,7 @@ MultiRingFabric::MultiRingFabric(std::shared_ptr<const MultiDieTopology> topo, M
     : topo_(std::move(topo)), mech_(mech), gw_(gw) {
     for (const DieDef &d : topo_->dies) dies_.push_back(std::make_unique<DieEngine>(*this, d, mech_, pool_));
 
-    // Inter-die links and gateways.
-    for (const LinkDef &l : topo_->links) {
-        auto link = std::make_unique<InterDieLink>(l.name, topo_->linkParams);
-        for (int side = 0; side < 2; side++)
-            for (std::uint32_t port : l.ports[side]) {
-                Bridge *b = die(l.die[side]).bridge(port);
-                ASSERT(b, "gateway port missing");
-                ASSERT(!b->link(), "port " << b->info().name << " is a gateway of two links");
-                b->setLink(link.get(), side);
-                link->setEnd(side, b);
-                gateways_[{l.die[side], l.die[side ^ 1]}].push_back(b);
-            }
-        links_.push_back(std::move(link));
-    }
+    for (const LinkDef &l : topo_->links) buildLink(l);
     // aic3dioAllTgtEn masks: per ring, gateway CSs grouped by the remote die.
     for (auto &de : dies_) {
         de->gatewayMask_.assign(de->mr.ringCnt, {});
@@ -42,10 +30,43 @@ MultiRingFabric::MultiRingFabric(std::shared_ptr<const MultiDieTopology> topo, M
     for (auto &de : dies_)
         for (auto &b : de->bridges()) ports_.push_back(b.get());
     // Cost hint for a die crossing, in fabric cycles of the slowest die.
-    const LinkParams &lp = topo_->linkParams;
     double minGHz = 1e9;
     for (const DieDef &d : topo_->dies) minGHz = std::min(minGHz, d.nocGHz);
-    linkCostHint_ = (lp.latency + 2) * minGHz / lp.ghz;
+    for (const auto &l : links_) {
+        int transit = 0;
+        for (int ch = 0; ch < fabric::kChannelCount; ch++)
+            transit = std::max(transit, l->transitCycles(static_cast<fabric::Channel>(ch)));
+        linkCostHint_ = std::max(linkCostHint_, (transit + 2) * minGHz / l->ghz());
+    }
+}
+
+// Reference SoC_MD::initial3Dio: one 3DIO per link. Its src port 0 faces the
+// TOP die (COC IO_PORT; all COC ring ports of the link share it), tgt ports
+// 1.. face the BOTTOM die, one per ring scheduler bridge. Link DAT flits have
+// the BOTTOM die flit size.
+void MultiRingFabric::buildLink(const LinkDef &l) {
+    const int ts = l.topSide, bs = ts ^ 1;
+    const auto flitBytes = static_cast<std::uint32_t>(topo_->die(l.die[bs]).flitBytes);
+    dio3d::Dio3dConfig cfg = topo_->dio3d;
+    cfg.cbusyEn = cfg.cbusyEn && mech_.cbusy;
+    auto link = std::make_unique<dio3d::Dio3d>(l.name, cfg, 1, static_cast<int>(l.ports[bs].size()));
+    auto addGateway = [&](int side, int linkPort, const std::vector<std::uint32_t> &ports) {
+        auto g = std::make_unique<LinkGateway>(*link, link->port(linkPort), flitBytes);
+        DieEngine &de = die(l.die[side]);
+        for (std::uint32_t p : ports) {
+            Bridge *b = de.bridge(p);
+            ASSERT(b, "gateway port missing");
+            ASSERT(!b->gateway(), "port " << b->info().name << " is a gateway of two links");
+            b->setGateway(g.get());
+            g->addMember(b);
+            gateways_[{l.die[side], l.die[side ^ 1]}].push_back(b);
+        }
+        de.addGateway(g.get());
+        linkGateways_.push_back(std::move(g));
+    };
+    addGateway(ts, 0, l.ports[ts]);
+    for (std::size_t j = 0; j < l.ports[bs].size(); j++) addGateway(bs, 1 + static_cast<int>(j), {l.ports[bs][j]});
+    links_.push_back(std::move(link));
 }
 
 MultiRingFabric::~MultiRingFabric() = default;
@@ -60,7 +81,7 @@ void MultiRingFabric::elaborate(fabric::SimKernel &k) {
             const_cast<fabric::PortInfo &>(b->info()).nocDomain = de->domain;
         }
     }
-    for (auto &l : links_) l->attach(k);
+    for (auto &l : links_) l->elaborate(k);
 }
 
 DieEngine &MultiRingFabric::die(int id) {
@@ -82,6 +103,8 @@ bool MultiRingFabric::quiescent() const {
     if (pool_.live() != slots) return false;
     for (auto &l : links_)
         if (!l->idle()) return false;
+    for (auto &g : linkGateways_)
+        if (!g->idle()) return false;
     return true;
 }
 
@@ -90,15 +113,10 @@ void MultiRingFabric::collectStats(fabric::Stats &s) const {
     s.set("dies", static_cast<double>(dies_.size()));
     s.set("interDieLinks", static_cast<double>(links_.size()));
     for (auto &de : dies_) de->collect(s, "die" + std::to_string(de->def.id) + "_");
-    std::uint64_t lt = 0, lb = 0, busy = 0;
-    for (auto &l : links_) {
-        lt += l->txns[0] + l->txns[1];
-        lb += l->beats[0] + l->beats[1];
-        busy += l->busyCycles[0] + l->busyCycles[1];
-    }
-    s.set("linkTransactions", static_cast<double>(lt));
-    s.set("linkBeats", static_cast<double>(lb));
-    s.set("linkBusyCycles", static_cast<double>(busy));
+    std::uint64_t crossed = 0;
+    for (auto &g : linkGateways_) crossed += g->txnsSent;
+    s.set("dio3dTransactions", static_cast<double>(crossed));
+    for (auto &l : links_) l->collectStats(s);
     std::int64_t slots = 0;
     for (auto &de : dies_) slots += de->staticSlots();
     // Flits still allocated besides the permanent leaf-tag slots. After a
@@ -111,11 +129,10 @@ void MultiRingFabric::writeDetail(const std::string &dir, const std::string &tag
     std::ofstream out = utils::getFileStream((std::filesystem::path(dir) / ("linkload_" + tag + ".csv")).string());
     out << "die,ring,channel,sub,cs,dir,busy,validBusy,validLoad\n";
     for (auto &de : dies_) de->writeLinkLoad(out, de->cycles);
-    std::ofstream lo = utils::getFileStream((std::filesystem::path(dir) / ("dielinks_" + tag + ".csv")).string());
-    lo << "link,dir,transactions,beats,busyCycles\n";
-    for (auto &l : links_)
-        for (int d = 0; d < 2; d++)
-            lo << l->name << ',' << d << ',' << l->txns[d] << ',' << l->beats[d] << ',' << l->busyCycles[d] << '\n';
+    if (links_.empty()) return;
+    std::ofstream lo = utils::getFileStream((std::filesystem::path(dir) / ("3dio_" + tag + ".csv")).string());
+    lo << links_.front()->detailHeader() << '\n';
+    for (auto &l : links_) l->writeDetail(lo);
 }
 
 } // namespace ring

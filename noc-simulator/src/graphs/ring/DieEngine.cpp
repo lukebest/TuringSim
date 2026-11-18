@@ -1,6 +1,8 @@
 #include "graphs/ring/DieEngine.h"
 #include "Utils.h"
+#include "graphs/ring/LinkGateway.h"
 #include "graphs/ring/MultiRingFabric.h"
+#include <algorithm>
 #include <iomanip>
 #include <limits>
 #include <sstream>
@@ -121,19 +123,20 @@ std::uint32_t DieEngine::localTarget(std::uint32_t srcPort, const fabric::Global
     // Gateways are grouped by link; Interleave spreads destinations over the
     // links (the reference uses DAW address interleaving), Nearest takes the
     // closest gateway. Inside a link the nearest reachable port wins.
-    std::vector<const InterDieLink *> linkOrder;
+    auto linkOf = [](const Bridge *g) { return &g->gateway()->link(); };
+    std::vector<const fabric::DieLink *> linkOrder;
     for (const Bridge *g : gws)
-        if (std::find(linkOrder.begin(), linkOrder.end(), g->link()) == linkOrder.end())
-            linkOrder.push_back(g->link());
+        if (std::find(linkOrder.begin(), linkOrder.end(), linkOf(g)) == linkOrder.end())
+            linkOrder.push_back(linkOf(g));
     const Bridge *best = nullptr;
     int bestCost = std::numeric_limits<int>::max();
     if (fabric.gatewaySelect() == GatewaySelect::Interleave) {
         const std::size_t n = linkOrder.size();
         const std::size_t first = (dst.port + static_cast<std::uint32_t>(dst.die) * 7u) % n;
         for (std::size_t k = 0; k < n && !best; k++) {
-            const InterDieLink *l = linkOrder[(first + k) % n];
+            const fabric::DieLink *l = linkOrder[(first + k) % n];
             for (const Bridge *g : gws) {
-                if (g->link() != l) continue;
+                if (linkOf(g) != l) continue;
                 int cst = cost(g);
                 if (cst < bestCost) {
                     bestCost = cst;
@@ -184,6 +187,7 @@ void DieEngine::commit(fabric::Cycle cycle) {
         for (auto &ch : ring)
             for (auto &n : ch) n->commitHighway(cycle);
     for (auto &b : bridges_) b->drain(cycle);
+    for (LinkGateway *g : gateways_) g->commit(now());
     for (auto &b : bridges_) b->inject(cycle);
     for (auto &ring : nets_)
         for (auto &ch : ring)
@@ -193,6 +197,8 @@ void DieEngine::commit(fabric::Cycle cycle) {
 bool DieEngine::idle() const {
     for (auto &b : bridges_)
         if (!b->idle()) return false;
+    for (const LinkGateway *g : gateways_)
+        if (!g->idle()) return false;
     for (auto &ring : nets_)
         for (auto &ch : ring)
             for (auto &n : ch)

@@ -65,11 +65,16 @@ set(SIMULATOR_SOURCES
     src/graphs/ring/NetworkInterface.cpp
     src/graphs/ring/RingNet.cpp
     src/graphs/ring/Bridge.cpp
-    src/graphs/ring/InterDieLink.cpp
+    src/graphs/ring/LinkGateway.cpp
     src/graphs/ring/DieEngine.cpp
     src/graphs/ring/MultiRingFabric.cpp
     src/graphs/ring/policies/Mechanisms.cpp
     src/graphs/GraphFabric.cpp
+
+    # 3DIO die-to-die link (depends on fabric/ only)
+    src/dio3d/Dio3dConfig.cpp
+    src/dio3d/Dio3dPerfCnt.cpp
+    src/dio3d/Dio3d.cpp
 
     # Reference node models (depend on fabric/ only)
     src/endpoints/Endpoints.cpp

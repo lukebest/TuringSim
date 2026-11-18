@@ -1,9 +1,10 @@
 #ifndef RING_MULTI_RING_FABRIC_H
 #define RING_MULTI_RING_FABRIC_H
 
+#include "fabric/DieLink.h"
 #include "fabric/Fabric.h"
 #include "graphs/ring/DieEngine.h"
-#include "graphs/ring/InterDieLink.h"
+#include "graphs/ring/LinkGateway.h"
 #include "graphs/ring/MultiDieTopology.h"
 #include "graphs/ring/policies/Mechanisms.h"
 #include <memory>
@@ -16,7 +17,9 @@ enum class GatewaySelect { Interleave, Nearest };
 
 // fabric::Fabric implementation for multi-die multi-ring chips (DV200 and any
 // other chip described by a MultiDieTopology). Contains no chip-specific
-// code: everything comes from the system / manyring / port files.
+// code: everything comes from the system / manyring / port / 3Dio files.
+// Every system link is one fabric::DieLink (a dio3d::Dio3d) whose ports are
+// bound to LinkGateways on the two dies.
 class MultiRingFabric : public fabric::Fabric {
   public:
     MultiRingFabric(std::shared_ptr<const MultiDieTopology> topo, Mechanisms mech,
@@ -38,6 +41,7 @@ class MultiRingFabric : public fabric::Fabric {
     fabric::SimKernel &kernel() const { return *kernel_; }
     // Gateway bridges of die `d` whose link leads to die `next`.
     const std::vector<Bridge *> &gateways(int d, int next) const;
+    const std::vector<std::unique_ptr<fabric::DieLink>> &links() const { return links_; }
     // Static penalty added to costs that cross a link (fabric cycles).
     double linkCostHint() const { return linkCostHint_; }
 
@@ -53,13 +57,15 @@ class MultiRingFabric : public fabric::Fabric {
     GatewaySelect gw_;
     FlitPool pool_;
     std::vector<std::unique_ptr<DieEngine>> dies_;
-    std::vector<std::unique_ptr<InterDieLink>> links_;
+    std::vector<std::unique_ptr<fabric::DieLink>> links_;
+    std::vector<std::unique_ptr<LinkGateway>> linkGateways_;
     std::vector<fabric::NocPort *> ports_;
     std::map<std::pair<int, int>, std::vector<Bridge *>> gateways_;
     std::unordered_map<const fabric::Transaction *, InFlight> inflight_;
     std::int64_t inFlight_ = 0;
     double linkCostHint_ = 0;
     fabric::SimKernel *kernel_ = nullptr;
+    void buildLink(const LinkDef &l);
 };
 
 } // namespace ring

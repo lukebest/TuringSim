@@ -4,9 +4,9 @@
 Source: the export copy in bufferless-ring-noc/docs (bottom die files at the
 top level, top die files in top_ring_cfg/ring_cfg). The files are copied
 verbatim; the three bottom-die files missing from the export are generated
-from docs/NOC_TOPOLOGY.md and marked as such. Finally system.cfg is written
-(die0 = bottom, die1..6 = top, 48 3DIO links) and the topology counts are
-checked.
+from docs/NOC_TOPOLOGY.md and marked as such, parameter_base/3Dio.cfg from
+docs/external_impl/04_3dio.md. Finally system.cfg is written (die0 = bottom,
+die1..6 = top, 48 3DIO links) and the topology counts are checked.
 
 Usage: python3 scripts/dv200/import_dv200.py <export-docs-dir> [<out-dir>]
 """
@@ -78,6 +78,42 @@ BOTTOM_COMMON = GENERATED_HEADER + """reservedChangeRingSlot false
 reservedChangeRingSlotNum 2
 """
 
+# docs/external_impl/04_3dio.md 3.2 (T3Dio parameters). The ESL 3Dio.cfg is
+# not part of the ring export; read by src/dio3d/Dio3dConfig.cpp.
+DIO3D_CFG = """# GENERATED from docs/external_impl/04_3dio.md 3.2: the ESL file
+# esl/TOP/top_Davinci/export_dv200_12top_2bot/parameter_base/3Dio.cfg is not
+# part of the ring export. Read by src/dio3d/Dio3dConfig.cpp.
+p_3D_io_cnt 1
+p_frequency 2.5
+p_perf_log_enable true
+p_perf_interval 2000
+p_limit_enable true
+p_dat_flit_merge_enable false
+
+""" + "".join(f"p_{side}_{d}_{ch}_buffer_size {n}\n"
+              for side, rx in (("top", 7), ("bot", 12))
+              for d, n in (("rx", rx), ("tx", 2))
+              for ch in ("req", "rsp", "snp", "dat")) + "\n" + \
+    "".join(f"p_{ch}_pipe_size 6\n" for ch in ("req", "rsp", "snp", "dat")) + \
+    "".join(f"p_{ch}_trans_latency {n}\n" for ch, n in (("req", 4), ("rsp", 5), ("snp", 4), ("dat", 5))) + \
+    "".join(f"p_rx_{ch}_trans_latency 4\n" for ch in ("req", "rsp", "snp", "dat")) + """
+p_resource_pool_size 2048
+p_tgt_port_select_strategy INTERLEAVE
+p_sub_channel_cnt 1,2,1,2
+p_3dio_has_xbar false
+p_bot_rxbuf_rr true
+p_max_credit2NOC 7
+
+p_cbusy_thd_heavy 12
+p_cbusy_thd_middle 8
+p_cbusy_thd_light 4
+p_cbusy_tx_thd_heavy 7
+p_cbusy_tx_thd_middle 5
+p_cbusy_tx_thd_light 3
+p_cbusy_en true
+p_cbusy_dat_rxbuf_to_dat true
+"""
+
 TOP_DIES = 6
 LINKS_PER_TOP = 8
 
@@ -126,9 +162,10 @@ def write_system(out: Path) -> None:
     lines += [
         "",
         "# 3DIO: link i joins bottom ports 0x100+2i (H ring pair) / 0x101+2i (V ring pair)",
-        "# with the COC group i%8 (ports 0x40+2q / 0x41+2q) of top die 1+i/8.",
-        "# linkparam <GHz> <latency cycles> <bytes/cycle> <depth beats> <beat bytes>",
-        "linkparam 2.5 32 32 40 64",
+        "# with the COC group i%8 (ports 0x40+2q / 0x41+2q) of top die 1+i/8. Each link",
+        "# is one T3Dio: src port = TOP COC IO_PORT, tgt ports = the two BOTTOM ports.",
+        "# 3dio <3Dio.cfg>  (docs/external_impl/04_3dio.md 3.2)",
+        "3dio parameter_base/3Dio.cfg",
     ]
     for i in range(TOP_DIES * LINKS_PER_TOP):
         top, q = 1 + i // LINKS_PER_TOP, i % LINKS_PER_TOP
@@ -178,6 +215,9 @@ def main() -> None:
     out = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).resolve().parents[2] / "data" / "dv200"
     out.mkdir(parents=True, exist_ok=True)
     prov = copy_export(src, out)
+    (out / "parameter_base").mkdir(exist_ok=True)
+    (out / "parameter_base/3Dio.cfg").write_text(DIO3D_CFG)
+    prov["parameter_base/3Dio.cfg"] = "generated"
     write_system(out)
     b = count(out / "parameter_AI_bottom/ring_cfg/manyring.csv", out / "parameter_AI_bottom/ring_cfg")
     t = count(out / "parameter_AI_top/ring_cfg/manyring.csv", out / "parameter_AI_top/ring_cfg")

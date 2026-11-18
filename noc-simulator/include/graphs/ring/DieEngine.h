@@ -13,6 +13,7 @@
 namespace ring {
 
 class MultiRingFabric;
+class LinkGateway;
 
 // In-flight bookkeeping shared by all dies of a fabric: flits only carry a
 // raw Transaction*, the owning pointer and the arrival count live here.
@@ -42,6 +43,8 @@ class DieEngine : public fabric::Clocked {
     RingNet &net(int ring, int ch, int sub) { return *nets_[ring][ch][sub]; }
     const std::vector<std::unique_ptr<Bridge>> &bridges() const { return bridges_; }
     Bridge *bridge(std::uint32_t port) const;
+    // Link gateways on this die (owned by the fabric), driven in commit().
+    void addGateway(LinkGateway *g) { gateways_.push_back(g); }
 
     // Local target for a transaction that has to reach `dst` from `srcPort`
     // on this die (the port itself or a gateway towards dst.die).
@@ -61,6 +64,7 @@ class DieEngine : public fabric::Clocked {
     // nets_[ring][ch][sub]
     std::vector<std::array<std::vector<std::unique_ptr<RingNet>>, fabric::kChannelCount>> nets_;
     std::vector<std::unique_ptr<Bridge>> bridges_;
+    std::vector<LinkGateway *> gateways_;
     std::map<std::uint32_t, Bridge *> bridgeByPort_;
     // aic3dioAllTgtEn: per ring, remote die -> CS / DOWN masks of gateway NIs
     std::vector<std::map<int, std::pair<std::uint64_t, std::uint64_t>>> gatewayMask_;

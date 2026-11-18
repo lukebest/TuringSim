@@ -75,10 +75,13 @@ std::shared_ptr<MultiDieTopology> MultiDieTopology::load(const std::string &path
             l.ports[0] = parsePorts(pa, ctx);
             l.ports[1] = parsePorts(pb, ctx);
             t->links.push_back(l);
+        } else if (key == "3dio") {
+            std::string cfg;
+            if (!(ss >> cfg)) throw std::runtime_error(ctx + ": 3dio <3Dio.cfg>");
+            t->dio3dPath = (dir / cfg).string();
+            t->dio3d = dio3d::Dio3dConfig::load(t->dio3dPath);
         } else if (key == "linkparam") {
-            LinkParams &p = t->linkParams;
-            if (!(ss >> p.ghz >> p.latency >> p.bytesPerCycle >> p.depth >> p.beatBytes))
-                throw std::runtime_error(ctx + ": linkparam <GHz> <latency> <bytesPerCycle> <depth> <beatBytes>");
+            throw std::runtime_error(ctx + ": 'linkparam' was replaced by '3dio <3Dio.cfg>' (flit-level 3DIO model)");
         } else if (key == "role") {
             std::string kind, role;
             if (!(ss >> kind >> role)) throw std::runtime_error(ctx + ": role <device kind> <role>");
@@ -92,15 +95,29 @@ std::shared_ptr<MultiDieTopology> MultiDieTopology::load(const std::string &path
     }
     if (t->dies.empty()) throw std::runtime_error(path + ": no dies");
 
-    // Validate links against die topologies.
-    for (auto &l : t->links)
+    // Validate links against die topologies and the 3DIO configuration.
+    for (auto &l : t->links) {
         for (int s = 0; s < 2; s++) {
             const DieDef &d = t->die(l.die[s]);
             for (auto p : l.ports[s])
                 if (!d.mr->device(p))
                     throw std::runtime_error(path + ": link " + l.name + " uses unknown port on die " +
                                              std::to_string(d.id));
+            for (int ch = 0; ch < kChannelCount; ch++)
+                if (d.mr->subCnt[ch] != t->dio3d.subChannels[ch])
+                    throw std::runtime_error(path + ": link " + l.name + ": die " + std::to_string(d.id) + " has " +
+                                             std::to_string(d.mr->subCnt[ch]) + " " +
+                                             fabric::channelName(static_cast<Channel>(ch)) +
+                                             " sub-channels, 3DIO p_sub_channel_cnt has " +
+                                             std::to_string(t->dio3d.subChannels[ch]));
         }
+        const bool top0 = t->die(l.die[0]).topDie, top1 = t->die(l.die[1]).topDie;
+        if (top0 == top1)
+            throw std::runtime_error(path + ": link " + l.name + " must join a top die and a non-top die");
+        l.topSide = top0 ? 0 : 1;
+        if (l.ports[l.topSide ^ 1].empty())
+            throw std::runtime_error(path + ": link " + l.name + " has no bottom port");
+    }
 
     // All-pairs next hop via BFS.
     const int n = static_cast<int>(t->dies.size());

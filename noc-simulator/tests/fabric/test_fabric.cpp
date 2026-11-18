@@ -110,7 +110,8 @@ TEST(dv200_zero_load_cross_ring_and_cross_die) {
     NocPort *ha = fab.port(GlobalPortId{0, 0x210});
     CHECK(aic && ha);
     double ns = oneShotNs(fab, k, *aic, *ha, Channel::REQ, 0, 0);
-    CHECK(ns > 32 / 2.5); // at least the 3DIO link latency
+    const auto &io = dv200()->dio3d;
+    CHECK(ns > io.transitCycles(Channel::REQ) / io.ghz); // at least the 3DIO transit
     CHECK(ns < 400);
     std::cout << "   AIC->HA REQ: " << ns << " ns" << std::endl;
 }
@@ -128,6 +129,31 @@ TEST(dv200_conservation_under_load) {
     // congestion actually exercised the mechanisms
     CHECK(r.stats.get("die0_EjectFailures") > 0);
     CHECK(r.stats.get("die0_L1SwapEntries") > 0);
+}
+
+TEST(dv200_3dio_stats_consistent) {
+    // Every die crossing goes through a 3DIO: flits in = flits out, the
+    // transit never beats the zero-load figure, buffers drain.
+    auto spec = FabricTrafficSpec::parse("rate=1 requests=20 read=0.6 size=256 outstanding=32 memports=8 maxNs=2000000");
+    ring::MultiRingFabric fab(dv200(), ring::Mechanisms());
+    auto r = runFabricTraffic(fab, spec, 5, "", "t");
+    CHECK(r.drained);
+    const Stats &s = r.stats;
+    const auto &io = dv200()->dio3d;
+    CHECK_EQ(s.get("dio3dInstances"), 48.0);
+    CHECK_EQ(s.get("interDieLinks"), 48.0);
+    CHECK(s.get("dio3dTransactions") > 0);
+    double flits = 0;
+    for (Channel ch : {Channel::REQ, Channel::RSP, Channel::SNP, Channel::DAT}) {
+        const std::string n = channelName(ch);
+        CHECK_EQ(s.get("dio3dFlitsIn_" + n), s.get("dio3dFlitsOut_" + n));
+        flits += s.get("dio3dFlitsOut_" + n);
+        if (s.get("dio3dFlitsOut_" + n) > 0) CHECK(s.get("averageDio3dTransitCycles_" + n) >= io.transitCycles(ch));
+    }
+    CHECK(flits >= s.get("dio3dTransactions"));
+    CHECK_EQ(s.get("dio3dDatBytes"), std::floor(s.get("dio3dDatBytes") / 128) * 128); // 256 B = 2 full flits
+    CHECK(s.get("dio3dTopRxPeak") <= io.creditWindow(dio3d::Top, Channel::REQ));
+    CHECK(s.get("dio3dBotRxPeak") <= io.creditWindow(dio3d::Bottom, Channel::REQ));
 }
 
 TEST(dv200_mechanisms_off_is_plain_ring) {
@@ -221,8 +247,9 @@ TEST(multi_clock_link_crossing) {
     NocPort *aic = fab.port(GlobalPortId{1, 0x2});
     NocPort *ha = fab.port(GlobalPortId{0, 0x230});
     double ns = oneShotNs(fab, k, *aic, *ha, Channel::DAT, 512, nsToTicks(3.3));
-    const auto lp = dv200()->linkParams;
-    double linkNs = (lp.latency + 512.0 / lp.bytesPerCycle) / lp.ghz;
+    // 3DIO: first flit after the DAT transit, then one 128 B flit per cycle.
+    const auto &io = dv200()->dio3d;
+    double linkNs = (io.transitCycles(Channel::DAT) + 512.0 / 128 - 1) / io.ghz;
     CHECK(ns > linkNs);
     std::cout << "   512B DAT top->bottom: " << ns << " ns (link part " << linkNs << " ns)" << std::endl;
 }

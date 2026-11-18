@@ -78,7 +78,7 @@ def parse_manyring(path: Path):
 
 
 def parse_system(path: Path):
-    sysd = {"dies": [], "links": [], "roles": {}, "linkparam": None}
+    sysd = {"dies": [], "links": [], "roles": {}, "dio3d": None}
     for line in path.read_text().splitlines():
         t = line.split("#")[0].split()
         if not t:
@@ -91,8 +91,13 @@ def parse_system(path: Path):
                                   "dieB": int(t[4]), "portsB": [int(x, 0) for x in t[5].split(",")]})
         elif t[0] == "role":
             sysd["roles"][t[1]] = t[2]
-        elif t[0] == "linkparam":
-            sysd["linkparam"] = [float(x) for x in t[1:]]
+        elif t[0] == "3dio":
+            cfg = {}
+            for kv in (path.parent / t[1]).read_text().splitlines():
+                kv = kv.split("#")[0].split()
+                if len(kv) == 2:
+                    cfg[kv[0]] = kv[1]
+            sysd["dio3d"] = cfg
     return sysd
 
 
@@ -332,7 +337,7 @@ def build_model(system_path: Path):
         views.append(v)
     views.sort(key=lambda v: (not v["top"], v["dies"][0]))  # top die first, then bottom
     return {"system": system_path.parent.name, "views": views, "links": sysd["links"],
-            "linkparam": sysd["linkparam"]}
+            "dio3d": sysd["dio3d"]}
 
 
 def main():

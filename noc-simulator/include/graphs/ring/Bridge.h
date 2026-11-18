@@ -12,13 +12,13 @@ namespace ring {
 
 class DieEngine;
 class NetworkInterface;
-class InterDieLink;
+class LinkGateway;
 
 // Device <-> ring bridge (reference TBridge), 1x1 or 1x2. It is the
 // fabric::NocPort a node binds to: it splits transactions into flits, picks
 // the NI to inject into, reassembles arriving flits and delivers complete
 // transactions to the bound sink. A bridge that is also a die gateway
-// forwards transactions addressed to another die over its InterDieLink.
+// forwards transactions addressed to another die to its LinkGateway.
 class Bridge : public fabric::NocPort {
   public:
     Bridge(DieEngine &die, const DeviceAttach &dev, fabric::PortInfo info);
@@ -30,14 +30,11 @@ class Bridge : public fabric::NocPort {
     void bindSink(fabric::PortSink *sink) override { sink_ = sink; }
     double costTo(const fabric::GlobalPortId &dst, fabric::Channel ch) const override;
 
-    // Gateway wiring (one link per gateway bridge).
-    void setLink(InterDieLink *link, int side) {
-        link_ = link;
-        linkSide_ = side;
-    }
-    InterDieLink *link() const { return link_; }
+    // Gateway wiring (one link port per gateway bridge).
+    void setGateway(LinkGateway *gw) { gateway_ = gw; }
+    LinkGateway *gateway() const { return gateway_; }
     bool canAcceptForward(fabric::Channel ch, int sub) const;
-    void acceptForward(fabric::TxnPtr txn); // from the link
+    void acceptForward(fabric::TxnPtr txn); // from the gateway
 
     // Die engine phases (die clock).
     void inject(std::int64_t cycle);  // evaluate: flits -> NIs
@@ -70,9 +67,8 @@ class Bridge : public fabric::NocPort {
     std::array<std::array<bool, kMaxSub>, fabric::kChannelCount> lastWasFwd_{};
     std::array<std::array<int, kMaxSub>, fabric::kChannelCount> niRR_{};
     std::deque<fabric::TxnPtr> ready_;    // complete, waiting for the sink
-    std::deque<fabric::TxnPtr> toLink_;   // complete, waiting for the link
-    InterDieLink *link_ = nullptr;
-    int linkSide_ = 0;
+    std::deque<fabric::TxnPtr> toLink_;   // complete, waiting for the gateway
+    LinkGateway *gateway_ = nullptr;
 
     bool startNext(int ch, int sub, std::int64_t cycle);
     int pickNi(Flit *f, int ch, int sub);

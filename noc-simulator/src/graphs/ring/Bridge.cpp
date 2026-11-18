@@ -1,7 +1,7 @@
 #include "graphs/ring/Bridge.h"
 #include "Utils.h"
 #include "graphs/ring/DieEngine.h"
-#include "graphs/ring/InterDieLink.h"
+#include "graphs/ring/LinkGateway.h"
 #include "graphs/ring/MultiRingFabric.h"
 #include "graphs/ring/NetworkInterface.h"
 #include <limits>
@@ -205,11 +205,11 @@ void Bridge::drain(std::int64_t cycle) {
         if (sink_) sink_->deliver(std::move(out), now);
     }
     while (!toLink_.empty()) {
-        ASSERT(link_, "transaction for die " << toLink_.front()->dst.die << " reached port " << info_.name
-                                            << " which is not a die gateway");
-        if (!link_->canPush(linkSide_, toLink_.front()->channel)) break;
+        ASSERT(gateway_, "transaction for die " << toLink_.front()->dst.die << " reached port " << info_.name
+                                               << " which is not a die gateway");
+        if (!gateway_->canTake(*toLink_.front())) break;
         toLink_.front()->dieCrossings++;
-        link_->push(linkSide_, std::move(toLink_.front()), now);
+        gateway_->take(std::move(toLink_.front()));
         toLink_.pop_front();
         txnsForwarded++;
     }

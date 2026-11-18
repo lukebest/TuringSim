@@ -1,8 +1,8 @@
 #ifndef RING_MULTI_DIE_TOPOLOGY_H
 #define RING_MULTI_DIE_TOPOLOGY_H
 
+#include "dio3d/Dio3dConfig.h"
 #include "fabric/NocPort.h"
-#include "graphs/ring/InterDieLink.h"
 #include "graphs/ring/MultiRing.h"
 #include <map>
 #include <memory>
@@ -25,15 +25,17 @@ struct LinkDef {
     std::string name;
     std::array<int, 2> die{{-1, -1}};
     std::array<std::vector<std::uint32_t>, 2> ports; // gateway ports per side
+    int topSide = -1; // index into die/ports of the TOP die
 };
 
 // System description file (data/<system>/system.cfg):
 //   die   <id> <name> <manyring.csv> <noc GHz> <flit bytes> <dv200|any> [top]
 //   link  <name> <dieA> <portA[,portA2..]> <dieB> <portB[,portB2..]>
-//   linkparam <ghz> <latency> <bytesPerCycle> <depth> <beatBytes>
+//   3dio  <3Dio.cfg>           (optional, defaults = dio3d::Dio3dConfig)
 //   role  <DeviceKind name> <requester|memory|forwarder|other>
 //   mechanisms <spec>          (optional, see Mechanisms::apply)
-// Paths are relative to the file.
+// Paths are relative to the file. Every link is one 3DIO between a die
+// flagged `top` and one that is not.
 class MultiDieTopology {
   public:
     static std::shared_ptr<MultiDieTopology> load(const std::string &path);
@@ -42,7 +44,8 @@ class MultiDieTopology {
     std::string origin;
     std::vector<DieDef> dies;
     std::vector<LinkDef> links;
-    LinkParams linkParams;
+    dio3d::Dio3dConfig dio3d;
+    std::string dio3dPath; // empty = built-in defaults
     std::map<std::string, fabric::Role> roles;
     std::string mechanisms = "all";
 
