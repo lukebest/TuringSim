@@ -107,19 +107,30 @@ static TxnPtr respond(const fabric::Transaction &in, Opcode op, Channel ch, std:
     return r;
 }
 
+// Data response (CompData) for request `in`, on the DAT sub-channel chosen by
+// the requester (ReqInfo::datSlot) or by the tag.
+static TxnPtr respondData(const fabric::Transaction &in, const fabric::PortInfo &port) {
+    auto info = std::static_pointer_cast<ReqInfo>(in.payload);
+    auto r = respond(in, CompData, Channel::DAT, info ? info->size : 64);
+    const std::uint64_t key = info && info->datSlot >= 0 ? static_cast<std::uint64_t>(info->datSlot) : in.tag;
+    r->subChannel = static_cast<std::uint8_t>(key % static_cast<std::uint64_t>(port.subChannels[fabric::idx(Channel::DAT)]));
+    return r;
+}
+
+static bool isAtomicLoadData(const fabric::Transaction &t) {
+    auto info = std::static_pointer_cast<ReqInfo>(t.payload);
+    return info && info->kind == ReqKind::AtomicLoad;
+}
+
 void FixedLatencyMemory::onReceive(TxnPtr t, Tick now) {
     const Tick at = now + fabric::nsToTicks(latency_);
     if (t->opcode == ReadNoSnp) {
-        auto info = std::static_pointer_cast<ReqInfo>(t->payload);
-        auto r = respond(*t, CompData, Channel::DAT, info ? info->size : 64);
-        r->subChannel = static_cast<std::uint8_t>(t->tag % static_cast<std::uint64_t>(
-                                                      ports_[0]->info().subChannels[fabric::idx(Channel::DAT)]));
-        submit(std::move(r), at);
+        submit(respondData(*t, ports_[0]->info()), at);
         requestsServed++;
-    } else if (t->opcode == WriteNoSnp) {
+    } else if (t->opcode == WriteNoSnp || t->opcode == AtomicStore || t->opcode == AtomicLoad) {
         submit(respond(*t, DBIDResp, Channel::RSP, 0), now);
     } else if (t->opcode == NCBWrData) {
-        submit(respond(*t, Comp, Channel::RSP, 0), at);
+        submit(isAtomicLoadData(*t) ? respondData(*t, ports_[0]->info()) : respond(*t, Comp, Channel::RSP, 0), at);
         requestsServed++;
     } else {
         ASSERT(false, name() << ": unexpected opcode " << t->opcode);
@@ -138,17 +149,16 @@ void CycleMemory::evaluate(fabric::Cycle c) {
         TxnPtr t = std::move(incoming_.front().second);
         incoming_.pop_front();
         if (t->opcode == ReadNoSnp) {
-            auto info = std::static_pointer_cast<ReqInfo>(t->payload);
-            auto r = respond(*t, CompData, Channel::DAT, info ? info->size : 64);
-            r->subChannel = static_cast<std::uint8_t>(
-                t->tag % static_cast<std::uint64_t>(port.info().subChannels[fabric::idx(Channel::DAT)]));
-            work_.push_back({at + latency_, std::move(r)});
+            work_.push_back({at + latency_, respondData(*t, port.info())});
             requestsServed++;
-        } else if (t->opcode == WriteNoSnp) {
+        } else if (t->opcode == WriteNoSnp || t->opcode == AtomicStore || t->opcode == AtomicLoad) {
             work_.push_back({at, respond(*t, DBIDResp, Channel::RSP, 0)});
         } else if (t->opcode == NCBWrData) {
-            work_.push_back({at + latency_, respond(*t, Comp, Channel::RSP, 0)});
+            work_.push_back(
+                {at + latency_, isAtomicLoadData(*t) ? respondData(*t, port.info()) : respond(*t, Comp, Channel::RSP, 0)});
             requestsServed++;
+        } else {
+            ASSERT(false, name() << ": unexpected opcode " << t->opcode);
         }
     }
     // send every ready response whose channel register is free

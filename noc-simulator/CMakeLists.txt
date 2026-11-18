@@ -30,6 +30,7 @@ set(SIMULATOR_SOURCES
     src/protocols/RequestProtocol.cpp
     src/protocols/TraceProtocol.cpp
     src/protocols/FabricProtocol.cpp
+    src/protocols/CoreProtocol.cpp
 
     src/Simulator.cpp
     src/arbiters/DirectionalArbiter.cpp
@@ -56,13 +57,6 @@ set(SIMULATOR_SOURCES
     src/graphs/Mesh.cpp
     src/graphs/Torus.cpp
 
-    src/Utils.cpp
-
-    # Composable fabric layer (topology independent)
-    src/fabric/Kernel.cpp
-    src/fabric/Endpoint.cpp
-    src/fabric/Fabric.cpp
-
     # Multi-ring topology (graphs/ring): static description + timing engine
     src/graphs/ring/PortConfig.cpp
     src/graphs/ring/Ring.cpp
@@ -81,7 +75,26 @@ set(SIMULATOR_SOURCES
     src/endpoints/Endpoints.cpp
 )
 
+# Composable fabric layer (topology independent). Shared by the simulator and
+# by external node models such as the core simulator, so it is the only place
+# these symbols are defined.
+add_library(noc_fabric STATIC
+    src/Utils.cpp
+    src/fabric/Kernel.cpp
+    src/fabric/Endpoint.cpp
+    src/fabric/Fabric.cpp)
+target_include_directories(noc_fabric PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+if(NOT MSVC)
+    target_compile_options(noc_fabric PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+# Core model attached to the AIC ports (CoreProtocol). Any directory that
+# provides a `coresim` target implementing coresim/api/ can be swapped in.
+set(CORESIM_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../core-simulator CACHE PATH "core simulator implementing coresim/api")
+add_subdirectory(${CORESIM_DIR} ${CMAKE_CURRENT_BINARY_DIR}/coresim)
+
 add_executable(simulator ${SIMULATOR_SOURCES})
+target_link_libraries(simulator PRIVATE noc_fabric coresim)
 
 target_include_directories(simulator PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/include
@@ -117,13 +130,15 @@ if(BUILD_FABRIC_TESTS)
     add_library(noc_core STATIC ${FABRIC_LIB_SOURCES})
     get_target_property(SIM_INCLUDES simulator INCLUDE_DIRECTORIES)
     target_include_directories(noc_core PUBLIC ${SIM_INCLUDES})
+    target_link_libraries(noc_core PUBLIC noc_fabric coresim)
     if(OpenMP_CXX_FOUND)
         target_link_libraries(noc_core PUBLIC OpenMP::OpenMP_CXX)
     endif()
     file(GLOB FABRIC_TEST_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tests/fabric/test_*.cpp)
     add_executable(fabric_tests ${FABRIC_TEST_SOURCES})
     target_link_libraries(fabric_tests PRIVATE noc_core)
-    target_compile_definitions(fabric_tests PRIVATE FABRIC_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
+    target_compile_definitions(fabric_tests PRIVATE FABRIC_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
+                                                    CORESIM_DATA_DIR="${CORESIM_DIR}/data")
     if(NOT MSVC)
         target_compile_options(fabric_tests PRIVATE -Wall -Wextra)
     endif()

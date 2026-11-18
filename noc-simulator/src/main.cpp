@@ -1,4 +1,5 @@
 #include "ConfigParser.h"
+#include "CoreProtocol.h"
 #include "FabricProtocol.h"
 #include "Graph.h"
 #include "Protocol.h"
@@ -53,20 +54,28 @@ int main(int argc, char **argv) {
     std::cerr << ">>> Running sequentially (OpenMP not available)" << std::endl;
 #endif
 
-    // Multi-ring systems (fabric layer): FabricProtocol x repeat. Routing
-    // algorithms, arbiters and generators belong to the grid engine and do
-    // not apply here.
+    // Multi-ring systems (fabric layer): (FabricProtocol | CoreProtocol) x
+    // repeat. Routing algorithms, arbiters and generators belong to the grid
+    // engine and do not apply here.
+    if (!config.coreWorkloadSpecs.empty() && config.multiRingSystems.empty())
+        throw std::runtime_error("CoreProtocol needs a MultiRing topology");
     if (!config.multiRingSystems.empty()) {
-        if (config.fabricTrafficSpecs.empty())
-            throw std::runtime_error("MultiRing topologies need at least one FabricProtocol line");
+        if (config.fabricTrafficSpecs.empty() && config.coreWorkloadSpecs.empty())
+            throw std::runtime_error("MultiRing topologies need at least one FabricProtocol or CoreProtocol line");
         if (config.protocolCreators.size() > config.fabricTrafficSpecs.size())
-            std::cerr << ">>> NOTE: only FabricProtocol runs on MultiRing topologies" << std::endl;
-        for (const auto &system : config.multiRingSystems)
+            std::cerr << ">>> NOTE: only FabricProtocol and CoreProtocol run on MultiRing topologies" << std::endl;
+        for (const auto &system : config.multiRingSystems) {
             for (const auto &specText : config.fabricTrafficSpecs) {
                 auto spec = FabricTrafficSpec::parse(specText);
                 for (int repeat = 0; repeat < config.numRepeats; repeat++)
                     runMultiRingExperiment(system, spec, repeat, resultsDirectory);
             }
+            for (const auto &specText : config.coreWorkloadSpecs) {
+                auto spec = CoreWorkloadSpec::parse(specText);
+                for (int repeat = 0; repeat < config.numRepeats; repeat++)
+                    runMultiRingCoreExperiment(system, spec, repeat, resultsDirectory);
+            }
+        }
     }
 
     // FabricProtocol drives its own traffic; on grid topologies it still runs

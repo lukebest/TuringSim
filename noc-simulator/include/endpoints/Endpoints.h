@@ -120,6 +120,11 @@ class NodeSet {
         nodes_.push_back(std::move(p));
         return ref;
     }
+    // Take ownership of a node built elsewhere (e.g. by a factory).
+    fabric::Endpoint &adopt(std::unique_ptr<fabric::Endpoint> e) {
+        nodes_.push_back(std::move(e));
+        return *nodes_.back();
+    }
     void bind(fabric::Endpoint &e, fabric::NocPort &port);
     // Attach every node, bind, add sinks for unbound ports, start nodes.
     void finalize(fabric::SimKernel &k);

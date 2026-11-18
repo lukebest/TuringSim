@@ -1,0 +1,180 @@
+#include "CoreProtocol.h"
+#include "FabricProtocol.h"
+#include "coresim/api/CoreNodeIf.h"
+#include "coresim/api/Dispatcher.h"
+#include "endpoints/Endpoints.h"
+#include "graphs/ring/MultiRingFabric.h"
+#include <algorithm>
+#include <filesystem>
+#include <iostream>
+#include <sstream>
+
+namespace {
+const std::vector<std::string> kKeys = {"workload", "corecfg", "cores",   "mem",    "memNs",  "maxNs",
+                                        "mechanisms", "gateway", "detail", "percore"};
+const std::string kCorePrefix = "core.";
+} // namespace
+
+CoreWorkloadSpec CoreWorkloadSpec::parse(const std::string &text) {
+    CoreWorkloadSpec s;
+    s.kv = parseKv(text, kKeys, "CoreProtocol", {kCorePrefix});
+    if (!s.kv.count("workload")) throw std::runtime_error("CoreProtocol: missing key 'workload'");
+    return s;
+}
+
+double CoreWorkloadSpec::num(const std::string &k, double def) const {
+    auto it = kv.find(k);
+    if (it == kv.end()) return def;
+    try {
+        return std::stod(it->second);
+    } catch (const std::exception &) {
+        throw std::runtime_error("CoreProtocol: '" + k + "' is not a number: " + it->second);
+    }
+}
+
+std::string CoreWorkloadSpec::str(const std::string &k, const std::string &def) const {
+    auto it = kv.find(k);
+    return it == kv.end() ? def : it->second;
+}
+
+coresim::CoreParams CoreWorkloadSpec::coreParams() const {
+    coresim::CoreParams p;
+    if (kv.count("corecfg")) p = coresim::CoreParams::load(kv.at("corecfg"));
+    for (const auto &e : kv)
+        if (e.first.compare(0, kCorePrefix.size(), kCorePrefix) == 0) p.set(e.first.substr(kCorePrefix.size()), e.second);
+    return p;
+}
+
+std::string CoreWorkloadSpec::tag() const {
+    std::ostringstream os;
+    os << std::filesystem::path(str("workload", "")).stem().string() << "_cores" << num("cores", 0) << "_"
+       << str("mem", "tlm") << num("memNs", 50);
+    if (kv.count("mechanisms")) os << "_mech-" << str("mechanisms", "");
+    for (const auto &e : kv)
+        if (e.first.compare(0, kCorePrefix.size(), kCorePrefix) == 0)
+            os << "_" << e.first.substr(kCorePrefix.size()) << e.second;
+    std::string s = os.str();
+    for (char &c : s)
+        if (c == ',' || c == '/' || c == ' ' || c == '=') c = '-';
+    return s;
+}
+
+CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec, const coresim::TaskTable &table,
+                              const coresim::CoreParams &params, const std::string &resultsDir,
+                              const std::string &name) {
+    using namespace endpoints;
+    // Grid fabrics have one Core port per node and stamp no cbusy.
+    if (!dynamic_cast<ring::MultiRingFabric *>(&fab))
+        throw std::runtime_error("CoreProtocol: runs on MultiRing fabrics only, not on " + fab.name());
+    fabric::SimKernel kernel;
+    fab.elaborate(kernel);
+
+    auto reqPorts = fab.portsWithRole(fabric::Role::Requester);
+    auto memPorts = fab.portsWithRole(fabric::Role::Memory);
+    if (reqPorts.empty() || memPorts.empty())
+        throw std::runtime_error("CoreProtocol: fabric " + fab.name() + " has no requester or memory ports");
+
+    // A core owns the two CA ports (die, 2k) and (die, 2k+1).
+    std::map<std::pair<int, std::uint32_t>, std::vector<fabric::NocPort *>> groups;
+    for (auto *p : reqPorts) groups[{p->info().id.die, p->info().id.port >> 1}].push_back(p);
+    std::vector<std::vector<fabric::NocPort *>> cores;
+    for (auto &g : groups) {
+        if (g.second.size() != 2)
+            throw std::runtime_error("CoreProtocol: core at " + g.second.front()->info().name + " has " +
+                                     std::to_string(g.second.size()) +
+                                     " requester ports, an AI core needs 2 (grid fabrics are not supported)");
+        cores.push_back(g.second);
+    }
+    const int maxCores = static_cast<int>(spec.num("cores", 0));
+    if (maxCores > 0 && maxCores < static_cast<int>(cores.size())) cores.resize(maxCores);
+
+    std::vector<fabric::GlobalPortId> mems;
+    for (auto *p : memPorts) mems.push_back(p->info().id);
+    std::sort(mems.begin(), mems.end());
+    const coresim::AddressMap amap(mems, static_cast<std::uint64_t>(params.num("interleave", 512)));
+
+    NodeSet nodes(fab);
+    std::vector<coresim::ICoreNode *> coreNodes;
+    for (std::size_t i = 0; i < cores.size(); i++) {
+        coresim::ICoreNode *cn = nullptr;
+        auto &e = nodes.adopt(coresim::createCoreNode(params, static_cast<std::uint32_t>(i), amap, &cn));
+        nodes.bind(e, *cores[i][0]);
+        nodes.bind(e, *cores[i][1]);
+        coreNodes.push_back(cn);
+    }
+    const std::string mem = spec.str("mem", "tlm");
+    const double memNs = spec.num("memNs", 50);
+    for (auto *mp : memPorts) {
+        if (mem == "tlm") {
+            nodes.bind(nodes.add<FixedLatencyMemory>("mem_" + mp->info().name, memNs), *mp);
+        } else if (mem == "cycle") {
+            const double ghz = mp->info().nocDomain.ghz();
+            nodes.bind(nodes.add<CycleMemory>("mem_" + mp->info().name, ghz, static_cast<int>(std::llround(memNs * ghz))),
+                       *mp);
+        } else {
+            throw std::runtime_error("CoreProtocol: mem must be tlm or cycle");
+        }
+    }
+    nodes.finalize(kernel);
+
+    coresim::RoundRobinDispatcher disp(table, coreNodes);
+    disp.start();
+    const fabric::Tick limit = fabric::nsToTicks(spec.num("maxNs", 1e7));
+    int steps = 0;
+    kernel.runUntil([&] { return ++steps % 64 == 0 && disp.done() && !nodes.busy() && fab.quiescent(); }, limit);
+
+    CoreRunResult res;
+    res.drained = disp.done() && !nodes.busy() && fab.quiescent();
+    fabric::Stats &s = res.stats;
+    const double ns = fabric::ticksToNs(kernel.now());
+    s.set("simulatedNs", ns);
+    s.set("drained", res.drained ? 1 : 0);
+    s.set("cores", static_cast<double>(coreNodes.size()));
+    s.set("memories", static_cast<double>(memPorts.size()));
+    s.set("tasks", static_cast<double>(table.tasks.size()));
+    s.set("blocksTotal", static_cast<double>(disp.total()));
+    s.set("blocksDispatched", static_cast<double>(disp.dispatched()));
+    s.set("bytesReadExpected", static_cast<double>(table.readBytes()));
+    s.set("bytesWrittenExpected", static_cast<double>(table.writeBytes()));
+    // Memories answer after a fixed latency with unlimited bandwidth, so all
+    // back pressure comes from the NoC; HA contention is underestimated.
+    s.set("memoryBandwidthModelled", 0);
+    coresim::CoreCounters total;
+    for (auto *c : coreNodes) total.merge(c->counters());
+    total.write(s, "");
+    const double coreCycles = ns * params.num("core_ghz", 1.5);
+    s.set("cubeUtilization", coreCycles > 0 ? static_cast<double>(total.cubeBusyCycles) /
+                                                  (coreCycles * static_cast<double>(coreNodes.size()))
+                                            : 0.0);
+    s.set("inFlightAtEnd", static_cast<double>(fab.inFlight()));
+    fab.collectStats(s);
+    if (spec.num("percore", 0) != 0)
+        for (auto *c : coreNodes) c->collectStats(s, "core" + std::to_string(c->coreId()) + "_");
+    if (spec.num("detail", 0) != 0 && !resultsDir.empty()) fab.writeDetail(resultsDir, name);
+    if (!res.drained)
+        std::cerr << ">>> WARNING: " << name << " did not finish before maxNs (" << disp.completed() << "/"
+                  << disp.total() << " blocks, " << fab.inFlight() << " transactions in flight)" << std::endl;
+    return res;
+}
+
+CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec, const std::string &resultsDir,
+                              const std::string &name) {
+    return runCoreWorkload(fab, spec, coresim::TaskTable::load(spec.str("workload", "")), spec.coreParams(), resultsDir,
+                           name);
+}
+
+void runMultiRingCoreExperiment(const std::string &systemPath, const CoreWorkloadSpec &spec, int repeat,
+                                const std::string &resultsDir) {
+    auto topo = ring::MultiDieTopology::load(systemPath);
+    ring::Mechanisms mech;
+    mech.apply(topo->mechanisms);
+    if (spec.kv.count("mechanisms")) mech.apply(spec.str("mechanisms", ""));
+    const std::string gw = spec.str("gateway", "interleave");
+    if (gw != "interleave" && gw != "nearest") throw std::runtime_error("CoreProtocol: gateway must be interleave or nearest");
+    ring::MultiRingFabric fab(topo, mech, gw == "nearest" ? ring::GatewaySelect::Nearest : ring::GatewaySelect::Interleave);
+    std::string name = "CoreProtocol_" + fab.name() + "_" + spec.tag();
+    if (repeat > 0) name += "_Repeat" + std::to_string(repeat);
+    std::cerr << ">>> RUNNING " << name << " (mechanisms: " << mech.str() << ")" << std::endl;
+    CoreRunResult r = runCoreWorkload(fab, spec, resultsDir, name);
+    writeStats(resultsDir, name, r.stats);
+}

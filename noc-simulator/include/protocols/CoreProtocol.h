@@ -1,0 +1,56 @@
+#ifndef CORE_PROTOCOL_H
+#define CORE_PROTOCOL_H
+
+#include "coresim/api/CoreParams.h"
+#include "coresim/api/TaskTable.h"
+#include "fabric/Fabric.h"
+#include "fabric/Stats.h"
+#include <map>
+#include <string>
+
+// Closed-loop core traffic: AI core models (coresim/api) on the requester
+// ports run a task table; reads gate compute and compute gates writes, so NoC
+// latency slows the workload down. MultiRing only (a core needs its two CA
+// ports). Config line:
+//   CoreProtocol key=value ...
+// keys (defaults in brackets):
+//   workload           task table file (coresim TaskTable format), required
+//   corecfg []         core parameter file (key=value), optional
+//   core.<key>=<v>     override one core parameter (e.g. core.l1_buffers=1)
+//   cores [0]          use the first N cores (0 = all); other AIC ports get sinks
+//   mem [tlm]          memory model: tlm | cycle
+//   memNs [50]         memory latency (no memory bandwidth limit is modelled)
+//   maxNs [1e7]        simulated-time limit
+//   mechanisms []      mechanism override
+//   gateway [interleave] interleave | nearest
+//   detail [0]         1 = write per-link load CSVs
+//   percore [0]        1 = also write per-core counters (core<id>_...)
+struct CoreWorkloadSpec {
+    std::map<std::string, std::string> kv;
+    static CoreWorkloadSpec parse(const std::string &text);
+    double num(const std::string &k, double def) const;
+    std::string str(const std::string &k, const std::string &def) const;
+    // Core parameters: corecfg file (if any) plus core.<key> overrides.
+    coresim::CoreParams coreParams() const;
+    std::string tag() const;
+};
+
+struct CoreRunResult {
+    fabric::Stats stats;
+    bool drained = false;
+};
+
+// Runs `table` on an already constructed fabric. Requester ports are grouped
+// into cores by (die, port >> 1); every group must have exactly two ports.
+CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec, const coresim::TaskTable &table,
+                              const coresim::CoreParams &params, const std::string &resultsDir,
+                              const std::string &name);
+// Same, loading the workload and core parameters named in the spec.
+CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec, const std::string &resultsDir,
+                              const std::string &name);
+
+// Runs CoreProtocol on a multi-ring system file (main.cpp, MultiRing token).
+void runMultiRingCoreExperiment(const std::string &systemPath, const CoreWorkloadSpec &spec, int repeat,
+                                const std::string &resultsDir);
+
+#endif

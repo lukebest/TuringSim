@@ -13,18 +13,27 @@ const std::vector<std::string> kKeys = {"rate",  "requests", "read",  "size",   
                                         "memports"};
 }
 
-FabricTrafficSpec FabricTrafficSpec::parse(const std::string &text) {
-    FabricTrafficSpec s;
+std::map<std::string, std::string> parseKv(const std::string &text, const std::vector<std::string> &keys,
+                                           const std::string &who, const std::vector<std::string> &prefixes) {
+    std::map<std::string, std::string> kv;
     std::istringstream in(text);
     std::string tok;
     while (in >> tok) {
         auto eq = tok.find('=');
-        if (eq == std::string::npos) throw std::runtime_error("FabricProtocol: expected key=value, got '" + tok + "'");
+        if (eq == std::string::npos) throw std::runtime_error(who + ": expected key=value, got '" + tok + "'");
         std::string k = tok.substr(0, eq), v = tok.substr(eq + 1);
-        if (std::find(kKeys.begin(), kKeys.end(), k) == kKeys.end())
-            throw std::runtime_error("FabricProtocol: unknown key '" + k + "'");
-        s.kv[k] = v;
+        bool known = std::find(keys.begin(), keys.end(), k) != keys.end();
+        for (const auto &p : prefixes)
+            if (k.size() > p.size() && k.compare(0, p.size(), p) == 0) known = true;
+        if (!known) throw std::runtime_error(who + ": unknown key '" + k + "'");
+        kv[k] = v;
     }
+    return kv;
+}
+
+FabricTrafficSpec FabricTrafficSpec::parse(const std::string &text) {
+    FabricTrafficSpec s;
+    s.kv = parseKv(text, kKeys, "FabricProtocol");
     return s;
 }
 
@@ -134,7 +143,7 @@ FabricRunResult runFabricTraffic(fabric::Fabric &fab, const FabricTrafficSpec &s
     return res;
 }
 
-static void writeStats(const std::string &dir, const std::string &name, const fabric::Stats &s) {
+void writeStats(const std::string &dir, const std::string &name, const fabric::Stats &s) {
     std::string file = (std::filesystem::path(dir) / ("statistics_" + name)).string();
     std::ofstream out = utils::getFileStream(file);
     s.write(out);

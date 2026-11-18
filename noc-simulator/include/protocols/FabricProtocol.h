@@ -7,6 +7,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <vector>
 
 // Traffic driver on top of any fabric::Fabric. The same spec runs on a grid
 // topology (GraphFabric over the deflection engine) or on a multi-ring chip
@@ -34,6 +35,14 @@ struct FabricTrafficSpec {
     std::string str(const std::string &k, const std::string &def) const;
     std::string tag() const; // short name used in output files
 };
+
+// Whitespace separated key=value tokens. Every key must be in `keys` or start
+// with one of `prefixes`; errors are std::runtime_error prefixed with `who`.
+std::map<std::string, std::string> parseKv(const std::string &text, const std::vector<std::string> &keys,
+                                           const std::string &who, const std::vector<std::string> &prefixes = {});
+
+// Writes <dir>/statistics_<name>.
+void writeStats(const std::string &dir, const std::string &name, const fabric::Stats &s);
 
 struct FabricRunResult {
     fabric::Stats stats;

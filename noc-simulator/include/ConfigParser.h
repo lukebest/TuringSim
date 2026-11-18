@@ -22,6 +22,8 @@ class SimulationConfig {
     // FabricProtocol (the other protocols need a 4-direction Graph).
     std::vector<std::string> multiRingSystems;
     std::vector<std::string> fabricTrafficSpecs;
+    // `CoreProtocol key=value ...`: closed-loop AI core workloads, MultiRing only.
+    std::vector<std::string> coreWorkloadSpecs;
 
     int numRepeats = 0;
 };

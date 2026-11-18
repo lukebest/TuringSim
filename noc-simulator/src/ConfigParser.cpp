@@ -5,6 +5,7 @@
 #include "BestEffortXYRouting.h"
 #include "BitReversalGenerator.h"
 #include "CHIProtocol.h"
+#include "CoreProtocol.h"
 #include "CoreToMcPermutationGenerator.h"
 #include "DijkstraRouting.h"
 #include "DijkstraRoutingPropagateDeflectionValues.h"
@@ -111,6 +112,11 @@ SimulationConfig::SimulationConfig(const std::string &filepath) {
                     return std::make_unique<FabricProtocol>(
                         spec, g, algoc, arbc, repeat, resultsDirectory);
                 });
+        } else if (token == "CoreProtocol") {
+            std::string rest;
+            std::getline(stream, rest);
+            CoreWorkloadSpec::parse(rest); // validate early
+            coreWorkloadSpecs.push_back(rest);
         } else if (token == "MultiRing") {
             std::string file;
             stream >> file;
