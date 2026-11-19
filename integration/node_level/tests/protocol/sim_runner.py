@@ -1,6 +1,6 @@
 # Shared helper: run the NoC simulator on a DAG file.
-# Swaps noc-simulator/config.txt for the run and restores it byte-identically
-# afterwards (even on failure). Returns (returncode, combined_output, results_dir).
+# Writes the config into a fresh results folder and runs the simulator with it.
+# Returns (returncode, combined_output, results_dir).
 import os
 import subprocess
 import sys

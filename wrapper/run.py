@@ -1075,7 +1075,7 @@ def stage_optimize(p: dict) -> None:
 def stage_noc(p: dict) -> None:
     sim = ensure_simulator_built(p, force=p.get("build_sim", False))
     lines = [f"TraceProtocol {p['dag_path'].as_posix()}",
-             f"Graph {p['graph_path'].as_posix()}",  # absolute: sim prefixes relative names with data/
+             f"Graph {p['graph_path'].as_posix()}",  # absolute, so --data does not affect them
              *p["routing"], *p["arbiters"],
              f"numRepeats {p['num_repeats']}",
              "NoOpGenerator"]
