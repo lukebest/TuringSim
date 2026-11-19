@@ -13,11 +13,17 @@ cmake --build build --config Release
 
 ## Run
 
-Reads `config.txt` from the current directory. The results directory must exist.
-
 ```bash
-./build/simulator --results-dir output/results-0
+./build/simulator --config <file> --data <dir> --results-dir <dir>
 ```
+
+| Flag | Meaning |
+|------|---------|
+| `--config <file>` | Simulation config. Required. |
+| `--data <dir>` | Base folder for relative paths in the config (`Graph`, `TileGraph`, `TraceProtocol`). Required. |
+| `--results-dir <dir>` | Output folder. Required; must exist. |
+
+Absolute paths in the config are used as is. A missing referenced file is an error at startup.
 
 ## Configuration
 
@@ -27,7 +33,7 @@ each graph.
 
 | Category | Tokens |
 |----------|--------|
-| Protocols | `RequestProtocol` · `ReqRepProtocol <nSims> <t0> <t1> <t2> <t3>` · `CHIProtocol` · `TraceProtocol <dagFile>` (DAG path as given, not under `data/`) · `FabricProtocol key=value...` |
+| Protocols | `RequestProtocol` · `ReqRepProtocol <nSims> <t0> <t1> <t2> <t3>` · `CHIProtocol` · `TraceProtocol <dagFile>` · `FabricProtocol key=value...` |
 | Graphs | `Mesh <X> <Y>` · `Torus <X> <Y>` · `Graph <file>` · `TileGraph <file> <n> <m>` · `MultiRing <system.cfg>` |
 | Routing | `DijkstraRouting` · `BestEffortXYRouting [XY\|YX]` · `DijkstraRoutingPropagateQueueSize <maxDepth>` · `DijkstraRoutingPropagateDeflectionValues <maxDepth>` · `DijkstraRoutingThresholdPropagation <ints...>` |
 | Arbiters | `MinimumAverageArbiter` · `DirectionalArbiter <order>` |
@@ -36,7 +42,7 @@ each graph.
 | Generators (none) | `NoOpGenerator` (no traffic; use with `TraceProtocol`, and with `FabricProtocol` on a grid) |
 | Other | `numRepeats <k>` (default 0; seed = `42 + repeat`) |
 
-`Graph`/`TileGraph` read files from `data/` (`HeadLine`/`NodeLine`/`EdgeLine` format).
+File paths (`Graph`, `TileGraph`, `TraceProtocol`) are relative to `--data`. Graph files use the `HeadLine`/`NodeLine`/`EdgeLine` format.
 
 ## Outputs
 

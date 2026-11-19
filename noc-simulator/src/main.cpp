@@ -14,34 +14,69 @@
 #include <omp.h>
 #endif
 
-int main(int argc, char **argv) {
+static const char *const usage =
+    "Usage: simulator --config <file> --data <dir> --results-dir <dir>\n"
+    "  --config <file>      simulation config\n"
+    "  --data <dir>         base folder for relative paths in the config\n"
+    "  --results-dir <dir>  output folder (must exist)\n";
 
-    std::string resultsDirectory;
+static int run(int argc, char **argv) {
+    namespace fs = std::filesystem;
 
-    int argIter = 1;
-    while (argIter < argc) {
+    std::string configFile, dataDirectory, resultsDirectory;
+
+    for (int argIter = 1; argIter < argc; argIter++) {
         std::string arg = argv[argIter];
-        if (arg == "--results-dir" && argIter + 1 < argc) {
-            resultsDirectory = argv[argIter + 1];
-            argIter += 2;
-            continue;
+        if (arg == "--help") {
+            std::cout << usage;
+            return 0;
         }
-        argIter++;
+        std::string *value = arg == "--config"        ? &configFile
+                             : arg == "--data"        ? &dataDirectory
+                             : arg == "--results-dir" ? &resultsDirectory
+                                                      : nullptr;
+        if (value == nullptr || argIter + 1 >= argc) {
+            std::cerr << "error: "
+                      << (value == nullptr ? "unknown argument "
+                                           : "missing value for ")
+                      << arg << "\n"
+                      << usage;
+            return 2;
+        }
+        *value = argv[++argIter];
     }
 
-    if (resultsDirectory.size() == 0) {
-        throw std::runtime_error(
-            "Results directory should be passed after flag --results-dir");
+    if (configFile.empty() || dataDirectory.empty() ||
+        resultsDirectory.empty()) {
+        std::cerr << "error: --config, --data and --results-dir are required\n"
+                  << usage;
+        return 2;
     }
 
-    std::cerr << ">>> RESULTS DIRECTORY : " << resultsDirectory << std::endl;
+    if (!fs::is_regular_file(configFile))
+        throw std::runtime_error("config file not found: " + configFile);
+    if (!fs::is_directory(dataDirectory))
+        throw std::runtime_error("data folder not found: " + dataDirectory);
+    if (!fs::is_directory(resultsDirectory))
+        throw std::runtime_error("results folder not found: " +
+                                 resultsDirectory);
 
-    SimulationConfig config("config.txt");
+    std::cerr << ">>> CONFIG FILE : " << fs::absolute(configFile).string()
+              << std::endl;
+    std::cerr << ">>> DATA DIRECTORY : "
+              << fs::absolute(dataDirectory).string() << std::endl;
+    std::cerr << ">>> RESULTS DIRECTORY : "
+              << fs::absolute(resultsDirectory).string() << std::endl;
+
+    SimulationConfig config(configFile, dataDirectory);
     std::cerr << ">>> PARSED CONFIG" << std::endl;
 
-    std::filesystem::copy_file("config.txt",
-                               std::filesystem::path(resultsDirectory) / "config.txt",
-                               std::filesystem::copy_options::overwrite_existing);
+    // Keep a copy of the config with the results, unless it already is that
+    // copy (copying a file onto itself fails).
+    const fs::path configCopy = fs::path(resultsDirectory) / "config.txt";
+    if (!fs::exists(configCopy) || !fs::equivalent(configFile, configCopy))
+        fs::copy_file(configFile, configCopy,
+                      fs::copy_options::overwrite_existing);
 
 // #undef _OPENMP
 #ifdef _OPENMP
@@ -127,5 +162,16 @@ int main(int argc, char **argv) {
                 }
             }
         }
+    }
+
+    return 0;
+}
+
+int main(int argc, char **argv) {
+    try {
+        return run(argc, argv);
+    } catch (const std::exception &e) {
+        std::cerr << "error: " << e.what() << std::endl;
+        return 1;
     }
 }

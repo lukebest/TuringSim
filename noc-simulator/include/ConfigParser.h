@@ -5,11 +5,13 @@
 #include "Generator.h"
 #include "Protocol.h"
 #include "RoutingAlgorithm.h"
+#include <filesystem>
 #include <vector>
 
 class SimulationConfig {
   public:
-    SimulationConfig(const std::string &filepath);
+    SimulationConfig(const std::string &filepath,
+                     const std::filesystem::path &dataDirectory);
 
     std::vector<GraphCreator> graphCreators;
     std::vector<RoutingAlgorithmCreator> routingAlgorithmCreators;

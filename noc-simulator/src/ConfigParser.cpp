@@ -31,7 +31,8 @@
 #include <iostream>
 #include <vector>
 
-SimulationConfig::SimulationConfig(const std::string &filepath) {
+SimulationConfig::SimulationConfig(
+    const std::string &filepath, const std::filesystem::path &dataDirectory) {
 
     std::ifstream file(filepath);
     if (!file.is_open()) {
@@ -39,6 +40,18 @@ SimulationConfig::SimulationConfig(const std::string &filepath) {
     }
 
     std::string line;
+
+    // A missing file is reported here, before any simulation starts.
+    auto resolve = [&dataDirectory, &line](const std::string &name) {
+        std::filesystem::path path(name);
+        if (path.is_relative())
+            path = dataDirectory / path;
+        if (!std::filesystem::is_regular_file(path))
+            throw std::runtime_error("file not found: " + path.string() +
+                                     " (config line: " + line + ")");
+        return path.string();
+    };
+
     while (std::getline(file, line)) {
 
         line = utils::trim(line);
@@ -91,6 +104,7 @@ SimulationConfig::SimulationConfig(const std::string &filepath) {
         } else if (token == "TraceProtocol") {
             std::string dagFile;
             stream >> dagFile;
+            dagFile = resolve(dagFile);
             protocolCreators.push_back(
                 [dagFile](const Graph &g,
                           const RoutingAlgorithmCreator &algoc,
@@ -126,18 +140,16 @@ SimulationConfig::SimulationConfig(const std::string &filepath) {
         } else if (token == "Graph") {
             std::string file;
             stream >> file;
-            graphCreators.push_back([file]() {
-                return std::make_unique<Graph>(
-                    (std::filesystem::path("data") / file).string());
-            });
+            file = resolve(file);
+            graphCreators.push_back(
+                [file]() { return std::make_unique<Graph>(file); });
         } else if (token == "TileGraph") {
             std::string file;
             int tileN, tileM;
             stream >> file >> tileN >> tileM;
+            file = resolve(file);
             graphCreators.push_back([file, tileN, tileM]() {
-                return std::make_unique<TileGraph>(
-                    (std::filesystem::path("data") / file).string(), tileN,
-                    tileM);
+                return std::make_unique<TileGraph>(file, tileN, tileM);
             });
         } else if (token == "Mesh") {
             int maxX, maxY;
