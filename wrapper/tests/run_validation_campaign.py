@@ -29,7 +29,6 @@ from validation_matrix import cases, config_text
 HERE = Path(__file__).resolve().parent
 WRAPPER, REPO = HERE.parent, HERE.parent.parent
 PROFILING = WRAPPER / 'profiling'
-CONFIG = REPO / 'noc-simulator/config.txt'
 GIB = 1024 ** 3
 FAILED = {'FAIL', 'BLOCKED', 'INTERRUPTED', 'RESOURCE_LIMIT'}
 
@@ -145,23 +144,6 @@ def campaign_lock(path):
         yield stream.fileno()
 
 
-def known_config_restore(root, state):
-    """Restore only an exact campaign-owned temporary config after a hard stop."""
-    original = (root / 'original_noc_config.txt').read_bytes()
-    current = CONFIG.read_bytes()
-    if current == original:
-        return
-    for case in state['cases']:
-        for attempt in case['attempts']:
-            candidate = Path(attempt['run_dir']) / case['parameters']['level'] / 'noc_sim/in/config.txt'
-            if candidate.is_file() and candidate.read_bytes() == current:
-                CONFIG.write_bytes(original)
-                print('[campaign] restored an exact campaign-owned NoC config after interruption', flush=True)
-                return
-    raise RuntimeError('NoC config differs from the saved original and is not a known campaign config; '
-                       'refusing to overwrite it. Inspect config.txt before resuming.')
-
-
 def group_running(pgid):
     for path in Path('/proc').glob('[0-9]*/stat'):
         try:
@@ -245,7 +227,6 @@ def worker(request_path):
     evidence, config = Path(request['evidence']), Path(request['config'])
     module = wrapper_module()
     plan = module.load_and_validate(config)
-    initial = CONFIG.read_bytes()
     profiler = Profiler(evidence / 'monitor', 1.0)
     original_popen, original_argv = subprocess.Popen, sys.argv
     previous_signal = signal.signal(signal.SIGTERM, interrupt_signal)
@@ -307,8 +288,6 @@ def worker(request_path):
     finally:
         subprocess.Popen, sys.argv = original_popen, original_argv
         signal.signal(signal.SIGTERM, previous_signal)
-        if CONFIG.read_bytes() != initial:
-            result.update(status='FAIL', error='NoC configuration was not restored')
         result['finished'] = now()
         profiler.close(0 if result['status'] == 'PASS' else 1)
         counts, examples = warning_summary(plan['level_dir'])
@@ -359,7 +338,6 @@ def execute_campaign(root, state, lock_fd, retry_failed):
             case['attempts'][-1]['status'] = 'INTERRUPTED'
         if case['status'] in {'INTERRUPTED', 'RESOURCE_LIMIT'} or (retry_failed and case['status'] in FAILED):
             case['status'] = 'PENDING'
-    known_config_restore(root, state)
     state['status'] = 'RUNNING'
     report(root, state)
     if state.get('prerequisites') != 'PASS':
@@ -425,7 +403,6 @@ def execute_campaign(root, state, lock_fd, retry_failed):
             if override:
                 attempt.update(status=override, error=reason)
             case['status'] = attempt['status']
-            known_config_restore(root, state)
             if fingerprints() != state['fingerprints']:
                 raise RuntimeError('code/config/Python/simulator changed during this case; '
                                    'start a new campaign with the new version')
@@ -441,7 +418,6 @@ def execute_campaign(root, state, lock_fd, retry_failed):
             case['status'] = 'INTERRUPTED'
             state['status'] = 'INTERRUPTED'
             report(root, state)
-            known_config_restore(root, state)
             raise
         report(root, state)
     state['status'] = 'COMPLETE' if all(row['status'] == 'PASS' for row in state['cases']) else 'COMPLETE_WITH_FAILURES'
@@ -500,7 +476,6 @@ def main(*, case_factory=None, campaign_kind='robustness_v1', description=None):
             root.mkdir(exist_ok=False)
             # Build before recording fingerprints, so a first run does not alter its own provenance.
             wrapper_module().ensure_simulator_built({'results_dir': root / 'build'})
-            (root / 'original_noc_config.txt').write_bytes(CONFIG.read_bytes())
             state = dict(schema=1, kind=campaign_kind, name=name, created=now(), status='NEW',
                          fingerprints=fingerprints(),
                          limits=dict(case_hours=args.case_hours, emergency_ram_gib=2,

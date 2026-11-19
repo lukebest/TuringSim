@@ -17,8 +17,7 @@ config.toml → validate → system.json → WSE generation → adapter → mapp
   each node to minimize packet-weighted Manhattan distance. Mesh dimensions,
   node ownership and core/bank IDs stay unchanged.
 
-The wrapper does not edit either source tree at runtime. It temporarily swaps
-`noc-simulator/config.txt` with backup/restore, and generated files live under
+The wrapper does not edit either source tree at runtime. Generated files live under
 `wrapper/run/<run>/<level>/`. The repository itself does contain documented,
 user-authorized WG correctness/memory fixes and the approved NoC timing-type and
 `TraceProtocol` fixes; see `CORE_INTEGRATION_PLAN.md` and `AI_CONTEXT.md`.
@@ -79,7 +78,7 @@ recommended). The wrapper detects both layouts automatically.
 | adapt | node_level: `node_schedule` → `.../adapter/wafer{num_nodes}_{iter}.dag`. core_level: `trace_schedule` → `.../adapter/cores{num_nodes×36}_{iter}.dag` | — |
 | optimize | `mapping_optimizer` → `.../map_opt/mapping.json` (+ placement `.svg`); deterministic for fixed inputs/settings. Core level optimizes node blocks and then their internal core positions. `mapping_opt.enabled = false` uses identity placement | `skip_mapping` |
 | map | node_level: `topology_mapper` (with `--mapping` when enabled) → `.../mapper/Wafer{num_nodes}`. core_level: the core-level `topology_mapper` → `.../mapper/Cores{num_nodes×36}` (writes only if changed) | `skip_mapper` |
-| noc | auto-builds the simulator if missing/stale, composes `config.txt` (copy kept in `.../noc_sim/in/`), runs every routing × arbiter combo | — |
+| noc | auto-builds the simulator if missing/stale, writes `.../noc_sim/in/config.txt` and runs the simulator with it, covering every routing × arbiter combo | — |
 | validate | per combo: streams the DAG and timing rows in lockstep; checks UIDs, types, endpoints, COMPUTE/BARRIER timing, packet/cycle accounting, and the TraceProtocol dependency audit; memory stays bounded independently of DAG size | — |
 
 Before executing the stages, the wrapper clears artifacts that the new
@@ -155,7 +154,7 @@ relative to the repos' parent folder (`DEV/`):
 | Adapter | node_level: `.../wse_wg/out/{nodes,graph}/`; core_level: complete `.../wse_wg/out/traces/decode/node_*/<iter>/core_*.csv` tree | node_level: `.../adapter/wafer{num_nodes}_{iter}[_bpp{B}].dag`; core_level: `.../adapter/cores{num_nodes×36}_{iter}[_bpp{B}].dag` |
 | Mapping optimizer | `.../adapter/*.dag` (traffic source)<br>`.../wse_wg/in/system.json`<br>`[mapping_opt]` params from `config.toml` | `.../map_opt/mapping.json` + `mapping.svg`; core JSON includes exact baseline/final costs, search statistics and provenance |
 | Mapper | `.../wse_wg/in/system.json`<br>`.../map_opt/mapping.json` (when `mapping_opt.enabled`) | node_level: `.../mapper/Wafer{num_nodes}`; core_level: `.../mapper/Cores{num_nodes×36}` |
-| NoC sim | `noc-simulator/config.txt` (temporarily composed with absolute graph/DAG paths) | `.../noc_sim/out/`: `statistics_*`, `trace_timing_*`, `heatmap_*`, graph dump, `logs/`<br>`.../noc_sim/in/config.txt` (traceability copy) |
+| NoC sim | `.../noc_sim/in/config.txt` | `.../noc_sim/out/`: `statistics_*`, `trace_timing_*`, `heatmap_*`, graph dump, `logs/` |
 
 Exceptions: `run.outdir` relocates the whole `wse_wg/out/` folder.
 An override inside `wrapper/run/` must stay below the selected run's level
@@ -213,7 +212,7 @@ placement (bsz 8, decode0, `trace_layers="decode10"`, bpp 0). It generates fresh
 workloads once per mode and reuses their identical traces and original generation
 logs for the other placements. Every variant gets a uniquely named
 `wrapper/run/<validation-name>/core_level/` folder; your normal runs are untouched.
-Runs are serial because the simulator config is shared and temporarily swapped.
+Runs are serial.
 
 Evidence/configs, per-stage profiling, one-second memory samples, independent
 dependency/hop audits and Stage-1→Stage-2 semantic audits go under a new
@@ -353,9 +352,7 @@ Safety and resource limits:
 - Ctrl+C/SIGTERM stops the active worker process group and preserves evidence.
   Resume retries interrupted cases in new folders. Resource-aborted cases are
   also retried on resume. Ordinary failures require `--retry-failed`.
-- A hard stop may leave NoC `config.txt` swapped. Resume restores it only if it
-  exactly matches a saved campaign-owned temporary config; unknown edits are
-  never overwritten. A still-active prior worker group blocks resume. Fully
+- A still-active prior worker group blocks resume. Fully
   published worker results survive a launcher-only crash without rerunning.
   Code/config/Python/key-package/simulator changes require a new campaign,
   so measurements from different versions are not silently mixed.
@@ -436,7 +433,7 @@ Results and one-second memory/runtime profiling go under
 `wrapper/profiling/remaining_20261016/`; each attempt has its own
 `wrapper/run/remaining_20261016__<case>__aNN/<level>/` folder. Existing outputs are
 never overwritten. The same resource limits, serial lock, packetization
-preflight, interruption handling and NoC-config restoration apply as above.
+preflight and interruption handling apply as above.
 
 ```bash
 systemd-inhibit --what=sleep:idle \
@@ -460,7 +457,7 @@ to the repos' parent folder (`DEV/`) and show the **defaults** (no extra flags):
 | Mapper | `cd integration`<br>`python topology_mapper.py` | `wse-workload-generator/configs/system.json` | `integration/graphs/Wafer{num_nodes}`<br>(pass `--out ../noc-simulator/data/Wafer{N}` to place it for a standalone sim run) |
 | Adapter | `cd integration`<br>`python node_schedule.py --iter decode0` | `wse-workload-generator/output/nodes/decode/*.csv`<br>`wse-workload-generator/output/graph/*.csv` | `integration/dag/wafer{num_nodes}_{iter}.dag` |
 | Mapping optimizer | `cd integration`<br>`python mapping_optimizer.py` | `integration/dag/wafer56_decode0.dag` (default matches the adapter's standalone output)<br>`wse-workload-generator/configs/system.json` | `integration/results/map_opt/mapping.json`<br>`integration/results/map_opt/mapping.svg` |
-| NoC sim | `cd noc-simulator`<br>`cmake --build build --config Release`<br>Windows: `.\build\Release\simulator.exe --config config.txt --data data --results-dir results\run1`<br>Linux: `./build/simulator --config config.txt --data data --results-dir results/run1` | `noc-simulator/config.txt` (hardcoded path; its `Graph` line points at the mapper file, e.g. `data/Wafer56`, and `TraceProtocol` line at the DAG, e.g. `../integration/dag/wafer56_decode0.dag`) | `noc-simulator/results/run1/`: `statistics_*`, `trace_timing_*`, `heatmap_*`, `logs/`, graph dump, + a copy of the `config.txt` used |
+| NoC sim | `cd noc-simulator`<br>`cmake --build build --config Release`<br>Windows: `.\build\Release\simulator.exe --config config.txt --data data --results-dir results\run1`<br>Linux: `./build/simulator --config config.txt --data data --results-dir results/run1` | a config file passed with `--config` (its `Graph` line points at the mapper file, e.g. `Wafer56`, and its `TraceProtocol` line at the DAG; relative paths resolve against `--data`) | `noc-simulator/results/run1/`: `statistics_*`, `trace_timing_*`, `heatmap_*`, `logs/`, graph dump, + a copy of the `config.txt` used |
 | **Wrapper** | `cd wrapper`<br>`python run.py --config config.toml` | `wrapper/config.toml`<br>`wse-workload-generator/configs/<model>.json` (model config stays in the WG repo) | `wrapper/run/{model}_{iter}_{moe_comm}_bpp{B}/<level>/` with one subfolder per stage (`wse_wg/`, `map_opt/`, `mapper/`, `adapter/`, `noc_sim/`) — see Layout below |
 
 ## Layout
@@ -480,7 +477,7 @@ wrapper/
         ├── adapter/*.dag           # dependency DAG for the TraceProtocol
         ├── map_opt/                # optimized node/core map + SVG
         ├── mapper/Wafer{N} | Cores{N*36}   # topology graph (sim reads it via absolute path)
-        ├── noc_sim/in/config.txt   # copy of the exact sim config used
+        ├── noc_sim/in/config.txt   # the sim config used
         ├── noc_sim/out/            # statistics_*, trace_timing_*, trace_validation_*, heatmap_*, logs/
         └── wrapper.log             # append-only, live console transcript
 ```

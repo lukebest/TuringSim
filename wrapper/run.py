@@ -1074,34 +1074,28 @@ def stage_optimize(p: dict) -> None:
 
 def stage_noc(p: dict) -> None:
     sim = ensure_simulator_built(p, force=p.get("build_sim", False))
-    cfg = NOC / "config.txt"
-    backup = cfg.read_bytes()
     lines = [f"TraceProtocol {p['dag_path'].as_posix()}",
              f"Graph {p['graph_path'].as_posix()}",  # absolute: sim prefixes relative names with data/
              *p["routing"], *p["arbiters"],
              f"numRepeats {p['num_repeats']}",
              "NoOpGenerator"]
+    config = p["noc_in_dir"] / "config.txt"
     p["noc_in_dir"].mkdir(parents=True, exist_ok=True)
-    (p["noc_in_dir"] / "config.txt").write_text("\n".join(lines) + "\n")  # traceability copy
+    config.write_text("\n".join(lines) + "\n")
     p["results_dir"].mkdir(parents=True, exist_ok=True)
     log = p["results_dir"] / "logs" / "noc.log"
     log.parent.mkdir(parents=True, exist_ok=True)
     n_runs = len(p["routing"]) * len(p["arbiters"]) * p["num_repeats"]
     print(f"[noc] running simulator ({n_runs} run(s); log: {log.relative_to(WRAPPER)})")
-    try:
-        cfg.write_text("\n".join(lines) + "\n")
-        with open(log, "w") as lf:
-            proc = subprocess.Popen([str(sim), "--config", (p["noc_in_dir"] / "config.txt").as_posix(), "--data", p["level_dir"].as_posix(), "--results-dir", p["results_dir"].as_posix()],
-                                    cwd=NOC, stdout=subprocess.PIPE,
-                                    stderr=subprocess.STDOUT, text=True)
-            for line in proc.stdout:
-                print(line, end="")
-                lf.write(line)
-        rc = proc.wait()
-    finally:
-        cfg.write_bytes(backup)
-    if cfg.read_bytes() != backup:
-        raise StageError("[noc] FATAL: config.txt restore check failed")
+    with open(log, "w") as lf:
+        proc = subprocess.Popen([str(sim), "--config", config.as_posix(), "--data", p["level_dir"].as_posix(),
+                                 "--results-dir", p["results_dir"].as_posix()],
+                                cwd=NOC, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True)
+        for line in proc.stdout:
+            print(line, end="")
+            lf.write(line)
+    rc = proc.wait()
     if rc != 0:
         tail = "".join(open(log).readlines()[-10:])
         raise StageError(f"[noc] simulator exited with code {rc}; log tail:\n{tail}")

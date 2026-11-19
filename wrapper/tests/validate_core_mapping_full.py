@@ -86,12 +86,9 @@ def main():
     plan = module.load_and_validate(config)
     if plan["level_dir"].exists():
         raise RuntimeError(f"refusing to overwrite an existing run: {plan['level_dir']}")
-    initial_config = (REPO / "noc-simulator/config.txt").read_bytes()
-    (root / "original_noc_config.txt").write_bytes(initial_config)
     document = {"status": "RUNNING", "phase": "fresh_wrapper", "config": str(config),
                 "run_dir": str(plan["level_dir"]), "evidence_dir": str(root),
                 "started": datetime.now().astimezone().isoformat(),
-                "original_noc_config_sha256": sha256(root / "original_noc_config.txt"),
                 "source_sha256": {str(path.relative_to(REPO)): sha256(path) for path in (
                     WRAPPER / "run.py", HERE / "validate_core_mapping_full.py",
                     REPO / "integration/core_level/mapping_optimizer.py",
@@ -180,10 +177,6 @@ def main():
         sys.argv = previous_argv
         if profiler is not None:
             profiler.close(status if status else 1)
-        if (REPO / "noc-simulator/config.txt").read_bytes() != initial_config:
-            document.update(status="FAIL", error="NoC config not restored byte-identically")
-            save(summary, document)
-            raise RuntimeError("NoC config restore verification failed; original copy saved in evidence")
 
 
 if __name__ == "__main__":

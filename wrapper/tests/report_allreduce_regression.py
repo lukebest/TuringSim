@@ -1,7 +1,6 @@
 """Observe the AllReduce validation pipeline and save its terminal report."""
 
 import argparse
-import hashlib
 import json
 from pathlib import Path
 import time
@@ -12,7 +11,7 @@ from report_profile import LABELS, warning_summary
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def render(state, runs, config_hash):
+def render(state, runs):
     lines = ["# SP AllReduce validation results — 2026-10-06", "",
              f"Pipeline status: **{state['status']}**.", "",
              "The WG fix uses communication-group-local rank for reduce-send, "
@@ -65,7 +64,7 @@ def render(state, runs, config_hash):
             lines.append(f"Coverage: {coverage['selected_rows']} source rows; "
                          f"{coverage['selected_graph_operations']} graph operations; "
                          f"{len(coverage['issues'])} issues.")
-    lines += ["", f"Final NoC config SHA-256: `{config_hash}`.", "",
+    lines += ["",
               "Logical chunk-content tests cover distinguishable arrays and divisible "
               "equal-size chunks, including strided and reordered groups. Small semantic "
               "replays inspect the actual constructed ring tiles and check trace reproducibility. "
@@ -104,10 +103,9 @@ def main():
                 run[key] = json.loads(path.read_text())
         run["warnings"] = warning_summary(base)
         runs[name] = run
-    config_hash = hashlib.sha256((ROOT / "noc-simulator/config.txt").read_bytes()).hexdigest()
     target = folder / "allreduce_validation_20261006_report.md"
     with target.open("x") as stream:
-        stream.write(render(state, runs, config_hash))
+        stream.write(render(state, runs))
     print(f"Saved terminal report: {target}", flush=True)
 
 

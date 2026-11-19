@@ -110,25 +110,6 @@ def test_source_packet_ceil_self_zero_and_multicast(tmp_path):
         reconcile_source(plan, result)
 
 
-def test_restore_only_exact_owned_config(tmp_path, monkeypatch):
-    config = tmp_path / 'config.txt'
-    config.write_text('original')
-    monkeypatch.setattr(runner, 'CONFIG', config)
-    (tmp_path / 'original_noc_config.txt').write_text('original')
-    run = tmp_path / 'run'
-    candidate = run / 'core_level/noc_sim/in/config.txt'
-    candidate.parent.mkdir(parents=True)
-    candidate.write_text('known temporary')
-    state = {'cases': [{'parameters': {'level': 'core_level'}, 'attempts': [{'run_dir': str(run)}]}]}
-    config.write_text('known temporary')
-    runner.known_config_restore(tmp_path, state)
-    assert config.read_text() == 'original'
-    config.write_text('unrelated user edit')
-    with pytest.raises(RuntimeError, match='refusing to overwrite'):
-        runner.known_config_restore(tmp_path, state)
-    assert config.read_text() == 'unrelated user edit'
-
-
 def test_global_lock_excludes_another_campaign(tmp_path):
     with runner.campaign_lock(tmp_path / 'lock'):
         with pytest.raises(RuntimeError, match='global lock'):
@@ -143,7 +124,6 @@ def fake_campaign(tmp_path, monkeypatch, statuses=('PENDING', 'PENDING')):
     wrapper.mkdir()
     monkeypatch.setattr(runner, 'WRAPPER', wrapper)
     monkeypatch.setattr(runner, 'fingerprints', lambda: {'test': 1})
-    monkeypatch.setattr(runner, 'known_config_restore', lambda *_: None)
     monkeypatch.setattr(runner, 'group_running', lambda _: False)
     monkeypatch.setattr(runner, 'machine_memory', lambda: {'MemAvailable': 60 * 1024 ** 2})
     monkeypatch.setattr(runner.shutil, 'disk_usage', lambda _: SimpleNamespace(free=500 * runner.GIB))

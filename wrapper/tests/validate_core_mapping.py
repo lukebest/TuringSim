@@ -303,7 +303,6 @@ def main():
         root.mkdir(parents=True, exist_ok=args.resume)
     print(f"[phase6] evidence: {root}", flush=True)
     token = root.name.replace("-", "_")
-    initial_config = (REPO / "noc-simulator/config.txt").read_bytes()
     rows = []
     try:
         for mode in ("alltoall", "multicast"):
@@ -403,9 +402,6 @@ def main():
         (root / "summary.json").write_text(json.dumps({"status": "FAIL", "cases": rows,
                                                        "error": str(exc)}, indent=2) + "\n")
         raise
-    finally:
-        if (REPO / "noc-simulator/config.txt").read_bytes() != initial_config:
-            raise RuntimeError("NoC config was not restored byte-identically")
 
 
 if __name__ == "__main__":

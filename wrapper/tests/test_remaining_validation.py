@@ -122,9 +122,6 @@ def test_resume_preview_uses_saved_subset(tmp_path, monkeypatch, capsys):
 def test_new_campaign_persists_plan_without_starting_workers(tmp_path, monkeypatch):
     module = runner.wrapper_module()
     module.ensure_simulator_built = lambda _: None
-    config = tmp_path / 'noc_config.txt'
-    config.write_text('original config')
-    monkeypatch.setattr(runner, 'CONFIG', config)
     monkeypatch.setattr(runner, 'PROFILING', tmp_path / 'profiling')
     monkeypatch.setattr(runner, 'wrapper_module', lambda: module)
     monkeypatch.setattr(runner, 'fingerprints', lambda: {'test': 1})
@@ -132,7 +129,6 @@ def test_new_campaign_persists_plan_without_starting_workers(tmp_path, monkeypat
         assert state['kind'] == 'remaining_v1'
         assert len(state['cases']) == 20
         assert state['limits']['packetized_packets'] == 5_000_000
-        assert (root / 'original_noc_config.txt').read_text() == 'original config'
         assert all(c['status'] == 'PENDING' and c['attempts'] == [] for c in state['cases'])
         return 0
     monkeypatch.setattr(runner, 'execute_campaign', execute)
