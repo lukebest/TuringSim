@@ -19,6 +19,7 @@ TileGraph::TileGraph(const std::string &filepath, int tileN, int tileM)
 
     coordinates.resize(n);
     nodeType.resize(n);
+    ejectionLatency.resize(n);
     adjacencyList.resize(n, {-1, -1, -1, -1});
     areConnected.resize(n);
     for (auto &row : areConnected) {
@@ -39,6 +40,7 @@ TileGraph::TileGraph(const std::string &filepath, int tileN, int tileM)
                 y += (originalMaxY + 1) * col;
 
                 addNode(newId, x, y, nodeType[nid]);
+                ejectionLatency[newId] = ejectionLatency[nid];
             }
 
             for (int uid = 0; uid < originalN; uid++) {

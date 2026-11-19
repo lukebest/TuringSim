@@ -1,12 +1,10 @@
 #include "Simulator.h"
 #include "Utils.h"
+#include <algorithm>
 #include <set>
 
-int Simulator::configuredEjectionLatency = 1;
-
 Simulator::Simulator(Arbiter &arb)
-    : arb(arb), algo(arb.algo), g(algo.g),
-      ejectionLatency(configuredEjectionLatency), metrics(1, g, "") {
+    : arb(arb), algo(arb.algo), g(algo.g), metrics(1, g, "") {
     entering.resize(g.n);
     exiting.resize(g.n);
 
@@ -14,6 +12,11 @@ Simulator::Simulator(Arbiter &arb)
 
     injectionQueue.resize(g.n);
     injectionQueueIdx.resize(g.n);
+
+    // A packet is never delivered more than the largest latency ahead.
+    ejecting.resize(*std::max_element(g.ejectionLatency.begin(),
+                                      g.ejectionLatency.end()) +
+                    1);
 }
 
 int Simulator::generatePacket(int destination, int source) {
@@ -220,23 +223,30 @@ void Simulator::step() {
     for (auto pid : arrived) {
         activePackets.erase(pid);
     }
-    ejecting.push_back(std::move(arrived));
+
+    // currentCycle is already the cycle after this step: the arrival cycle
+    auto slot = [this](utils::Cycle cycle) -> std::vector<int> & {
+        return ejecting[cycle % (utils::Cycle)ejecting.size()];
+    };
+    for (auto pid : arrived) {
+        int node = packets[pid].destination;
+        slot(currentCycle + g.ejectionLatency[node]).push_back(pid);
+    }
 
     deliveredLastCycle.clear();
-    if ((int)ejecting.size() > ejectionLatency) {
-        for (auto pid : ejecting.front()) {
-            deliveredPacketsCount++;
+    auto &due = slot(currentCycle);
+    for (auto pid : due) {
+        deliveredPacketsCount++;
 
-            deliveryCycle[pid] = currentCycle;
+        deliveryCycle[pid] = currentCycle;
 
-            metrics.deliveredPackets++;
-            PacketInfo pinfo = packetInfo(pid);
-            metrics.addPacket(pinfo);
+        metrics.deliveredPackets++;
+        PacketInfo pinfo = packetInfo(pid);
+        metrics.addPacket(pinfo);
 
-            deliveredLastCycle.push_back(pid);
-        }
-        ejecting.pop_front();
+        deliveredLastCycle.push_back(pid);
     }
+    due.clear();
 }
 
 PacketInfo Simulator::packetInfo(int pid) const {

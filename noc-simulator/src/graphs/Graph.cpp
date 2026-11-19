@@ -8,7 +8,7 @@
 //   topology version=2 name=<name>
 //   default node <key>=<value>        (one parameter per line)
 //   default link <key>=<value>
-//   node id=<id> x=<x> y=<y> [role=<role>]
+//   node id=<id> x=<x> y=<y> [role=<role>] [ejectionLatency=<cycles>]
 //   link from=<id> to=<id> direction=<east|north|west|south>
 // The node count and grid size are derived from the nodes.
 namespace {
@@ -21,7 +21,7 @@ const std::vector<std::pair<std::string, utils::Direction>> fileDirections{
 };
 
 // Parameters that may be set on a node or link line, or by a default line.
-const std::vector<std::string> nodeParameters{"role"};
+const std::vector<std::string> nodeParameters{"role", "ejectionLatency"};
 const std::vector<std::string> linkParameters{};
 
 struct Record {
@@ -175,6 +175,7 @@ Graph::Graph(const std::string &filepath) {
 
     coordinates.resize(n);
     nodeType.resize(n);
+    ejectionLatency.resize(n);
     adjacencyList.resize(n, {-1, -1, -1, -1});
     areConnected.resize(n);
     for (auto &row : areConnected) {
@@ -196,6 +197,24 @@ Graph::Graph(const std::string &filepath) {
             fail(r->line, "unknown role: " + it->second);
         }
         addNode(toInt(*r, "id"), toInt(*r, "x"), toInt(*r, "y"), type);
+
+        std::string latency = "1";
+        if (auto own = r->fields.find("ejectionLatency"); own != r->fields.end())
+            latency = own->second;
+        else if (auto def = nodeDefaults.find("ejectionLatency");
+                 def != nodeDefaults.end())
+            latency = def->second;
+        size_t used = 0;
+        int cycles = -1;
+        try {
+            cycles = std::stoi(latency, &used);
+        } catch (const std::exception &) {
+            used = 0;
+        }
+        if (used == 0 || used != latency.size() || cycles < 0)
+            fail(r->line,
+                 "ejectionLatency must be a non-negative integer: " + latency);
+        ejectionLatency[toInt(*r, "id")] = cycles;
     }
 
     for (auto *r : linkRecords) {
@@ -256,14 +275,31 @@ void Graph::writeToFile(const std::string &resultsDirectory) {
             defaultCount = count;
         }
 
+    // The most common ejection latency becomes the default (ties: the smaller
+    // one); 1 is the built-in default and is not written.
+    std::map<int, int> latencyCount;
+    for (int nid = 0; nid < n; nid++)
+        latencyCount[ejectionLatency[nid]]++;
+    int defaultLatency = 1;
+    int latencyDefaultCount = 0;
+    for (auto &[latency, count] : latencyCount)
+        if (count > latencyDefaultCount) {
+            defaultLatency = latency;
+            latencyDefaultCount = count;
+        }
+
     out << "topology version=2 name=" << getName() << '\n';
     out << "default node role=" << defaultRole << '\n';
+    if (defaultLatency != 1)
+        out << "default node ejectionLatency=" << defaultLatency << '\n';
     for (int nid = 0; nid < n; nid++) {
         auto [x, y] = coordinates[nid];
         out << "node id=" << nid << " x=" << x << " y=" << y;
         auto role = utils::stringFromNodeType(nodeType[nid]);
         if (role != defaultRole)
             out << " role=" << role;
+        if (ejectionLatency[nid] != defaultLatency)
+            out << " ejectionLatency=" << ejectionLatency[nid];
         out << '\n';
     }
     for (int uid = 0; uid < n; uid++) {

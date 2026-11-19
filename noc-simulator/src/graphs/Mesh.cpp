@@ -11,6 +11,7 @@ Mesh::Mesh(int maxX_, int maxY_) : Graph() {
 
     coordinates.resize(n);
     nodeType.resize(n);
+    ejectionLatency.assign(n, 1);
     adjacencyList.resize(n, {-1, -1, -1, -1});
     areConnected.resize(n);
     for (auto &row : areConnected) {

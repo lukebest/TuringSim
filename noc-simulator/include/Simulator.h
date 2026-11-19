@@ -7,7 +7,6 @@
 #include "Packet.h"
 #include "RoutingAlgorithm.h"
 #include "Utils.h"
-#include <deque>
 #include <unordered_set>
 
 class Simulator {
@@ -27,15 +26,10 @@ class Simulator {
     int deliveredPacketsCount = 0;
     std::vector<int> deliveredLastCycle;
 
-    // Cycles from a packet reaching its destination router until it is
-    // delivered (reported in deliveredLastCycle).
-    // Set by the config token ejectionLatency before any Simulator is built.
-    static int configuredEjectionLatency;
-    const int ejectionLatency;
-
-    // Packets taken out of the network, one group per step, waiting
-    // ejectionLatency steps before delivery.
-    std::deque<std::vector<int>> ejecting;
+    // Packets taken out of the network, waiting for their destination's
+    // g.ejectionLatency before delivery (reported in deliveredLastCycle):
+    // one bucket per delivery cycle, used as a ring indexed by cycle.
+    std::vector<std::vector<int>> ejecting;
 
     Metrics metrics;
 

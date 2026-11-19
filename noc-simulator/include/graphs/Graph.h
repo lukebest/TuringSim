@@ -30,6 +30,7 @@ class Graph {
 
     std::vector<std::pair<int, int>> coordinates;
     std::vector<utils::NodeType> nodeType;
+    std::vector<int> ejectionLatency;
     std::vector<std::array<int, 4>> adjacencyList;
     std::vector<std::vector<int>> areConnected;
 
