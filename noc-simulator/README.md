@@ -25,6 +25,14 @@ cmake --build build --config Release
 
 Absolute paths in the config are used as is. A missing referenced file is an error at startup.
 
+Scripts (Linux, from any folder):
+
+| Script | Does |
+|--------|------|
+| `scripts/compile.sh [Release\|Debug] [build-dir]` | Builds the simulator |
+| `scripts/run_locally.py [--config F] [--data D] [--results-dir R]` | Runs it. Defaults: `./config.txt`, `./data`, next free `./output/results-N`. Creates the results folder. |
+| `scripts/compile_and_run.sh [args]` | Both; arguments go to `run_locally.py` |
+
 ## Configuration
 
 One token per line. Lines starting with `#` are ignored. Every line adds an option; the

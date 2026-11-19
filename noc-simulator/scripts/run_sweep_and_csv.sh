@@ -29,10 +29,10 @@ echo "threads   : ${OMP_NUM_THREADS:-<all cores>}"
 RESULT_DIRS=()
 for D in "${DIRS[@]}"; do
   echo "=== RUN $D $(date) ==="
-  cd "$SWEEP/$D" || { echo "skip: missing $SWEEP/$D" >&2; continue; }
-  rm -rf results && mkdir results
-  "$SIM" --results-dir results > results/run.log 2>&1
-  echo "=== DONE $D exit=$? stats=$(ls results/statistics_* 2>/dev/null | wc -l) $(date) ==="
+  [ -f "$SWEEP/$D/config.txt" ] || { echo "skip: missing $SWEEP/$D/config.txt" >&2; continue; }
+  rm -rf "$SWEEP/$D/results" && mkdir "$SWEEP/$D/results"
+  "$SIM" --config "$SWEEP/$D/config.txt" --data "$ROOT/data" --results-dir "$SWEEP/$D/results" > "$SWEEP/$D/results/run.log" 2>&1
+  echo "=== DONE $D exit=$? stats=$(ls "$SWEEP/$D"/results/statistics_* 2>/dev/null | wc -l) $(date) ==="
   RESULT_DIRS+=("$SWEEP/$D/results")
 done
 
