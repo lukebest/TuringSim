@@ -2,8 +2,11 @@
 #include "Utils.h"
 #include <set>
 
+int Simulator::configuredEjectionLatency = 1;
+
 Simulator::Simulator(Arbiter &arb)
-    : arb(arb), algo(arb.algo), g(algo.g), metrics(1, g, "") {
+    : arb(arb), algo(arb.algo), g(algo.g),
+      ejectionLatency(configuredEjectionLatency), metrics(1, g, "") {
     entering.resize(g.n);
     exiting.resize(g.n);
 
@@ -46,38 +49,7 @@ void Simulator::injectPacket(int pid, int node) {
 
 void Simulator::step() {
 
-    // 1. Deliver Packets
-    deliveredLastCycle.clear();
-    for (auto pid : activePackets) {
-        int node = currentNode[pid];
-
-        if (node != packets[pid].destination)
-            continue;
-
-        deliveredPacketsCount++;
-
-        deliveryCycle[pid] = currentCycle + 1;
-
-        metrics.deliveredPackets++;
-        PacketInfo pinfo = packetInfo(pid);
-        metrics.addPacket(pinfo);
-
-        deliveredLastCycle.push_back(pid);
-
-        tmpPackets_.clear();
-        for (auto x : entering[node]) {
-            if (x == pid)
-                continue;
-            tmpPackets_.push_back(x);
-        }
-        std::swap(tmpPackets_, entering[node]);
-    }
-
-    for (auto pid : deliveredLastCycle) {
-        activePackets.erase(pid);
-    }
-
-    // 2. Inject Packets
+    // 1. Inject Packets
     deactivatedQueues.clear();
     for (int node : activeQueues) {
         auto &iter = injectionQueueIdx[node];
@@ -143,8 +115,8 @@ void Simulator::step() {
 
     currentCycle++;
 
-    // 3. Route Packets
-    // 3.1. Move all packets entering routers to exiting routers
+    // 2. Route Packets
+    // 2.1. Move all packets entering routers to exiting routers
     for (int pid : activePackets) {
         int node = currentNode[pid];
 
@@ -176,7 +148,7 @@ void Simulator::step() {
         std::swap(entering[node], exiting[node]);
     }
 
-    // 3.2. Arbitrate all packets exiting routers
+    // 2.2. Arbitrate all packets exiting routers
     for (auto &x : deflectionsAtNode)
         x = 0;
 
@@ -224,6 +196,46 @@ void Simulator::step() {
 
         int dir = utils::opposite(packets[pid].previousDirection);
         metrics.edgeUsage[0][nid][dir]++;
+    }
+
+    // 3. Eject packets that leave the network the next cycle
+    std::vector<int> arrived;
+    for (auto pid : activePackets) {
+        int node = currentNode[pid];
+
+        if (node != packets[pid].destination)
+            continue;
+
+        arrived.push_back(pid);
+
+        tmpPackets_.clear();
+        for (auto x : entering[node]) {
+            if (x == pid)
+                continue;
+            tmpPackets_.push_back(x);
+        }
+        std::swap(tmpPackets_, entering[node]);
+    }
+
+    for (auto pid : arrived) {
+        activePackets.erase(pid);
+    }
+    ejecting.push_back(std::move(arrived));
+
+    deliveredLastCycle.clear();
+    if ((int)ejecting.size() > ejectionLatency) {
+        for (auto pid : ejecting.front()) {
+            deliveredPacketsCount++;
+
+            deliveryCycle[pid] = currentCycle;
+
+            metrics.deliveredPackets++;
+            PacketInfo pinfo = packetInfo(pid);
+            metrics.addPacket(pinfo);
+
+            deliveredLastCycle.push_back(pid);
+        }
+        ejecting.pop_front();
     }
 }
 

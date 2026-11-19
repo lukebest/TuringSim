@@ -23,6 +23,7 @@
 #include "ReqRepProtocol.h"
 #include "RequestProtocol.h"
 #include "RoutingAlgorithm.h"
+#include "Simulator.h"
 #include "TileGraph.h"
 #include "TornadoGenerator.h"
 #include "Torus.h"
@@ -70,6 +71,12 @@ SimulationConfig::SimulationConfig(
             int val;
             stream >> val;
             numRepeats = val;
+        } else if (token == "ejectionLatency") {
+            int val;
+            if (!(stream >> val) || val < 0)
+                throw std::runtime_error(
+                    "ejectionLatency must be a non-negative integer: " + line);
+            Simulator::configuredEjectionLatency = val;
         } else if (token == "CHIProtocol") {
             protocolCreators.push_back(
                 [](const Graph &g, const RoutingAlgorithmCreator &algoc,
