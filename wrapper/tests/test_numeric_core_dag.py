@@ -86,7 +86,7 @@ def test_adapter_to_simulator_numeric_replay_is_byte_identical(tmp_path):
         (work / "config.txt").write_text(
             f"TraceProtocol {replay_dag}\nGraph {graph}\nDijkstraRouting\n"
             "MinimumAverageArbiter\nnumRepeats 1\nNoOpGenerator\n")
-        completed = subprocess.run([str(simulator), "--results-dir", str(work / "results")],
+        completed = subprocess.run([str(simulator), "--config", str(work / "config.txt"), "--data", str(work), "--results-dir", str(work / "results")],
                                    cwd=work, env=dict(os.environ, OMP_NUM_THREADS="1"),
                                    capture_output=True, text=True, timeout=30)
         assert completed.returncode == 0, completed.stdout + completed.stderr

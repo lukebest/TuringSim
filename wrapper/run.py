@@ -1091,7 +1091,7 @@ def stage_noc(p: dict) -> None:
     try:
         cfg.write_text("\n".join(lines) + "\n")
         with open(log, "w") as lf:
-            proc = subprocess.Popen([str(sim), "--results-dir", p["results_dir"].as_posix()],
+            proc = subprocess.Popen([str(sim), "--config", (p["noc_in_dir"] / "config.txt").as_posix(), "--data", p["level_dir"].as_posix(), "--results-dir", p["results_dir"].as_posix()],
                                     cwd=NOC, stdout=subprocess.PIPE,
                                     stderr=subprocess.STDOUT, text=True)
             for line in proc.stdout:

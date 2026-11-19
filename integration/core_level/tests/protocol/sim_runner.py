@@ -42,7 +42,7 @@ def run_sim(dag_path, graph, timeout=900):
     try:
         with open(CONFIG, 'w', newline='\n') as f:
             f.write(config)
-        r = subprocess.run([sim, '--results-dir', results_dir],
+        r = subprocess.run([sim, '--config', CONFIG, '--data', os.path.join(NOC, 'data'), '--results-dir', results_dir],
                            cwd=NOC, capture_output=True, text=True,
                            timeout=timeout)
         return r.returncode, r.stdout + r.stderr, results_dir

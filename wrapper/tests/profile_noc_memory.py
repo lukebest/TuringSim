@@ -59,7 +59,7 @@ def main():
         writer.writeheader()
         process = subprocess.Popen([
             "/usr/bin/time", "-v", "-o", str(output / "simulator.time"),
-            str(simulator), "--results-dir", str(output / "results")],
+            str(simulator), "--config", str(output / "config.txt"), "--data", str(args.config.resolve().parent), "--results-dir", str(output / "results")],
             cwd=output, stdout=log, stderr=subprocess.STDOUT,
             env=dict(os.environ, OMP_NUM_THREADS="1"), start_new_session=True)
         try:

@@ -1,10 +1,9 @@
 # Negative tests for TraceProtocol: malformed DAGs and dependency cycles
 # must kill the run (nonzero exit), never simulate garbage.
 #
-# MSVC prints no message for an uncaught C++ exception, so failure STAGE is
-# asserted via log markers instead of error text:
-#   - parse errors: "CREATING PROTOCOL" printed, "CREATED PROTOCOL" not
-#     (loadDag runs inside the constructor)
+# Failure STAGE is asserted from the output:
+#   - parse errors: no ">>> RUNNING", and the output names the error
+#     ("TraceProtocol: ..." from the loader, "file not found: ..." at startup)
 #   - deadlock: ">>> RUNNING" printed, but no statistics file written
 #     (writeMetrics never reached)
 # Copied from integration/node_level/tests/protocol/test_errors.py
@@ -63,7 +62,7 @@ def main():
         if rc == 0:
             errs.append("run unexpectedly succeeded (exit 0)")
         if stage == "construct":
-            if "CREATING PROTOCOL" not in out or "CREATED PROTOCOL" in out:
+            if ">>> RUNNING" in out or ("TraceProtocol:" not in out and "file not found:" not in out):
                 errs.append("failure did not happen during protocol construction")
         else:  # run stage
             if ">>> RUNNING" not in out:

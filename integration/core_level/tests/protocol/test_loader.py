@@ -239,7 +239,7 @@ def run_cases(graph, workdir, numeric_enabled=True):
             assert rc != 0, "unexpectedly succeeded"
             assert not glob.glob(os.path.join(result, "statistics_*"))
             if stage == "construct":
-                assert "CREATING PROTOCOL" in output and "CREATED PROTOCOL" not in output
+                assert ">>> RUNNING" not in output and ("TraceProtocol:" in output or "file not found:" in output)
             else:
                 assert ">>> RUNNING" in output
         except AssertionError as exc:

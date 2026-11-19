@@ -428,7 +428,7 @@ def _simulate_case(case, graph):
     env = os.environ.copy()
     env["OMP_NUM_THREADS"] = "1"
     simulated = subprocess.run(
-        [str(simulator), "--results-dir", str(results)], cwd=case.workdir,
+        [str(simulator), "--config", str(case.workdir / "config.txt"), "--data", str(case.workdir), "--results-dir", str(results)], cwd=case.workdir,
         env=env, capture_output=True, text=True, timeout=30,
     )
     assert simulated.returncode == 0, simulated.stdout + simulated.stderr
