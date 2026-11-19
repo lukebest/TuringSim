@@ -1,794 +1,795 @@
-HeadLine 169 12 12
-NodeLine 0 0 0 MeshMC
-NodeLine 1 1 0 MeshCore
-NodeLine 2 2 0 MeshMC
-NodeLine 3 3 0 MeshMC
-NodeLine 4 4 0 MeshCore
-NodeLine 5 5 0 MeshMC
-NodeLine 6 6 0 MeshMC
-NodeLine 7 7 0 MeshCore
-NodeLine 8 8 0 MeshMC
-NodeLine 9 9 0 MeshMC
-NodeLine 10 10 0 MeshCore
-NodeLine 11 11 0 MeshMC
-NodeLine 12 12 0 MeshMC
-NodeLine 13 0 1 MeshMC
-NodeLine 14 1 1 MeshMC
-NodeLine 15 2 1 MeshCore
-NodeLine 16 3 1 MeshMC
-NodeLine 17 4 1 MeshMC
-NodeLine 18 5 1 MeshCore
-NodeLine 19 6 1 MeshMC
-NodeLine 20 7 1 MeshMC
-NodeLine 21 8 1 MeshCore
-NodeLine 22 9 1 MeshMC
-NodeLine 23 10 1 MeshMC
-NodeLine 24 11 1 MeshCore
-NodeLine 25 12 1 MeshMC
-NodeLine 26 0 2 MeshCore
-NodeLine 27 1 2 MeshMC
-NodeLine 28 2 2 MeshMC
-NodeLine 29 3 2 MeshCore
-NodeLine 30 4 2 MeshMC
-NodeLine 31 5 2 MeshMC
-NodeLine 32 6 2 MeshCore
-NodeLine 33 7 2 MeshMC
-NodeLine 34 8 2 MeshMC
-NodeLine 35 9 2 MeshCore
-NodeLine 36 10 2 MeshMC
-NodeLine 37 11 2 MeshMC
-NodeLine 38 12 2 MeshCore
-NodeLine 39 0 3 MeshMC
-NodeLine 40 1 3 MeshCore
-NodeLine 41 2 3 MeshMC
-NodeLine 42 3 3 MeshMC
-NodeLine 43 4 3 MeshCore
-NodeLine 44 5 3 MeshMC
-NodeLine 45 6 3 MeshMC
-NodeLine 46 7 3 MeshCore
-NodeLine 47 8 3 MeshMC
-NodeLine 48 9 3 MeshMC
-NodeLine 49 10 3 MeshCore
-NodeLine 50 11 3 MeshMC
-NodeLine 51 12 3 MeshMC
-NodeLine 52 0 4 MeshMC
-NodeLine 53 1 4 MeshMC
-NodeLine 54 2 4 MeshCore
-NodeLine 55 3 4 MeshMC
-NodeLine 56 4 4 MeshMC
-NodeLine 57 5 4 MeshCore
-NodeLine 58 6 4 MeshMC
-NodeLine 59 7 4 MeshMC
-NodeLine 60 8 4 MeshCore
-NodeLine 61 9 4 MeshMC
-NodeLine 62 10 4 MeshMC
-NodeLine 63 11 4 MeshCore
-NodeLine 64 12 4 MeshMC
-NodeLine 65 0 5 MeshCore
-NodeLine 66 1 5 MeshMC
-NodeLine 67 2 5 MeshMC
-NodeLine 68 3 5 MeshCore
-NodeLine 69 4 5 MeshMC
-NodeLine 70 5 5 MeshMC
-NodeLine 71 6 5 MeshCore
-NodeLine 72 7 5 MeshMC
-NodeLine 73 8 5 MeshMC
-NodeLine 74 9 5 MeshCore
-NodeLine 75 10 5 MeshMC
-NodeLine 76 11 5 MeshMC
-NodeLine 77 12 5 MeshCore
-NodeLine 78 0 6 MeshMC
-NodeLine 79 1 6 MeshCore
-NodeLine 80 2 6 MeshMC
-NodeLine 81 3 6 MeshMC
-NodeLine 82 4 6 MeshCore
-NodeLine 83 5 6 MeshMC
-NodeLine 84 6 6 MeshMC
-NodeLine 85 7 6 MeshCore
-NodeLine 86 8 6 MeshMC
-NodeLine 87 9 6 MeshMC
-NodeLine 88 10 6 MeshCore
-NodeLine 89 11 6 MeshMC
-NodeLine 90 12 6 MeshMC
-NodeLine 91 0 7 MeshMC
-NodeLine 92 1 7 MeshMC
-NodeLine 93 2 7 MeshCore
-NodeLine 94 3 7 MeshMC
-NodeLine 95 4 7 MeshMC
-NodeLine 96 5 7 MeshCore
-NodeLine 97 6 7 MeshMC
-NodeLine 98 7 7 MeshMC
-NodeLine 99 8 7 MeshCore
-NodeLine 100 9 7 MeshMC
-NodeLine 101 10 7 MeshMC
-NodeLine 102 11 7 MeshCore
-NodeLine 103 12 7 MeshMC
-NodeLine 104 0 8 MeshCore
-NodeLine 105 1 8 MeshMC
-NodeLine 106 2 8 MeshMC
-NodeLine 107 3 8 MeshCore
-NodeLine 108 4 8 MeshMC
-NodeLine 109 5 8 MeshMC
-NodeLine 110 6 8 MeshCore
-NodeLine 111 7 8 MeshMC
-NodeLine 112 8 8 MeshMC
-NodeLine 113 9 8 MeshCore
-NodeLine 114 10 8 MeshMC
-NodeLine 115 11 8 MeshMC
-NodeLine 116 12 8 MeshCore
-NodeLine 117 0 9 MeshMC
-NodeLine 118 1 9 MeshCore
-NodeLine 119 2 9 MeshMC
-NodeLine 120 3 9 MeshMC
-NodeLine 121 4 9 MeshCore
-NodeLine 122 5 9 MeshMC
-NodeLine 123 6 9 MeshMC
-NodeLine 124 7 9 MeshCore
-NodeLine 125 8 9 MeshMC
-NodeLine 126 9 9 MeshMC
-NodeLine 127 10 9 MeshCore
-NodeLine 128 11 9 MeshMC
-NodeLine 129 12 9 MeshMC
-NodeLine 130 0 10 MeshMC
-NodeLine 131 1 10 MeshMC
-NodeLine 132 2 10 MeshCore
-NodeLine 133 3 10 MeshMC
-NodeLine 134 4 10 MeshMC
-NodeLine 135 5 10 MeshCore
-NodeLine 136 6 10 MeshMC
-NodeLine 137 7 10 MeshMC
-NodeLine 138 8 10 MeshCore
-NodeLine 139 9 10 MeshMC
-NodeLine 140 10 10 MeshMC
-NodeLine 141 11 10 MeshCore
-NodeLine 142 12 10 MeshMC
-NodeLine 143 0 11 MeshCore
-NodeLine 144 1 11 MeshMC
-NodeLine 145 2 11 MeshMC
-NodeLine 146 3 11 MeshCore
-NodeLine 147 4 11 MeshMC
-NodeLine 148 5 11 MeshMC
-NodeLine 149 6 11 MeshCore
-NodeLine 150 7 11 MeshMC
-NodeLine 151 8 11 MeshMC
-NodeLine 152 9 11 MeshCore
-NodeLine 153 10 11 MeshMC
-NodeLine 154 11 11 MeshMC
-NodeLine 155 12 11 MeshCore
-NodeLine 156 0 12 MeshMC
-NodeLine 157 1 12 MeshCore
-NodeLine 158 2 12 MeshMC
-NodeLine 159 3 12 MeshMC
-NodeLine 160 4 12 MeshCore
-NodeLine 161 5 12 MeshMC
-NodeLine 162 6 12 MeshMC
-NodeLine 163 7 12 MeshCore
-NodeLine 164 8 12 MeshMC
-NodeLine 165 9 12 MeshMC
-NodeLine 166 10 12 MeshCore
-NodeLine 167 11 12 MeshMC
-NodeLine 168 12 12 MeshMC
-EdgeLine 0 East 13
-EdgeLine 0 South 1
-EdgeLine 1 East 14
-EdgeLine 1 North 0
-EdgeLine 1 South 2
-EdgeLine 2 East 15
-EdgeLine 2 North 1
-EdgeLine 2 South 3
-EdgeLine 3 East 16
-EdgeLine 3 North 2
-EdgeLine 3 South 4
-EdgeLine 4 East 17
-EdgeLine 4 North 3
-EdgeLine 4 South 5
-EdgeLine 5 East 18
-EdgeLine 5 North 4
-EdgeLine 5 South 6
-EdgeLine 6 East 19
-EdgeLine 6 North 5
-EdgeLine 6 South 7
-EdgeLine 7 East 20
-EdgeLine 7 North 6
-EdgeLine 7 South 8
-EdgeLine 8 East 21
-EdgeLine 8 North 7
-EdgeLine 8 South 9
-EdgeLine 9 East 22
-EdgeLine 9 North 8
-EdgeLine 9 South 10
-EdgeLine 10 East 23
-EdgeLine 10 North 9
-EdgeLine 10 South 11
-EdgeLine 11 East 24
-EdgeLine 11 North 10
-EdgeLine 11 South 12
-EdgeLine 12 East 25
-EdgeLine 12 North 11
-EdgeLine 13 East 26
-EdgeLine 13 West 0
-EdgeLine 13 South 14
-EdgeLine 14 East 27
-EdgeLine 14 North 13
-EdgeLine 14 West 1
-EdgeLine 14 South 15
-EdgeLine 15 East 28
-EdgeLine 15 North 14
-EdgeLine 15 West 2
-EdgeLine 15 South 16
-EdgeLine 16 East 29
-EdgeLine 16 North 15
-EdgeLine 16 West 3
-EdgeLine 16 South 17
-EdgeLine 17 East 30
-EdgeLine 17 North 16
-EdgeLine 17 West 4
-EdgeLine 17 South 18
-EdgeLine 18 East 31
-EdgeLine 18 North 17
-EdgeLine 18 West 5
-EdgeLine 18 South 19
-EdgeLine 19 East 32
-EdgeLine 19 North 18
-EdgeLine 19 West 6
-EdgeLine 19 South 20
-EdgeLine 20 East 33
-EdgeLine 20 North 19
-EdgeLine 20 West 7
-EdgeLine 20 South 21
-EdgeLine 21 East 34
-EdgeLine 21 North 20
-EdgeLine 21 West 8
-EdgeLine 21 South 22
-EdgeLine 22 East 35
-EdgeLine 22 North 21
-EdgeLine 22 West 9
-EdgeLine 22 South 23
-EdgeLine 23 East 36
-EdgeLine 23 North 22
-EdgeLine 23 West 10
-EdgeLine 23 South 24
-EdgeLine 24 East 37
-EdgeLine 24 North 23
-EdgeLine 24 West 11
-EdgeLine 24 South 25
-EdgeLine 25 East 38
-EdgeLine 25 North 24
-EdgeLine 25 West 12
-EdgeLine 26 East 39
-EdgeLine 26 West 13
-EdgeLine 26 South 27
-EdgeLine 27 East 40
-EdgeLine 27 North 26
-EdgeLine 27 West 14
-EdgeLine 27 South 28
-EdgeLine 28 East 41
-EdgeLine 28 North 27
-EdgeLine 28 West 15
-EdgeLine 28 South 29
-EdgeLine 29 East 42
-EdgeLine 29 North 28
-EdgeLine 29 West 16
-EdgeLine 29 South 30
-EdgeLine 30 East 43
-EdgeLine 30 North 29
-EdgeLine 30 West 17
-EdgeLine 30 South 31
-EdgeLine 31 East 44
-EdgeLine 31 North 30
-EdgeLine 31 West 18
-EdgeLine 31 South 32
-EdgeLine 32 East 45
-EdgeLine 32 North 31
-EdgeLine 32 West 19
-EdgeLine 32 South 33
-EdgeLine 33 East 46
-EdgeLine 33 North 32
-EdgeLine 33 West 20
-EdgeLine 33 South 34
-EdgeLine 34 East 47
-EdgeLine 34 North 33
-EdgeLine 34 West 21
-EdgeLine 34 South 35
-EdgeLine 35 East 48
-EdgeLine 35 North 34
-EdgeLine 35 West 22
-EdgeLine 35 South 36
-EdgeLine 36 East 49
-EdgeLine 36 North 35
-EdgeLine 36 West 23
-EdgeLine 36 South 37
-EdgeLine 37 East 50
-EdgeLine 37 North 36
-EdgeLine 37 West 24
-EdgeLine 37 South 38
-EdgeLine 38 East 51
-EdgeLine 38 North 37
-EdgeLine 38 West 25
-EdgeLine 39 East 52
-EdgeLine 39 West 26
-EdgeLine 39 South 40
-EdgeLine 40 East 53
-EdgeLine 40 North 39
-EdgeLine 40 West 27
-EdgeLine 40 South 41
-EdgeLine 41 East 54
-EdgeLine 41 North 40
-EdgeLine 41 West 28
-EdgeLine 41 South 42
-EdgeLine 42 East 55
-EdgeLine 42 North 41
-EdgeLine 42 West 29
-EdgeLine 42 South 43
-EdgeLine 43 East 56
-EdgeLine 43 North 42
-EdgeLine 43 West 30
-EdgeLine 43 South 44
-EdgeLine 44 East 57
-EdgeLine 44 North 43
-EdgeLine 44 West 31
-EdgeLine 44 South 45
-EdgeLine 45 East 58
-EdgeLine 45 North 44
-EdgeLine 45 West 32
-EdgeLine 45 South 46
-EdgeLine 46 East 59
-EdgeLine 46 North 45
-EdgeLine 46 West 33
-EdgeLine 46 South 47
-EdgeLine 47 East 60
-EdgeLine 47 North 46
-EdgeLine 47 West 34
-EdgeLine 47 South 48
-EdgeLine 48 East 61
-EdgeLine 48 North 47
-EdgeLine 48 West 35
-EdgeLine 48 South 49
-EdgeLine 49 East 62
-EdgeLine 49 North 48
-EdgeLine 49 West 36
-EdgeLine 49 South 50
-EdgeLine 50 East 63
-EdgeLine 50 North 49
-EdgeLine 50 West 37
-EdgeLine 50 South 51
-EdgeLine 51 East 64
-EdgeLine 51 North 50
-EdgeLine 51 West 38
-EdgeLine 52 East 65
-EdgeLine 52 West 39
-EdgeLine 52 South 53
-EdgeLine 53 East 66
-EdgeLine 53 North 52
-EdgeLine 53 West 40
-EdgeLine 53 South 54
-EdgeLine 54 East 67
-EdgeLine 54 North 53
-EdgeLine 54 West 41
-EdgeLine 54 South 55
-EdgeLine 55 East 68
-EdgeLine 55 North 54
-EdgeLine 55 West 42
-EdgeLine 55 South 56
-EdgeLine 56 East 69
-EdgeLine 56 North 55
-EdgeLine 56 West 43
-EdgeLine 56 South 57
-EdgeLine 57 East 70
-EdgeLine 57 North 56
-EdgeLine 57 West 44
-EdgeLine 57 South 58
-EdgeLine 58 East 71
-EdgeLine 58 North 57
-EdgeLine 58 West 45
-EdgeLine 58 South 59
-EdgeLine 59 East 72
-EdgeLine 59 North 58
-EdgeLine 59 West 46
-EdgeLine 59 South 60
-EdgeLine 60 East 73
-EdgeLine 60 North 59
-EdgeLine 60 West 47
-EdgeLine 60 South 61
-EdgeLine 61 East 74
-EdgeLine 61 North 60
-EdgeLine 61 West 48
-EdgeLine 61 South 62
-EdgeLine 62 East 75
-EdgeLine 62 North 61
-EdgeLine 62 West 49
-EdgeLine 62 South 63
-EdgeLine 63 East 76
-EdgeLine 63 North 62
-EdgeLine 63 West 50
-EdgeLine 63 South 64
-EdgeLine 64 East 77
-EdgeLine 64 North 63
-EdgeLine 64 West 51
-EdgeLine 65 East 78
-EdgeLine 65 West 52
-EdgeLine 65 South 66
-EdgeLine 66 East 79
-EdgeLine 66 North 65
-EdgeLine 66 West 53
-EdgeLine 66 South 67
-EdgeLine 67 East 80
-EdgeLine 67 North 66
-EdgeLine 67 West 54
-EdgeLine 67 South 68
-EdgeLine 68 East 81
-EdgeLine 68 North 67
-EdgeLine 68 West 55
-EdgeLine 68 South 69
-EdgeLine 69 East 82
-EdgeLine 69 North 68
-EdgeLine 69 West 56
-EdgeLine 69 South 70
-EdgeLine 70 East 83
-EdgeLine 70 North 69
-EdgeLine 70 West 57
-EdgeLine 70 South 71
-EdgeLine 71 East 84
-EdgeLine 71 North 70
-EdgeLine 71 West 58
-EdgeLine 71 South 72
-EdgeLine 72 East 85
-EdgeLine 72 North 71
-EdgeLine 72 West 59
-EdgeLine 72 South 73
-EdgeLine 73 East 86
-EdgeLine 73 North 72
-EdgeLine 73 West 60
-EdgeLine 73 South 74
-EdgeLine 74 East 87
-EdgeLine 74 North 73
-EdgeLine 74 West 61
-EdgeLine 74 South 75
-EdgeLine 75 East 88
-EdgeLine 75 North 74
-EdgeLine 75 West 62
-EdgeLine 75 South 76
-EdgeLine 76 East 89
-EdgeLine 76 North 75
-EdgeLine 76 West 63
-EdgeLine 76 South 77
-EdgeLine 77 East 90
-EdgeLine 77 North 76
-EdgeLine 77 West 64
-EdgeLine 78 East 91
-EdgeLine 78 West 65
-EdgeLine 78 South 79
-EdgeLine 79 East 92
-EdgeLine 79 North 78
-EdgeLine 79 West 66
-EdgeLine 79 South 80
-EdgeLine 80 East 93
-EdgeLine 80 North 79
-EdgeLine 80 West 67
-EdgeLine 80 South 81
-EdgeLine 81 East 94
-EdgeLine 81 North 80
-EdgeLine 81 West 68
-EdgeLine 81 South 82
-EdgeLine 82 East 95
-EdgeLine 82 North 81
-EdgeLine 82 West 69
-EdgeLine 82 South 83
-EdgeLine 83 East 96
-EdgeLine 83 North 82
-EdgeLine 83 West 70
-EdgeLine 83 South 84
-EdgeLine 84 East 97
-EdgeLine 84 North 83
-EdgeLine 84 West 71
-EdgeLine 84 South 85
-EdgeLine 85 East 98
-EdgeLine 85 North 84
-EdgeLine 85 West 72
-EdgeLine 85 South 86
-EdgeLine 86 East 99
-EdgeLine 86 North 85
-EdgeLine 86 West 73
-EdgeLine 86 South 87
-EdgeLine 87 East 100
-EdgeLine 87 North 86
-EdgeLine 87 West 74
-EdgeLine 87 South 88
-EdgeLine 88 East 101
-EdgeLine 88 North 87
-EdgeLine 88 West 75
-EdgeLine 88 South 89
-EdgeLine 89 East 102
-EdgeLine 89 North 88
-EdgeLine 89 West 76
-EdgeLine 89 South 90
-EdgeLine 90 East 103
-EdgeLine 90 North 89
-EdgeLine 90 West 77
-EdgeLine 91 East 104
-EdgeLine 91 West 78
-EdgeLine 91 South 92
-EdgeLine 92 East 105
-EdgeLine 92 North 91
-EdgeLine 92 West 79
-EdgeLine 92 South 93
-EdgeLine 93 East 106
-EdgeLine 93 North 92
-EdgeLine 93 West 80
-EdgeLine 93 South 94
-EdgeLine 94 East 107
-EdgeLine 94 North 93
-EdgeLine 94 West 81
-EdgeLine 94 South 95
-EdgeLine 95 East 108
-EdgeLine 95 North 94
-EdgeLine 95 West 82
-EdgeLine 95 South 96
-EdgeLine 96 East 109
-EdgeLine 96 North 95
-EdgeLine 96 West 83
-EdgeLine 96 South 97
-EdgeLine 97 East 110
-EdgeLine 97 North 96
-EdgeLine 97 West 84
-EdgeLine 97 South 98
-EdgeLine 98 East 111
-EdgeLine 98 North 97
-EdgeLine 98 West 85
-EdgeLine 98 South 99
-EdgeLine 99 East 112
-EdgeLine 99 North 98
-EdgeLine 99 West 86
-EdgeLine 99 South 100
-EdgeLine 100 East 113
-EdgeLine 100 North 99
-EdgeLine 100 West 87
-EdgeLine 100 South 101
-EdgeLine 101 East 114
-EdgeLine 101 North 100
-EdgeLine 101 West 88
-EdgeLine 101 South 102
-EdgeLine 102 East 115
-EdgeLine 102 North 101
-EdgeLine 102 West 89
-EdgeLine 102 South 103
-EdgeLine 103 East 116
-EdgeLine 103 North 102
-EdgeLine 103 West 90
-EdgeLine 104 East 117
-EdgeLine 104 West 91
-EdgeLine 104 South 105
-EdgeLine 105 East 118
-EdgeLine 105 North 104
-EdgeLine 105 West 92
-EdgeLine 105 South 106
-EdgeLine 106 East 119
-EdgeLine 106 North 105
-EdgeLine 106 West 93
-EdgeLine 106 South 107
-EdgeLine 107 East 120
-EdgeLine 107 North 106
-EdgeLine 107 West 94
-EdgeLine 107 South 108
-EdgeLine 108 East 121
-EdgeLine 108 North 107
-EdgeLine 108 West 95
-EdgeLine 108 South 109
-EdgeLine 109 East 122
-EdgeLine 109 North 108
-EdgeLine 109 West 96
-EdgeLine 109 South 110
-EdgeLine 110 East 123
-EdgeLine 110 North 109
-EdgeLine 110 West 97
-EdgeLine 110 South 111
-EdgeLine 111 East 124
-EdgeLine 111 North 110
-EdgeLine 111 West 98
-EdgeLine 111 South 112
-EdgeLine 112 East 125
-EdgeLine 112 North 111
-EdgeLine 112 West 99
-EdgeLine 112 South 113
-EdgeLine 113 East 126
-EdgeLine 113 North 112
-EdgeLine 113 West 100
-EdgeLine 113 South 114
-EdgeLine 114 East 127
-EdgeLine 114 North 113
-EdgeLine 114 West 101
-EdgeLine 114 South 115
-EdgeLine 115 East 128
-EdgeLine 115 North 114
-EdgeLine 115 West 102
-EdgeLine 115 South 116
-EdgeLine 116 East 129
-EdgeLine 116 North 115
-EdgeLine 116 West 103
-EdgeLine 117 East 130
-EdgeLine 117 West 104
-EdgeLine 117 South 118
-EdgeLine 118 East 131
-EdgeLine 118 North 117
-EdgeLine 118 West 105
-EdgeLine 118 South 119
-EdgeLine 119 East 132
-EdgeLine 119 North 118
-EdgeLine 119 West 106
-EdgeLine 119 South 120
-EdgeLine 120 East 133
-EdgeLine 120 North 119
-EdgeLine 120 West 107
-EdgeLine 120 South 121
-EdgeLine 121 East 134
-EdgeLine 121 North 120
-EdgeLine 121 West 108
-EdgeLine 121 South 122
-EdgeLine 122 East 135
-EdgeLine 122 North 121
-EdgeLine 122 West 109
-EdgeLine 122 South 123
-EdgeLine 123 East 136
-EdgeLine 123 North 122
-EdgeLine 123 West 110
-EdgeLine 123 South 124
-EdgeLine 124 East 137
-EdgeLine 124 North 123
-EdgeLine 124 West 111
-EdgeLine 124 South 125
-EdgeLine 125 East 138
-EdgeLine 125 North 124
-EdgeLine 125 West 112
-EdgeLine 125 South 126
-EdgeLine 126 East 139
-EdgeLine 126 North 125
-EdgeLine 126 West 113
-EdgeLine 126 South 127
-EdgeLine 127 East 140
-EdgeLine 127 North 126
-EdgeLine 127 West 114
-EdgeLine 127 South 128
-EdgeLine 128 East 141
-EdgeLine 128 North 127
-EdgeLine 128 West 115
-EdgeLine 128 South 129
-EdgeLine 129 East 142
-EdgeLine 129 North 128
-EdgeLine 129 West 116
-EdgeLine 130 East 143
-EdgeLine 130 West 117
-EdgeLine 130 South 131
-EdgeLine 131 East 144
-EdgeLine 131 North 130
-EdgeLine 131 West 118
-EdgeLine 131 South 132
-EdgeLine 132 East 145
-EdgeLine 132 North 131
-EdgeLine 132 West 119
-EdgeLine 132 South 133
-EdgeLine 133 East 146
-EdgeLine 133 North 132
-EdgeLine 133 West 120
-EdgeLine 133 South 134
-EdgeLine 134 East 147
-EdgeLine 134 North 133
-EdgeLine 134 West 121
-EdgeLine 134 South 135
-EdgeLine 135 East 148
-EdgeLine 135 North 134
-EdgeLine 135 West 122
-EdgeLine 135 South 136
-EdgeLine 136 East 149
-EdgeLine 136 North 135
-EdgeLine 136 West 123
-EdgeLine 136 South 137
-EdgeLine 137 East 150
-EdgeLine 137 North 136
-EdgeLine 137 West 124
-EdgeLine 137 South 138
-EdgeLine 138 East 151
-EdgeLine 138 North 137
-EdgeLine 138 West 125
-EdgeLine 138 South 139
-EdgeLine 139 East 152
-EdgeLine 139 North 138
-EdgeLine 139 West 126
-EdgeLine 139 South 140
-EdgeLine 140 East 153
-EdgeLine 140 North 139
-EdgeLine 140 West 127
-EdgeLine 140 South 141
-EdgeLine 141 East 154
-EdgeLine 141 North 140
-EdgeLine 141 West 128
-EdgeLine 141 South 142
-EdgeLine 142 East 155
-EdgeLine 142 North 141
-EdgeLine 142 West 129
-EdgeLine 143 East 156
-EdgeLine 143 West 130
-EdgeLine 143 South 144
-EdgeLine 144 East 157
-EdgeLine 144 North 143
-EdgeLine 144 West 131
-EdgeLine 144 South 145
-EdgeLine 145 East 158
-EdgeLine 145 North 144
-EdgeLine 145 West 132
-EdgeLine 145 South 146
-EdgeLine 146 East 159
-EdgeLine 146 North 145
-EdgeLine 146 West 133
-EdgeLine 146 South 147
-EdgeLine 147 East 160
-EdgeLine 147 North 146
-EdgeLine 147 West 134
-EdgeLine 147 South 148
-EdgeLine 148 East 161
-EdgeLine 148 North 147
-EdgeLine 148 West 135
-EdgeLine 148 South 149
-EdgeLine 149 East 162
-EdgeLine 149 North 148
-EdgeLine 149 West 136
-EdgeLine 149 South 150
-EdgeLine 150 East 163
-EdgeLine 150 North 149
-EdgeLine 150 West 137
-EdgeLine 150 South 151
-EdgeLine 151 East 164
-EdgeLine 151 North 150
-EdgeLine 151 West 138
-EdgeLine 151 South 152
-EdgeLine 152 East 165
-EdgeLine 152 North 151
-EdgeLine 152 West 139
-EdgeLine 152 South 153
-EdgeLine 153 East 166
-EdgeLine 153 North 152
-EdgeLine 153 West 140
-EdgeLine 153 South 154
-EdgeLine 154 East 167
-EdgeLine 154 North 153
-EdgeLine 154 West 141
-EdgeLine 154 South 155
-EdgeLine 155 East 168
-EdgeLine 155 North 154
-EdgeLine 155 West 142
-EdgeLine 156 West 143
-EdgeLine 156 South 157
-EdgeLine 157 North 156
-EdgeLine 157 West 144
-EdgeLine 157 South 158
-EdgeLine 158 North 157
-EdgeLine 158 West 145
-EdgeLine 158 South 159
-EdgeLine 159 North 158
-EdgeLine 159 West 146
-EdgeLine 159 South 160
-EdgeLine 160 North 159
-EdgeLine 160 West 147
-EdgeLine 160 South 161
-EdgeLine 161 North 160
-EdgeLine 161 West 148
-EdgeLine 161 South 162
-EdgeLine 162 North 161
-EdgeLine 162 West 149
-EdgeLine 162 South 163
-EdgeLine 163 North 162
-EdgeLine 163 West 150
-EdgeLine 163 South 164
-EdgeLine 164 North 163
-EdgeLine 164 West 151
-EdgeLine 164 South 165
-EdgeLine 165 North 164
-EdgeLine 165 West 152
-EdgeLine 165 South 166
-EdgeLine 166 North 165
-EdgeLine 166 West 153
-EdgeLine 166 South 167
-EdgeLine 167 North 166
-EdgeLine 167 West 154
-EdgeLine 167 South 168
-EdgeLine 168 North 167
-EdgeLine 168 West 155
+topology version=2 name=Mesh13x13
+default node role=MeshMC
+node id=0 x=0 y=0
+node id=1 x=1 y=0 role=MeshCore
+node id=2 x=2 y=0
+node id=3 x=3 y=0
+node id=4 x=4 y=0 role=MeshCore
+node id=5 x=5 y=0
+node id=6 x=6 y=0
+node id=7 x=7 y=0 role=MeshCore
+node id=8 x=8 y=0
+node id=9 x=9 y=0
+node id=10 x=10 y=0 role=MeshCore
+node id=11 x=11 y=0
+node id=12 x=12 y=0
+node id=13 x=0 y=1
+node id=14 x=1 y=1
+node id=15 x=2 y=1 role=MeshCore
+node id=16 x=3 y=1
+node id=17 x=4 y=1
+node id=18 x=5 y=1 role=MeshCore
+node id=19 x=6 y=1
+node id=20 x=7 y=1
+node id=21 x=8 y=1 role=MeshCore
+node id=22 x=9 y=1
+node id=23 x=10 y=1
+node id=24 x=11 y=1 role=MeshCore
+node id=25 x=12 y=1
+node id=26 x=0 y=2 role=MeshCore
+node id=27 x=1 y=2
+node id=28 x=2 y=2
+node id=29 x=3 y=2 role=MeshCore
+node id=30 x=4 y=2
+node id=31 x=5 y=2
+node id=32 x=6 y=2 role=MeshCore
+node id=33 x=7 y=2
+node id=34 x=8 y=2
+node id=35 x=9 y=2 role=MeshCore
+node id=36 x=10 y=2
+node id=37 x=11 y=2
+node id=38 x=12 y=2 role=MeshCore
+node id=39 x=0 y=3
+node id=40 x=1 y=3 role=MeshCore
+node id=41 x=2 y=3
+node id=42 x=3 y=3
+node id=43 x=4 y=3 role=MeshCore
+node id=44 x=5 y=3
+node id=45 x=6 y=3
+node id=46 x=7 y=3 role=MeshCore
+node id=47 x=8 y=3
+node id=48 x=9 y=3
+node id=49 x=10 y=3 role=MeshCore
+node id=50 x=11 y=3
+node id=51 x=12 y=3
+node id=52 x=0 y=4
+node id=53 x=1 y=4
+node id=54 x=2 y=4 role=MeshCore
+node id=55 x=3 y=4
+node id=56 x=4 y=4
+node id=57 x=5 y=4 role=MeshCore
+node id=58 x=6 y=4
+node id=59 x=7 y=4
+node id=60 x=8 y=4 role=MeshCore
+node id=61 x=9 y=4
+node id=62 x=10 y=4
+node id=63 x=11 y=4 role=MeshCore
+node id=64 x=12 y=4
+node id=65 x=0 y=5 role=MeshCore
+node id=66 x=1 y=5
+node id=67 x=2 y=5
+node id=68 x=3 y=5 role=MeshCore
+node id=69 x=4 y=5
+node id=70 x=5 y=5
+node id=71 x=6 y=5 role=MeshCore
+node id=72 x=7 y=5
+node id=73 x=8 y=5
+node id=74 x=9 y=5 role=MeshCore
+node id=75 x=10 y=5
+node id=76 x=11 y=5
+node id=77 x=12 y=5 role=MeshCore
+node id=78 x=0 y=6
+node id=79 x=1 y=6 role=MeshCore
+node id=80 x=2 y=6
+node id=81 x=3 y=6
+node id=82 x=4 y=6 role=MeshCore
+node id=83 x=5 y=6
+node id=84 x=6 y=6
+node id=85 x=7 y=6 role=MeshCore
+node id=86 x=8 y=6
+node id=87 x=9 y=6
+node id=88 x=10 y=6 role=MeshCore
+node id=89 x=11 y=6
+node id=90 x=12 y=6
+node id=91 x=0 y=7
+node id=92 x=1 y=7
+node id=93 x=2 y=7 role=MeshCore
+node id=94 x=3 y=7
+node id=95 x=4 y=7
+node id=96 x=5 y=7 role=MeshCore
+node id=97 x=6 y=7
+node id=98 x=7 y=7
+node id=99 x=8 y=7 role=MeshCore
+node id=100 x=9 y=7
+node id=101 x=10 y=7
+node id=102 x=11 y=7 role=MeshCore
+node id=103 x=12 y=7
+node id=104 x=0 y=8 role=MeshCore
+node id=105 x=1 y=8
+node id=106 x=2 y=8
+node id=107 x=3 y=8 role=MeshCore
+node id=108 x=4 y=8
+node id=109 x=5 y=8
+node id=110 x=6 y=8 role=MeshCore
+node id=111 x=7 y=8
+node id=112 x=8 y=8
+node id=113 x=9 y=8 role=MeshCore
+node id=114 x=10 y=8
+node id=115 x=11 y=8
+node id=116 x=12 y=8 role=MeshCore
+node id=117 x=0 y=9
+node id=118 x=1 y=9 role=MeshCore
+node id=119 x=2 y=9
+node id=120 x=3 y=9
+node id=121 x=4 y=9 role=MeshCore
+node id=122 x=5 y=9
+node id=123 x=6 y=9
+node id=124 x=7 y=9 role=MeshCore
+node id=125 x=8 y=9
+node id=126 x=9 y=9
+node id=127 x=10 y=9 role=MeshCore
+node id=128 x=11 y=9
+node id=129 x=12 y=9
+node id=130 x=0 y=10
+node id=131 x=1 y=10
+node id=132 x=2 y=10 role=MeshCore
+node id=133 x=3 y=10
+node id=134 x=4 y=10
+node id=135 x=5 y=10 role=MeshCore
+node id=136 x=6 y=10
+node id=137 x=7 y=10
+node id=138 x=8 y=10 role=MeshCore
+node id=139 x=9 y=10
+node id=140 x=10 y=10
+node id=141 x=11 y=10 role=MeshCore
+node id=142 x=12 y=10
+node id=143 x=0 y=11 role=MeshCore
+node id=144 x=1 y=11
+node id=145 x=2 y=11
+node id=146 x=3 y=11 role=MeshCore
+node id=147 x=4 y=11
+node id=148 x=5 y=11
+node id=149 x=6 y=11 role=MeshCore
+node id=150 x=7 y=11
+node id=151 x=8 y=11
+node id=152 x=9 y=11 role=MeshCore
+node id=153 x=10 y=11
+node id=154 x=11 y=11
+node id=155 x=12 y=11 role=MeshCore
+node id=156 x=0 y=12
+node id=157 x=1 y=12 role=MeshCore
+node id=158 x=2 y=12
+node id=159 x=3 y=12
+node id=160 x=4 y=12 role=MeshCore
+node id=161 x=5 y=12
+node id=162 x=6 y=12
+node id=163 x=7 y=12 role=MeshCore
+node id=164 x=8 y=12
+node id=165 x=9 y=12
+node id=166 x=10 y=12 role=MeshCore
+node id=167 x=11 y=12
+node id=168 x=12 y=12
+link from=0 to=13 direction=east
+link from=0 to=1 direction=south
+link from=1 to=14 direction=east
+link from=1 to=0 direction=north
+link from=1 to=2 direction=south
+link from=2 to=15 direction=east
+link from=2 to=1 direction=north
+link from=2 to=3 direction=south
+link from=3 to=16 direction=east
+link from=3 to=2 direction=north
+link from=3 to=4 direction=south
+link from=4 to=17 direction=east
+link from=4 to=3 direction=north
+link from=4 to=5 direction=south
+link from=5 to=18 direction=east
+link from=5 to=4 direction=north
+link from=5 to=6 direction=south
+link from=6 to=19 direction=east
+link from=6 to=5 direction=north
+link from=6 to=7 direction=south
+link from=7 to=20 direction=east
+link from=7 to=6 direction=north
+link from=7 to=8 direction=south
+link from=8 to=21 direction=east
+link from=8 to=7 direction=north
+link from=8 to=9 direction=south
+link from=9 to=22 direction=east
+link from=9 to=8 direction=north
+link from=9 to=10 direction=south
+link from=10 to=23 direction=east
+link from=10 to=9 direction=north
+link from=10 to=11 direction=south
+link from=11 to=24 direction=east
+link from=11 to=10 direction=north
+link from=11 to=12 direction=south
+link from=12 to=25 direction=east
+link from=12 to=11 direction=north
+link from=13 to=26 direction=east
+link from=13 to=0 direction=west
+link from=13 to=14 direction=south
+link from=14 to=27 direction=east
+link from=14 to=13 direction=north
+link from=14 to=1 direction=west
+link from=14 to=15 direction=south
+link from=15 to=28 direction=east
+link from=15 to=14 direction=north
+link from=15 to=2 direction=west
+link from=15 to=16 direction=south
+link from=16 to=29 direction=east
+link from=16 to=15 direction=north
+link from=16 to=3 direction=west
+link from=16 to=17 direction=south
+link from=17 to=30 direction=east
+link from=17 to=16 direction=north
+link from=17 to=4 direction=west
+link from=17 to=18 direction=south
+link from=18 to=31 direction=east
+link from=18 to=17 direction=north
+link from=18 to=5 direction=west
+link from=18 to=19 direction=south
+link from=19 to=32 direction=east
+link from=19 to=18 direction=north
+link from=19 to=6 direction=west
+link from=19 to=20 direction=south
+link from=20 to=33 direction=east
+link from=20 to=19 direction=north
+link from=20 to=7 direction=west
+link from=20 to=21 direction=south
+link from=21 to=34 direction=east
+link from=21 to=20 direction=north
+link from=21 to=8 direction=west
+link from=21 to=22 direction=south
+link from=22 to=35 direction=east
+link from=22 to=21 direction=north
+link from=22 to=9 direction=west
+link from=22 to=23 direction=south
+link from=23 to=36 direction=east
+link from=23 to=22 direction=north
+link from=23 to=10 direction=west
+link from=23 to=24 direction=south
+link from=24 to=37 direction=east
+link from=24 to=23 direction=north
+link from=24 to=11 direction=west
+link from=24 to=25 direction=south
+link from=25 to=38 direction=east
+link from=25 to=24 direction=north
+link from=25 to=12 direction=west
+link from=26 to=39 direction=east
+link from=26 to=13 direction=west
+link from=26 to=27 direction=south
+link from=27 to=40 direction=east
+link from=27 to=26 direction=north
+link from=27 to=14 direction=west
+link from=27 to=28 direction=south
+link from=28 to=41 direction=east
+link from=28 to=27 direction=north
+link from=28 to=15 direction=west
+link from=28 to=29 direction=south
+link from=29 to=42 direction=east
+link from=29 to=28 direction=north
+link from=29 to=16 direction=west
+link from=29 to=30 direction=south
+link from=30 to=43 direction=east
+link from=30 to=29 direction=north
+link from=30 to=17 direction=west
+link from=30 to=31 direction=south
+link from=31 to=44 direction=east
+link from=31 to=30 direction=north
+link from=31 to=18 direction=west
+link from=31 to=32 direction=south
+link from=32 to=45 direction=east
+link from=32 to=31 direction=north
+link from=32 to=19 direction=west
+link from=32 to=33 direction=south
+link from=33 to=46 direction=east
+link from=33 to=32 direction=north
+link from=33 to=20 direction=west
+link from=33 to=34 direction=south
+link from=34 to=47 direction=east
+link from=34 to=33 direction=north
+link from=34 to=21 direction=west
+link from=34 to=35 direction=south
+link from=35 to=48 direction=east
+link from=35 to=34 direction=north
+link from=35 to=22 direction=west
+link from=35 to=36 direction=south
+link from=36 to=49 direction=east
+link from=36 to=35 direction=north
+link from=36 to=23 direction=west
+link from=36 to=37 direction=south
+link from=37 to=50 direction=east
+link from=37 to=36 direction=north
+link from=37 to=24 direction=west
+link from=37 to=38 direction=south
+link from=38 to=51 direction=east
+link from=38 to=37 direction=north
+link from=38 to=25 direction=west
+link from=39 to=52 direction=east
+link from=39 to=26 direction=west
+link from=39 to=40 direction=south
+link from=40 to=53 direction=east
+link from=40 to=39 direction=north
+link from=40 to=27 direction=west
+link from=40 to=41 direction=south
+link from=41 to=54 direction=east
+link from=41 to=40 direction=north
+link from=41 to=28 direction=west
+link from=41 to=42 direction=south
+link from=42 to=55 direction=east
+link from=42 to=41 direction=north
+link from=42 to=29 direction=west
+link from=42 to=43 direction=south
+link from=43 to=56 direction=east
+link from=43 to=42 direction=north
+link from=43 to=30 direction=west
+link from=43 to=44 direction=south
+link from=44 to=57 direction=east
+link from=44 to=43 direction=north
+link from=44 to=31 direction=west
+link from=44 to=45 direction=south
+link from=45 to=58 direction=east
+link from=45 to=44 direction=north
+link from=45 to=32 direction=west
+link from=45 to=46 direction=south
+link from=46 to=59 direction=east
+link from=46 to=45 direction=north
+link from=46 to=33 direction=west
+link from=46 to=47 direction=south
+link from=47 to=60 direction=east
+link from=47 to=46 direction=north
+link from=47 to=34 direction=west
+link from=47 to=48 direction=south
+link from=48 to=61 direction=east
+link from=48 to=47 direction=north
+link from=48 to=35 direction=west
+link from=48 to=49 direction=south
+link from=49 to=62 direction=east
+link from=49 to=48 direction=north
+link from=49 to=36 direction=west
+link from=49 to=50 direction=south
+link from=50 to=63 direction=east
+link from=50 to=49 direction=north
+link from=50 to=37 direction=west
+link from=50 to=51 direction=south
+link from=51 to=64 direction=east
+link from=51 to=50 direction=north
+link from=51 to=38 direction=west
+link from=52 to=65 direction=east
+link from=52 to=39 direction=west
+link from=52 to=53 direction=south
+link from=53 to=66 direction=east
+link from=53 to=52 direction=north
+link from=53 to=40 direction=west
+link from=53 to=54 direction=south
+link from=54 to=67 direction=east
+link from=54 to=53 direction=north
+link from=54 to=41 direction=west
+link from=54 to=55 direction=south
+link from=55 to=68 direction=east
+link from=55 to=54 direction=north
+link from=55 to=42 direction=west
+link from=55 to=56 direction=south
+link from=56 to=69 direction=east
+link from=56 to=55 direction=north
+link from=56 to=43 direction=west
+link from=56 to=57 direction=south
+link from=57 to=70 direction=east
+link from=57 to=56 direction=north
+link from=57 to=44 direction=west
+link from=57 to=58 direction=south
+link from=58 to=71 direction=east
+link from=58 to=57 direction=north
+link from=58 to=45 direction=west
+link from=58 to=59 direction=south
+link from=59 to=72 direction=east
+link from=59 to=58 direction=north
+link from=59 to=46 direction=west
+link from=59 to=60 direction=south
+link from=60 to=73 direction=east
+link from=60 to=59 direction=north
+link from=60 to=47 direction=west
+link from=60 to=61 direction=south
+link from=61 to=74 direction=east
+link from=61 to=60 direction=north
+link from=61 to=48 direction=west
+link from=61 to=62 direction=south
+link from=62 to=75 direction=east
+link from=62 to=61 direction=north
+link from=62 to=49 direction=west
+link from=62 to=63 direction=south
+link from=63 to=76 direction=east
+link from=63 to=62 direction=north
+link from=63 to=50 direction=west
+link from=63 to=64 direction=south
+link from=64 to=77 direction=east
+link from=64 to=63 direction=north
+link from=64 to=51 direction=west
+link from=65 to=78 direction=east
+link from=65 to=52 direction=west
+link from=65 to=66 direction=south
+link from=66 to=79 direction=east
+link from=66 to=65 direction=north
+link from=66 to=53 direction=west
+link from=66 to=67 direction=south
+link from=67 to=80 direction=east
+link from=67 to=66 direction=north
+link from=67 to=54 direction=west
+link from=67 to=68 direction=south
+link from=68 to=81 direction=east
+link from=68 to=67 direction=north
+link from=68 to=55 direction=west
+link from=68 to=69 direction=south
+link from=69 to=82 direction=east
+link from=69 to=68 direction=north
+link from=69 to=56 direction=west
+link from=69 to=70 direction=south
+link from=70 to=83 direction=east
+link from=70 to=69 direction=north
+link from=70 to=57 direction=west
+link from=70 to=71 direction=south
+link from=71 to=84 direction=east
+link from=71 to=70 direction=north
+link from=71 to=58 direction=west
+link from=71 to=72 direction=south
+link from=72 to=85 direction=east
+link from=72 to=71 direction=north
+link from=72 to=59 direction=west
+link from=72 to=73 direction=south
+link from=73 to=86 direction=east
+link from=73 to=72 direction=north
+link from=73 to=60 direction=west
+link from=73 to=74 direction=south
+link from=74 to=87 direction=east
+link from=74 to=73 direction=north
+link from=74 to=61 direction=west
+link from=74 to=75 direction=south
+link from=75 to=88 direction=east
+link from=75 to=74 direction=north
+link from=75 to=62 direction=west
+link from=75 to=76 direction=south
+link from=76 to=89 direction=east
+link from=76 to=75 direction=north
+link from=76 to=63 direction=west
+link from=76 to=77 direction=south
+link from=77 to=90 direction=east
+link from=77 to=76 direction=north
+link from=77 to=64 direction=west
+link from=78 to=91 direction=east
+link from=78 to=65 direction=west
+link from=78 to=79 direction=south
+link from=79 to=92 direction=east
+link from=79 to=78 direction=north
+link from=79 to=66 direction=west
+link from=79 to=80 direction=south
+link from=80 to=93 direction=east
+link from=80 to=79 direction=north
+link from=80 to=67 direction=west
+link from=80 to=81 direction=south
+link from=81 to=94 direction=east
+link from=81 to=80 direction=north
+link from=81 to=68 direction=west
+link from=81 to=82 direction=south
+link from=82 to=95 direction=east
+link from=82 to=81 direction=north
+link from=82 to=69 direction=west
+link from=82 to=83 direction=south
+link from=83 to=96 direction=east
+link from=83 to=82 direction=north
+link from=83 to=70 direction=west
+link from=83 to=84 direction=south
+link from=84 to=97 direction=east
+link from=84 to=83 direction=north
+link from=84 to=71 direction=west
+link from=84 to=85 direction=south
+link from=85 to=98 direction=east
+link from=85 to=84 direction=north
+link from=85 to=72 direction=west
+link from=85 to=86 direction=south
+link from=86 to=99 direction=east
+link from=86 to=85 direction=north
+link from=86 to=73 direction=west
+link from=86 to=87 direction=south
+link from=87 to=100 direction=east
+link from=87 to=86 direction=north
+link from=87 to=74 direction=west
+link from=87 to=88 direction=south
+link from=88 to=101 direction=east
+link from=88 to=87 direction=north
+link from=88 to=75 direction=west
+link from=88 to=89 direction=south
+link from=89 to=102 direction=east
+link from=89 to=88 direction=north
+link from=89 to=76 direction=west
+link from=89 to=90 direction=south
+link from=90 to=103 direction=east
+link from=90 to=89 direction=north
+link from=90 to=77 direction=west
+link from=91 to=104 direction=east
+link from=91 to=78 direction=west
+link from=91 to=92 direction=south
+link from=92 to=105 direction=east
+link from=92 to=91 direction=north
+link from=92 to=79 direction=west
+link from=92 to=93 direction=south
+link from=93 to=106 direction=east
+link from=93 to=92 direction=north
+link from=93 to=80 direction=west
+link from=93 to=94 direction=south
+link from=94 to=107 direction=east
+link from=94 to=93 direction=north
+link from=94 to=81 direction=west
+link from=94 to=95 direction=south
+link from=95 to=108 direction=east
+link from=95 to=94 direction=north
+link from=95 to=82 direction=west
+link from=95 to=96 direction=south
+link from=96 to=109 direction=east
+link from=96 to=95 direction=north
+link from=96 to=83 direction=west
+link from=96 to=97 direction=south
+link from=97 to=110 direction=east
+link from=97 to=96 direction=north
+link from=97 to=84 direction=west
+link from=97 to=98 direction=south
+link from=98 to=111 direction=east
+link from=98 to=97 direction=north
+link from=98 to=85 direction=west
+link from=98 to=99 direction=south
+link from=99 to=112 direction=east
+link from=99 to=98 direction=north
+link from=99 to=86 direction=west
+link from=99 to=100 direction=south
+link from=100 to=113 direction=east
+link from=100 to=99 direction=north
+link from=100 to=87 direction=west
+link from=100 to=101 direction=south
+link from=101 to=114 direction=east
+link from=101 to=100 direction=north
+link from=101 to=88 direction=west
+link from=101 to=102 direction=south
+link from=102 to=115 direction=east
+link from=102 to=101 direction=north
+link from=102 to=89 direction=west
+link from=102 to=103 direction=south
+link from=103 to=116 direction=east
+link from=103 to=102 direction=north
+link from=103 to=90 direction=west
+link from=104 to=117 direction=east
+link from=104 to=91 direction=west
+link from=104 to=105 direction=south
+link from=105 to=118 direction=east
+link from=105 to=104 direction=north
+link from=105 to=92 direction=west
+link from=105 to=106 direction=south
+link from=106 to=119 direction=east
+link from=106 to=105 direction=north
+link from=106 to=93 direction=west
+link from=106 to=107 direction=south
+link from=107 to=120 direction=east
+link from=107 to=106 direction=north
+link from=107 to=94 direction=west
+link from=107 to=108 direction=south
+link from=108 to=121 direction=east
+link from=108 to=107 direction=north
+link from=108 to=95 direction=west
+link from=108 to=109 direction=south
+link from=109 to=122 direction=east
+link from=109 to=108 direction=north
+link from=109 to=96 direction=west
+link from=109 to=110 direction=south
+link from=110 to=123 direction=east
+link from=110 to=109 direction=north
+link from=110 to=97 direction=west
+link from=110 to=111 direction=south
+link from=111 to=124 direction=east
+link from=111 to=110 direction=north
+link from=111 to=98 direction=west
+link from=111 to=112 direction=south
+link from=112 to=125 direction=east
+link from=112 to=111 direction=north
+link from=112 to=99 direction=west
+link from=112 to=113 direction=south
+link from=113 to=126 direction=east
+link from=113 to=112 direction=north
+link from=113 to=100 direction=west
+link from=113 to=114 direction=south
+link from=114 to=127 direction=east
+link from=114 to=113 direction=north
+link from=114 to=101 direction=west
+link from=114 to=115 direction=south
+link from=115 to=128 direction=east
+link from=115 to=114 direction=north
+link from=115 to=102 direction=west
+link from=115 to=116 direction=south
+link from=116 to=129 direction=east
+link from=116 to=115 direction=north
+link from=116 to=103 direction=west
+link from=117 to=130 direction=east
+link from=117 to=104 direction=west
+link from=117 to=118 direction=south
+link from=118 to=131 direction=east
+link from=118 to=117 direction=north
+link from=118 to=105 direction=west
+link from=118 to=119 direction=south
+link from=119 to=132 direction=east
+link from=119 to=118 direction=north
+link from=119 to=106 direction=west
+link from=119 to=120 direction=south
+link from=120 to=133 direction=east
+link from=120 to=119 direction=north
+link from=120 to=107 direction=west
+link from=120 to=121 direction=south
+link from=121 to=134 direction=east
+link from=121 to=120 direction=north
+link from=121 to=108 direction=west
+link from=121 to=122 direction=south
+link from=122 to=135 direction=east
+link from=122 to=121 direction=north
+link from=122 to=109 direction=west
+link from=122 to=123 direction=south
+link from=123 to=136 direction=east
+link from=123 to=122 direction=north
+link from=123 to=110 direction=west
+link from=123 to=124 direction=south
+link from=124 to=137 direction=east
+link from=124 to=123 direction=north
+link from=124 to=111 direction=west
+link from=124 to=125 direction=south
+link from=125 to=138 direction=east
+link from=125 to=124 direction=north
+link from=125 to=112 direction=west
+link from=125 to=126 direction=south
+link from=126 to=139 direction=east
+link from=126 to=125 direction=north
+link from=126 to=113 direction=west
+link from=126 to=127 direction=south
+link from=127 to=140 direction=east
+link from=127 to=126 direction=north
+link from=127 to=114 direction=west
+link from=127 to=128 direction=south
+link from=128 to=141 direction=east
+link from=128 to=127 direction=north
+link from=128 to=115 direction=west
+link from=128 to=129 direction=south
+link from=129 to=142 direction=east
+link from=129 to=128 direction=north
+link from=129 to=116 direction=west
+link from=130 to=143 direction=east
+link from=130 to=117 direction=west
+link from=130 to=131 direction=south
+link from=131 to=144 direction=east
+link from=131 to=130 direction=north
+link from=131 to=118 direction=west
+link from=131 to=132 direction=south
+link from=132 to=145 direction=east
+link from=132 to=131 direction=north
+link from=132 to=119 direction=west
+link from=132 to=133 direction=south
+link from=133 to=146 direction=east
+link from=133 to=132 direction=north
+link from=133 to=120 direction=west
+link from=133 to=134 direction=south
+link from=134 to=147 direction=east
+link from=134 to=133 direction=north
+link from=134 to=121 direction=west
+link from=134 to=135 direction=south
+link from=135 to=148 direction=east
+link from=135 to=134 direction=north
+link from=135 to=122 direction=west
+link from=135 to=136 direction=south
+link from=136 to=149 direction=east
+link from=136 to=135 direction=north
+link from=136 to=123 direction=west
+link from=136 to=137 direction=south
+link from=137 to=150 direction=east
+link from=137 to=136 direction=north
+link from=137 to=124 direction=west
+link from=137 to=138 direction=south
+link from=138 to=151 direction=east
+link from=138 to=137 direction=north
+link from=138 to=125 direction=west
+link from=138 to=139 direction=south
+link from=139 to=152 direction=east
+link from=139 to=138 direction=north
+link from=139 to=126 direction=west
+link from=139 to=140 direction=south
+link from=140 to=153 direction=east
+link from=140 to=139 direction=north
+link from=140 to=127 direction=west
+link from=140 to=141 direction=south
+link from=141 to=154 direction=east
+link from=141 to=140 direction=north
+link from=141 to=128 direction=west
+link from=141 to=142 direction=south
+link from=142 to=155 direction=east
+link from=142 to=141 direction=north
+link from=142 to=129 direction=west
+link from=143 to=156 direction=east
+link from=143 to=130 direction=west
+link from=143 to=144 direction=south
+link from=144 to=157 direction=east
+link from=144 to=143 direction=north
+link from=144 to=131 direction=west
+link from=144 to=145 direction=south
+link from=145 to=158 direction=east
+link from=145 to=144 direction=north
+link from=145 to=132 direction=west
+link from=145 to=146 direction=south
+link from=146 to=159 direction=east
+link from=146 to=145 direction=north
+link from=146 to=133 direction=west
+link from=146 to=147 direction=south
+link from=147 to=160 direction=east
+link from=147 to=146 direction=north
+link from=147 to=134 direction=west
+link from=147 to=148 direction=south
+link from=148 to=161 direction=east
+link from=148 to=147 direction=north
+link from=148 to=135 direction=west
+link from=148 to=149 direction=south
+link from=149 to=162 direction=east
+link from=149 to=148 direction=north
+link from=149 to=136 direction=west
+link from=149 to=150 direction=south
+link from=150 to=163 direction=east
+link from=150 to=149 direction=north
+link from=150 to=137 direction=west
+link from=150 to=151 direction=south
+link from=151 to=164 direction=east
+link from=151 to=150 direction=north
+link from=151 to=138 direction=west
+link from=151 to=152 direction=south
+link from=152 to=165 direction=east
+link from=152 to=151 direction=north
+link from=152 to=139 direction=west
+link from=152 to=153 direction=south
+link from=153 to=166 direction=east
+link from=153 to=152 direction=north
+link from=153 to=140 direction=west
+link from=153 to=154 direction=south
+link from=154 to=167 direction=east
+link from=154 to=153 direction=north
+link from=154 to=141 direction=west
+link from=154 to=155 direction=south
+link from=155 to=168 direction=east
+link from=155 to=154 direction=north
+link from=155 to=142 direction=west
+link from=156 to=143 direction=west
+link from=156 to=157 direction=south
+link from=157 to=156 direction=north
+link from=157 to=144 direction=west
+link from=157 to=158 direction=south
+link from=158 to=157 direction=north
+link from=158 to=145 direction=west
+link from=158 to=159 direction=south
+link from=159 to=158 direction=north
+link from=159 to=146 direction=west
+link from=159 to=160 direction=south
+link from=160 to=159 direction=north
+link from=160 to=147 direction=west
+link from=160 to=161 direction=south
+link from=161 to=160 direction=north
+link from=161 to=148 direction=west
+link from=161 to=162 direction=south
+link from=162 to=161 direction=north
+link from=162 to=149 direction=west
+link from=162 to=163 direction=south
+link from=163 to=162 direction=north
+link from=163 to=150 direction=west
+link from=163 to=164 direction=south
+link from=164 to=163 direction=north
+link from=164 to=151 direction=west
+link from=164 to=165 direction=south
+link from=165 to=164 direction=north
+link from=165 to=152 direction=west
+link from=165 to=166 direction=south
+link from=166 to=165 direction=north
+link from=166 to=153 direction=west
+link from=166 to=167 direction=south
+link from=167 to=166 direction=north
+link from=167 to=154 direction=west
+link from=167 to=168 direction=south
+link from=168 to=167 direction=north
+link from=168 to=155 direction=west

@@ -1029,7 +1029,10 @@ def draw_graph_with_labels(ax, g, label):
 
 @app.function
 def parse_graph(file):
+    """Read a topology file (format version 2, see the simulator README)."""
     g = G()
+    default_role = None
+    nodes, links = [], []
     with open(file) as f:
         for line in f:
             line = line.strip()
@@ -1038,24 +1041,34 @@ def parse_graph(file):
             if line[0] == "#":
                 continue
 
-            line = line.split()
-            if line[0] == "HeadLine":
-                g.n, g.max_y, g.max_x = map(int, line[1:])
-                g.coordinates = [None for x in range(g.n)]
-                g.node_type = [None for x in range(g.n)]
-            elif line[0] == "NodeLine":
-                nid, x, y, type = line[1:]
-                nid = int(nid)
-                x = int(x)
-                y = int(y)
-                g.coordinates[nid] = (y, x)
-                g.node_type[nid] = type
+            kind, *fields = line.split()
+            if kind == "default":
+                scope, field = fields
+                key, value = field.split("=", 1)
+                if scope == "node" and key == "role":
+                    default_role = value
+            elif kind == "node":
+                nodes.append(dict(field.split("=", 1) for field in fields))
+            elif kind == "link":
+                links.append(dict(field.split("=", 1) for field in fields))
 
-            elif line[0] == "EdgeLine":
-                uid, label, vid = line[1:]
-                uid = int(uid)
-                vid = int(vid)
-                g.g.add_edge(uid, vid, label=label)
+    g.n = len(nodes)
+    # x is drawn vertically and y horizontally, as before
+    g.max_y = max(int(node["x"]) for node in nodes)
+    g.max_x = max(int(node["y"]) for node in nodes)
+    g.coordinates = [None for x in range(g.n)]
+    g.node_type = [None for x in range(g.n)]
+    for node in nodes:
+        nid = int(node["id"])
+        g.coordinates[nid] = (int(node["y"]), int(node["x"]))
+        g.node_type[nid] = node.get("role", default_role)
+    # Fixed order, so the result does not depend on how the file orders its
+    # links (g.g is undirected: the last of two opposite links sets the label).
+    order = {"east": 0, "north": 1, "west": 2, "south": 3}
+    links.sort(key=lambda link: (int(link["from"]), order[link["direction"]]))
+    for link in links:
+        g.g.add_edge(int(link["from"]), int(link["to"]),
+                     label=link["direction"].capitalize())
     return g
 
 

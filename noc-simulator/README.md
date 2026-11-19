@@ -50,7 +50,32 @@ each graph.
 | Generators (none) | `NoOpGenerator` (no traffic; use with `TraceProtocol`, `CollectiveProtocol`, or `FabricProtocol` on a grid) |
 | Other | `numRepeats <k>` (default 0; seed = `42 + repeat`) · `ejectionLatency <n>` (cycles a packet takes to be delivered from the destination router; default 1; latency = hops + n) |
 
-File paths (`Graph`, `TileGraph`, `TraceProtocol`) are relative to `--data`. Graph files use the `HeadLine`/`NodeLine`/`EdgeLine` format.
+File paths (`Graph`, `TileGraph`, `TraceProtocol`, `CollectiveProtocol`) are relative to `--data`. `Graph`/`TileGraph` read topology files (see [Topology files](#topology-files)). `MultiRing` system files are paths as written.
+
+## Topology files
+
+One record per line, every field `key=value`; lines starting with `#` are ignored.
+
+```
+topology version=2 name=Wafer56
+default node role=MeshCore
+node id=0 x=0 y=0
+node id=1 x=1 y=0 role=MeshMC
+link from=0 to=1 direction=south
+link from=1 to=0 direction=north
+```
+
+| Record | Meaning |
+|--------|---------|
+| `topology version=2 name=<name>` | First record. `name` names the graph in output files. |
+| `default node <key>=<value>` | Default for one node parameter (one line per parameter). |
+| `default link <key>=<value>` | Default for one link parameter (none defined yet). |
+| `node id=<id> x=<x> y=<y> [role=<role>]` | A node; `role` overrides the default. Ids are `0..n-1`. |
+| `link from=<id> to=<id> direction=<dir>` | One direction of a connection; `direction` (`east`, `north`, `west`, `south`) is the output port at `from`. |
+
+Node parameters: `role` (`MeshCore`, `MeshMC`, `Core`, `MemoryController`, `UTurnRouter`, `LargeRouter`, `LargeRouterLeft`, `LargeRouterRight`, `SmallRouter`, `UB`, `Dummy`). The node count and grid size are derived from the nodes. In `Mesh`/`Torus`, `east`/`west` run along y and `north`/`south` along x.
+
+Convert files in the old `HeadLine`/`NodeLine`/`EdgeLine` format with `scripts/convert_topology.py OLD NEW`.
 
 ## Outputs
 
@@ -71,7 +96,7 @@ Per run, in the results directory:
 |------|---------|
 | `include/`, `src/` | Engine: `Simulator`, `Graph`, `RoutingAlgorithm`, `Arbiter`, `Protocol`, `Generator`, `Metrics`. `fabric/` and `graphs/ring/` are the composable fabric and multi-ring topology |
 | `data/` | Topology files. DV200 multi-ring inputs are in `data/dv200/` |
-| `scripts/` | `compile.sh`, `compile_and_run.sh`, `run_locally.py`, `run_sweep_and_csv.sh`, `aggregate_sweep.py` |
+| `scripts/` | `compile.sh`, `compile_and_run.sh`, `run_locally.py`, `run_sweep_and_csv.sh`, `aggregate_sweep.py`, `convert_topology.py` |
 | `experiments/` | `reqrep_sweep/` configs. `experiments/dv200/config.txt` is the multi-ring example |
 | `tests/fabric/` | Fabric and multi-ring tests (`./build/fabric_tests`, on by default) |
 | `docs/DV200_IMPLEMENTATION.md` | Fabric and multi-ring design |
