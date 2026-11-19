@@ -22,6 +22,28 @@ The wrapper does not edit either source tree at runtime. Generated files live un
 user-authorized WG correctness/memory fixes and the approved NoC timing-type and
 `TraceProtocol` fixes; see `CORE_INTEGRATION_PLAN.md` and `AI_CONTEXT.md`.
 
+Maintained wrapper/integration regression tests live in `tests/`; run them with
+`python -m pytest wrapper/tests -q` from the repository root. Their small config
+fixtures are included, so personal example configs are not required.
+Standalone measurement tools, validation campaigns, checks of those local tools,
+and reports live in `profiling/`. That entire directory is gitignored and may
+be absent in a fresh clone. The optional profiling commands below require those
+local tools.
+
+The deterministic core integration suite runs with
+`python integration/core_level/tests/run_all.py`. Its 15 suites create their own
+small traces, reference configs and graphs; they do not read generated workload
+outputs, ignored mini fixtures or the WG's editable `configs/system.json`. A
+built NoC simulator is required; the cycle-width compile probe skips when no C++
+compiler is available. Test simulations use private configs and working folders.
+
+Large-artifact checks are explicit local commands:
+`wrapper/profiling/profile_core_adapter.py` adapts existing traces, and
+`wrapper/profiling/validate_core_protocol.py` replays an existing DAG and audits
+named or numeric dependencies. Both require input paths and a new output folder;
+their logs, DAGs and results are retained. Use `--help` for arguments. The old
+`tests/protocol/check_trace_timing.py` standalone auditor has been retired.
+
 ## Getting started (from zero)
 
 You need, on the machine:
@@ -114,10 +136,10 @@ an fsync/power-loss durability guarantee. Replacing existing traces temporarily
 requires disk space for both old and new trees. Standalone regeneration also
 invalidates any previous wrapper generation manifest before mapping. The source
 fingerprint changes with this implementation: old manifests will require fresh
-generation, not a `skip_generation` bypass. See [measured savings](tests/memory_report.md).
+generation, not a `skip_generation` bypass. See [measured savings](profiling/memory_report.md).
 The matched full DeepSeekv3 decode run used **6.71 GiB** peak RAM with streaming
 versus **33.52 GiB** with retained text; all 2,016 core files matched. See the
-[full Stage-2 memory investigation](tests/memory_report.md#wse-stage-2-full-model-investigation) for scope,
+[full Stage-2 memory investigation](profiling/memory_report.md#wse-stage-2-full-model-investigation) for scope,
 runtime measurements and remaining bottlenecks.
 
 For `core_level` with `bytes_per_packet = 0`, the wrapper requests numeric
@@ -203,7 +225,7 @@ DAG files rather than loading them into RAM; validating reuse still costs disk I
 ### Small comparative mapping validation (phase 6)
 
 ```bash
-python wrapper/tests/validate_core_mapping.py
+python wrapper/profiling/validate_core_mapping.py
 ```
 
 Run from the workspace root using the WG Python environment. This opt-in script
@@ -224,7 +246,7 @@ packet-hop cost is guaranteed not to increase. This is not full-model validation
 To re-audit completed cases and resume an interrupted validation:
 
 ```bash
-python wrapper/tests/validate_core_mapping.py --output-root wrapper/profiling/<validation-folder> --resume
+python wrapper/profiling/validate_core_mapping.py --output-root wrapper/profiling/<validation-folder> --resume
 ```
 
 Failed-attempt profiling/logs are archived before retrying their owned run folders.
@@ -233,7 +255,7 @@ Do not run another wrapper/simulator validation concurrently.
 ### Fresh full-model mapping validation (phase 7)
 
 ```bash
-python wrapper/tests/validate_core_mapping_full.py
+python wrapper/profiling/validate_core_mapping_full.py
 ```
 
 This explicit long-run command generates all layers from scratch for DeepSeekV3
@@ -269,17 +291,17 @@ checkout on another machine. Missing prerequisites fail before the campaign runs
 
 ```bash
 # Inspect the complete matrix without creating folders or starting jobs.
-python wrapper/tests/run_validation_campaign.py --list
+python wrapper/profiling/run_validation_campaign.py --list
 
 # Run the complete campaign, including the four full-model cases, serially.
 systemd-inhibit --what=sleep:idle \
-  python -u wrapper/tests/run_validation_campaign.py --campaign robustness_20261015
+  python -u wrapper/profiling/run_validation_campaign.py --campaign robustness_20261015
 
 # Continue after an interruption/resource pause. Completed cases are untouched.
-python -u wrapper/tests/run_validation_campaign.py --resume robustness_20261015
+python -u wrapper/profiling/run_validation_campaign.py --resume robustness_20261015
 
 # Also retry failed/blocked cases; each retry gets a NEW attempt/run folder.
-python -u wrapper/tests/run_validation_campaign.py --resume robustness_20261015 --retry-failed
+python -u wrapper/profiling/run_validation_campaign.py --resume robustness_20261015 --retry-failed
 ```
 
 For a shorter campaign, use `--suite small` (no full-model regressions),
@@ -368,7 +390,7 @@ and the affected node-level SP=7 and packetization cases:
 
 ```bash
 systemd-inhibit --what=sleep:idle \
-  /home/giulio/venv/wse/bin/python -u wrapper/tests/validate_outstanding.py \
+  /home/giulio/venv/wse/bin/python -u wrapper/profiling/validate_outstanding.py \
   --campaign robustness_fixes_20261015
 ```
 
@@ -387,7 +409,7 @@ resources are under `wrapper/profiling/robustness_fixes_20261015/` as above.
 Resume this new round with:
 
 ```bash
-python wrapper/tests/validate_outstanding.py --resume robustness_fixes_20261015
+python wrapper/profiling/validate_outstanding.py --resume robustness_fixes_20261015
 # Add --retry-failed to retry failures into new attempt folders.
 ```
 
@@ -409,7 +431,7 @@ From the workspace root, launch the remaining plan with:
 
 ```bash
 systemd-inhibit --what=sleep:idle \
-  /home/giulio/venv/wse/bin/python -u wrapper/tests/validate_remaining.py \
+  /home/giulio/venv/wse/bin/python -u wrapper/profiling/validate_remaining.py \
   --campaign remaining_20261016
 ```
 
@@ -424,7 +446,7 @@ Iteration-10 cases use `decode_last`, length 11 and simplified generation;
 one additional case explicitly selects `decode10` from a complete length-12
 generation. Model-layer selection remains independent of decode iteration.
 
-Preview without launching: `python wrapper/tests/validate_remaining.py --list`.
+Preview without launching: `python wrapper/profiling/validate_remaining.py --list`.
 Use `--suite small` for only the 17 targeted checks, or `--only F2_full_uneven`
 for that full case plus its small prerequisites. A subset is frozen at creation;
 resuming it does not append the other cases.
@@ -437,7 +459,7 @@ preflight and interruption handling apply as above.
 
 ```bash
 systemd-inhibit --what=sleep:idle \
-  /home/giulio/venv/wse/bin/python -u wrapper/tests/validate_remaining.py \
+  /home/giulio/venv/wse/bin/python -u wrapper/profiling/validate_remaining.py \
   --resume remaining_20261016
 # Add --retry-failed to retry failed/blocked cases into new attempt folders.
 ```
@@ -491,7 +513,7 @@ different variant even when two configurations resolve to the same folder.
 
 ## Notes & current limits
 
-- [Node-level validation](tests/node_level_validation.md): fresh full-model decode,
+- [Node-level validation](profiling/node_level_validation.md): fresh full-model decode,
   reuse/cleanup checks and preservation of the existing core-level outputs.
 - **core_level restrictions** (WG stage-2 envelope, enforced at config
   validation): `iteration` must be decode* (stage 2 hardcodes `nodes/decode/`
@@ -511,7 +533,7 @@ different variant even when two configurations resolve to the same folder.
   was 11.70 GiB; NoC simulation peaked at 56.63 GiB RSS on a 62.43-GiB RAM
   machine, leaving 2.14 GiB available. `core_level.max_trace_gib` (default
   1 GiB) remains a preflight input-size gate, not a RAM limit. See
-  `tests/memory_report.md` before larger runs or NoC sweeps. The streaming adapter creates hidden
+  `profiling/memory_report.md` before larger runs or NoC sweeps. The streaming adapter creates hidden
   `.trace_schedule_*` spools beside the requested DAG and atomically replaces the
   final output only after success; reserve several times the expected DAG size
   as temporary disk space. Normal exits clean the spools, while a hard machine

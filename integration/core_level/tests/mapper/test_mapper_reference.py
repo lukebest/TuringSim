@@ -1,10 +1,10 @@
-"""Real-config test for the core-level topology_mapper.py: the actual WSE system.json.
+"""Reference-config test for the core-level topology_mapper.py: a fixed test-owned system.json.
 
-Runs the mapper on both sections of the real config into a temp dir, verifies
+Runs the mapper on both sections of the fixed reference fixture into a temp dir, verifies
 each graph independently (graph_check + NoC built-in convention + block layout),
 pins the headline numbers for the reference config (2016 units, 3,942 links),
 and checks decode/prefill produce identical output iff their grids match.
-Run from anywhere:  python tests/mapper/test_mapper_real.py
+From the repository root: python integration/core_level/tests/mapper/test_mapper_reference.py
 """
 import json
 import os
@@ -17,12 +17,15 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CORE = os.path.join(HERE, "..", "..")              # integration/core_level
 REPO = os.path.join(CORE, "..", "..")              # workspace root
 MAPPER = os.path.join(CORE, "topology_mapper.py")
-SYSTEM_JSON = os.path.join(REPO, "wse-workload-generator", "configs", "system.json")
 MESH44 = os.path.join(REPO, "noc-simulator", "data", "Mesh4x4")
 sys.path.insert(0, HERE)
 from graph_check import derive_convention, check_graph  # noqa: E402
+sys.path.insert(0, os.path.join(CORE, "tests"))
+from reference_system import write_reference_system
 
-TMP = tempfile.mkdtemp(prefix="mapper_core_real_")
+TMP = tempfile.mkdtemp(prefix="mapper_core_reference_")
+SYSTEM_JSON = os.path.join(TMP, "system.json")
+write_reference_system(SYSTEM_JSON)
 fails = []
 
 

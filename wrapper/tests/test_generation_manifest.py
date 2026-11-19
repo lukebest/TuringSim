@@ -10,7 +10,7 @@ from run import (GENERATION_MANIFEST, StageError,  # noqa: E402
                  _generation_manifest_document, _validate_generation_manifest,
                  _write_generation_manifest, load_and_validate)
 
-REF_CONFIG = Path(__file__).resolve().parents[1] / "examples" / "ref_core_small.toml"
+REF_CONFIG = Path(__file__).parent / "fixtures" / "ref_core_small.toml"
 
 
 def _plan(tmp_path: Path) -> dict:

@@ -1,9 +1,10 @@
 """Corner battery for trace_schedule.py: loud failures, value validation,
 and dropped-transfer contraction. Bad fixtures are generated into a temp dir.
 
-Run from anywhere:  python tests/adapter/run_corner_tests.py
+From the repository root: python integration/core_level/tests/adapter/run_corner_tests.py
 """
 import os
+import json
 import shutil
 import subprocess
 import sys
@@ -12,10 +13,12 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 CORE = os.path.join(HERE, "..", "..")              # integration/core_level
 ADAPTER = os.path.join(CORE, "trace_schedule.py")
-MINI = os.path.join(HERE, "mini")
-SYSTEM = os.path.join(MINI, "system.json")
+from mini_cases import SYSTEM as MINI_SYSTEM
 
 TMP = tempfile.mkdtemp(prefix="adapter_corner_")
+SYSTEM = os.path.join(TMP, "system.json")
+with open(SYSTEM, "w") as stream:
+    json.dump(MINI_SYSTEM, stream)
 fails = []
 
 

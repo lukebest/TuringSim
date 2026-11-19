@@ -1,8 +1,8 @@
-"""Runs the complete core-level integration regression suite. Exit 0 iff all
-runnable suites pass; real-artifact suites report SKIP when their generated
-trace/DAG inputs are absent.
+"""Runs the deterministic core integration regressions, without workload outputs.
 
-Run from anywhere:  python tests/run_all.py
+Requires a built simulator; the cycle-width probe skips if no compiler is available.
+
+From the repository root: python integration/core_level/tests/run_all.py
 """
 import os
 import subprocess
@@ -13,10 +13,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SUITES = [
     ("mapper: unit_mapping", "mapper/test_unit_mapping.py"),
     ("mapper: synthetic grids", "mapper/test_mapper_synthetic.py"),
-    ("mapper: real system.json", "mapper/test_mapper_real.py"),
+    ("mapper: fixed reference geometry", "mapper/test_mapper_reference.py"),
     ("adapter: mini regression", "adapter/run_mini_test.py"),
     ("adapter: corner battery", "adapter/run_corner_tests.py"),
-    ("adapter: real traces", "adapter/test_adapter_real.py"),
     ("mapping: identity artifacts and mapper", "mapping/test_mapping.py"),
     ("mapping: hierarchy, profiles and reuse", "mapping/test_mapping_integration.py"),
     ("mapping: fixed-block placement contract", "mapping/test_placement.py"),
@@ -27,7 +26,6 @@ SUITES = [
     ("protocol: error handling", "protocol/test_errors.py"),
     ("protocol: compact DAG loader", "protocol/test_loader.py"),
     ("protocol: 64-bit cycle fields", "protocol/test_cycle_widths.py"),
-    ("protocol: real workload", "protocol/test_protocol_real.py"),
 ]
 
 results = []

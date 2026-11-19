@@ -113,3 +113,19 @@ def test_numeric_cli_rejects_positive_packet_size():
         capture_output=True, text=True, timeout=30)
     assert completed.returncode == 2
     assert "requires --bytes_per_packet=0" in completed.stderr
+
+
+def test_packetized_dependencies_wait_for_every_chunk_and_keep_parallelism():
+    module = adapter
+    cores = {0: [(0, 'READ', ['1', '9'], []), (1, 'GEMM', ['1', '2', '3'], [0]),
+                 (2, 'WRITE', ['1', '5'], [1]), (3, 'BARRIER', ['gate'], []),
+                 (4, 'COPY', ['1', '2', '5'], [])]}
+    _, ops, deps, _ = module.build_dag(cores, 36, 36, 4, 4, 8)
+    reads = {f'c0_i0#{i}' for i in range(3)}
+    writes = {f'c0_i2#{i}' for i in range(2)}
+    assert deps['c0_i1'] == reads
+    assert all(not deps[uid] for uid in reads)  # No artificial delivery chain.
+    assert all(deps[uid] == {'c0_i1'} for uid in writes)
+    assert reads | writes | {'c0_i1'} == deps['b_gate_0']
+    assert deps['c0_i4#0'] == deps['c0_i4#1'] == {'b_gate_0'}
+    assert len([op for op in ops.values() if op[0] == 'COMM']) == 7

@@ -9,7 +9,7 @@ from run import (CORES_PER_NODE, ConfigError, StageError,
                  _enforce_core_trace_size, _validate_core_trace_outputs,
                  load_and_validate)  # noqa: E402
 
-REF_CONFIG = Path(__file__).resolve().parents[1] / "examples" / "ref_core_small.toml"
+REF_CONFIG = Path(__file__).parent / "fixtures" / "ref_core_small.toml"
 DEFAULT_CONFIG = Path(__file__).resolve().parents[1] / "config.toml"
 
 

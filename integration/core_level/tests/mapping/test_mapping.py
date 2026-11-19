@@ -1,6 +1,6 @@
 """Light test for the core-level optimizer's explicit identity baseline.
 
-Runs --identity on the real system.json into a temp dir and checks:
+Runs --identity on a fixed reference system.json into a temp dir and checks:
   - mapping.json: identity positions == unit_mapping block layout, bijection,
     explicit identity kind, echoed params
   - mapping.svg: one square per unit (2016 rects), 144 SE-highlighted units
@@ -9,7 +9,7 @@ Runs --identity on the real system.json into a temp dir and checks:
     mapping.json; the graph is graph_check-verified and IDENTICAL to the
     no-flag output except the header's placement note (identity mapping);
     a corrupted mapping is rejected loudly
-Run from anywhere:  python tests/mapping/test_mapping.py
+From the repository root: python integration/core_level/tests/mapping/test_mapping.py
 """
 import json
 import os
@@ -25,9 +25,12 @@ sys.path.insert(0, CORE)
 from unit_mapping import unit_to_grid                             # noqa: E402
 
 OPT = os.path.join(CORE, "mapping_optimizer.py")
-SYSTEM = os.path.join(REPO, "wse-workload-generator", "configs", "system.json")
+sys.path.insert(0, os.path.join(CORE, "tests"))
+from reference_system import write_reference_system
 
 TMP = tempfile.mkdtemp(prefix="map_opt_core_")
+SYSTEM = os.path.join(TMP, "system.json")
+write_reference_system(SYSTEM)
 fails = []
 
 
@@ -48,7 +51,7 @@ if r.returncode != 0:
 
 doc = json.load(open(os.path.join(TMP, "mapping.json")))
 check(doc["placeholder"] is False and doc["kind"] == "identity", "explicit identity baseline")
-check(doc["grid"] == {"rows": 42, "cols": 48}, "grid pinned to 42x48 (real config)")
+check(doc["grid"] == {"rows": 42, "cols": 48}, "grid pinned to 42x48 (fixed reference fixture)")
 check(doc["num_units"] == 2016 and doc["cores_per_node"] == 36, "2016 units / 36 cores per node")
 
 pos = doc["positions"]

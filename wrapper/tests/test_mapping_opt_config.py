@@ -7,7 +7,7 @@ WRAPPER_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(WRAPPER_DIR))
 from run import ConfigError, load_and_validate  # noqa: E402
 
-REF_CONFIG = WRAPPER_DIR / "examples" / "ref_node_small.toml"
+REF_CONFIG = Path(__file__).parent / "fixtures" / "ref_node_small.toml"
 
 
 def test_mapping_opt_section_controls_optimizer(tmp_path):

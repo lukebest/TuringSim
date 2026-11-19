@@ -23,10 +23,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CORE = os.path.abspath(os.path.join(HERE, '..', '..'))          # integration/core_level
 sys.path.insert(0, HERE)
 from sim_runner import run_sim                                   # noqa: E402
-from check_trace_timing import parse_timing                      # noqa: E402
+from timing_rows import parse_timing                      # noqa: E402
 
 MAPPER = os.path.join(CORE, 'topology_mapper.py')
-REAL_GRAPH = os.path.join(CORE, 'graphs', 'Cores2016')
+sys.path.insert(0, os.path.join(CORE, "tests"))
+from reference_system import write_reference_system
 
 # --- build the small core-level graph with our own mapper -------------------
 TMP = tempfile.mkdtemp(prefix='proto_synth_')
@@ -36,6 +37,11 @@ with open(SYSCFG, 'w') as f:
 SMALL_GRAPH = os.path.join(TMP, 'Cores16')
 subprocess.run([sys.executable, MAPPER, '--system_config', SYSCFG,
                 '--out', SMALL_GRAPH], check=True, capture_output=True)
+REFERENCE_CONFIG = os.path.join(TMP, 'reference_system.json')
+write_reference_system(REFERENCE_CONFIG)
+REAL_GRAPH = os.path.join(TMP, 'Cores2016')
+subprocess.run([sys.executable, MAPPER, '--system_config', REFERENCE_CONFIG,
+                '--out', REAL_GRAPH], check=True, capture_output=True)
 
 # --- DAGs (endpoints chosen for hand-derivable hops on the 4x4 grid) -------
 # H(0,5)=3 (0,0)->(3,0); H(0,3)=2; H(0,4)=2; H(4,15)=4 (2,0)->(3,3);
@@ -254,32 +260,29 @@ def main():
         failures.append("contention")
         print(f"[FAIL] contention (results kept at {res})")
 
-    # one chain on the REAL Cores2016 graph (validates the big graph end to
+    # one chain on the fixed reference Cores2016 graph (validates the big graph end to
     # end; costs only the ~4s Dijkstra precompute). unit 48 = node 1, core 12
     # -> block (1,0), core (0,2) -> (6,2): 8 hops from unit 0 at (0,0).
-    if os.path.isfile(REAL_GRAPH):
-        dag_path = os.path.join(TMP, 'real_chain.dag')
-        with open(dag_path, 'w') as f:
-            f.write("OP fwd COMM 0 48\nOP comp COMPUTE 8\nOP wb COMM 48 0\n"
-                    "DEP comp fwd\nDEP wb comp\n")
-        rc, out, res = run_sim(dag_path, graph=REAL_GRAPH, timeout=300)
-        ok = rc == 0
-        if ok:
-            stats = read_stats(res)
-            timing = glob.glob(os.path.join(res, 'trace_timing_*'))[0]
-            rows = parse_timing(timing)
-            ok = check(rows['fwd'] == ('COMM', 0, 48, 0, 9),
-                       "real graph: fwd 0->48 fires 0 ends 9 (8 hops + 1)")
-            ok = ok and check(rows['comp'] == ('COMPUTE', -1, -1, 9, 17),
-                              "real graph: comp fires 9 ends 17")
-            ok = ok and check(rows['wb'] == ('COMM', 48, 0, 17, 26),
-                              "real graph: wb fires 17 ends 26")
-            ok = ok and check(int(stats['totalCycles']) == 27, "real graph: totalCycles 27")
-        if not ok:
-            failures.append("real_chain")
-            print(f"[FAIL] real_chain (results kept at {res})")
-    else:
-        print("[SKIP] real_chain: graphs/Cores2016 not generated")
+    dag_path = os.path.join(TMP, 'real_chain.dag')
+    with open(dag_path, 'w') as f:
+        f.write("OP fwd COMM 0 48\nOP comp COMPUTE 8\nOP wb COMM 48 0\n"
+                "DEP comp fwd\nDEP wb comp\n")
+    rc, out, res = run_sim(dag_path, graph=REAL_GRAPH, timeout=300)
+    ok = rc == 0
+    if ok:
+        stats = read_stats(res)
+        timing = glob.glob(os.path.join(res, 'trace_timing_*'))[0]
+        rows = parse_timing(timing)
+        ok = check(rows['fwd'] == ('COMM', 0, 48, 0, 9),
+                   "real graph: fwd 0->48 fires 0 ends 9 (8 hops + 1)")
+        ok = ok and check(rows['comp'] == ('COMPUTE', -1, -1, 9, 17),
+                          "real graph: comp fires 9 ends 17")
+        ok = ok and check(rows['wb'] == ('COMM', 48, 0, 17, 26),
+                          "real graph: wb fires 17 ends 26")
+        ok = ok and check(int(stats['totalCycles']) == 27, "real graph: totalCycles 27")
+    if not ok:
+        failures.append("real_chain")
+        print(f"[FAIL] real_chain (results kept at {res})")
 
     shutil.rmtree(TMP, ignore_errors=True)
     print(f"\n{len(CASES) + 2 - len(failures)}/{len(CASES) + 2} synthetic cases passed")

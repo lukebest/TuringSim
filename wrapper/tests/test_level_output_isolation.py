@@ -7,7 +7,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import run as wrapper_run  # noqa: E402
 
-REFERENCE = wrapper_run.WRAPPER / "examples" / "ref_node_small.toml"
+REFERENCE = Path(__file__).parent / "fixtures" / "ref_node_small.toml"
 
 
 def _config(tmp_path, level="node_level", extra=""):

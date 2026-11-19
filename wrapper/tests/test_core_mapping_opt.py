@@ -11,7 +11,7 @@ import run
 
 
 def config(tmp_path, settings="", level="core_level"):
-    text = (WRAPPER / "examples" / "ref_node_small.toml").read_text()
+    text = (Path(__file__).parent / "fixtures" / "ref_node_small.toml").read_text()
     text = text.replace('level = "node_level"', f'level = "{level}"')
     text = text.replace("[mapping_opt]", "[mapping_opt]\n" + settings)
     path = tmp_path / "config.toml"

@@ -19,7 +19,7 @@ HERE = Path(__file__).resolve().parent
 CORE = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 import sim_runner  # noqa: E402
-from check_trace_timing import parse_timing  # noqa: E402
+from timing_rows import parse_timing  # noqa: E402
 
 
 OPS = ("OP fwd#0 COMM 0 5\n"

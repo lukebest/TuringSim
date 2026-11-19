@@ -1,0 +1,64 @@
+# DeepSeekv3 decode, moe_comm=allgather (bsz=8 keeps generation ~1 min; full scale works but is slow).
+# (see config.toml for the full field reference)
+
+# =============================================================================
+# Wrapper configuration — single source for the full integration flow:
+#   WSE WG Stage 1 (generate_nodes) -> mapper -> adapter -> NoC sim -> validate
+# Everything not listed here is fixed inside run.py (pp=1, core_grid=[6,6],
+# dp_ffn=1, tp_ffn=1, ep=num_nodes, spec_dec=0, nodes=all, layers=all,
+# log=info, protocol=TraceProtocol, generator=NoOpGenerator, mode=internode).
+# =============================================================================
+
+[run]
+name = "ex_decode_allgather"
+# name        = optional label for the results dir; default: auto "<iter>_<moe_comm>"
+# outdir      = advanced: where WSE CSVs live; default wrapper/generated/wse_output
+#             (generate_nodes WIPES <outdir>/nodes and <outdir>/graph on startup)
+skip_generation = false   # true: reuse existing CSVs under generated/wse_output (saves 4-40+ min)
+skip_mapper     = false   # true: reuse existing noc-simulator/data/Wafer{num_nodes}
+
+[workload]
+model_config = "deepseekv3"   # deepseekv3 | llama3   (resolved to wse-workload-generator/configs/<name>.json)
+dtype = "fp16"                # fp16 | fp8
+bsz = 8
+prefill_len = 2048
+decode_len = 10               # last decode iteration = decode{decode_len-1}
+only_decode = 1               # 0 | 1   (1: skip prefill)  — not both 1 with only_prefill
+only_prefill = 0              # 0 | 1   (1: skip decode)
+simplified_decode = 1         # 0 | 1   (1: generate only first+last decode iterations)
+
+# prefill | decode_first | decode_last | decode<N>
+#   decode<N> requires simplified_decode=0 and 0 <= N <= decode_len-1.
+# decode phases require only_prefill=0; prefill requires only_decode=0.
+iteration = "decode_first"
+
+[parallelism]
+node_grid = [7, 8]            # shared; num_nodes = grid product = dp_attn*tp_attn*sp (pp=1)
+
+[parallelism.prefill]
+dp_attn = 7
+tp_attn = 2
+sp = 4
+moe_comm = "allgather"         # alltoall | multicast | allgather
+
+[parallelism.decode]
+dp_attn = 7
+tp_attn = 4
+sp = 2
+moe_comm = "allgather"         # alltoall | multicast | allgather
+
+[adapter]
+bytes_per_packet = 0          # 0 = one packet per transfer; >0 = k = ceil(bytes/bpp) packets
+mac_rate = 1024               # placeholder compute model: MACs/cycle for matmul-like COMPUTE ops
+elem_rate = 64                # placeholder compute model: elements/cycle for Add/Sum COMPUTE ops
+
+[noc]
+# list of routing algorithms, one per combo. Each entry:
+#   DijkstraRouting | BestEffortXYRouting [XY|YX]
+#   DijkstraRoutingPropagateQueueSize <d> | DijkstraRoutingPropagateDeflectionValues <d>
+#   DijkstraRoutingThresholdPropagation <t1> [<t2> ...]
+routing = ["DijkstraRouting"]
+# list of arbiters, one per combo. Each entry:
+#   MinimumAverageArbiter | DirectionalArbiter <permutation of ESWN, e.g. ESWN>
+arbiters = ["MinimumAverageArbiter"]
+num_repeats = 1               # >= 1; every routing x arbiter combo runs this many times

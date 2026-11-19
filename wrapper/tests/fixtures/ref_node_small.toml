@@ -1,0 +1,50 @@
+[run]
+level = "node_level"
+skip_generation = false
+skip_mapper     = false
+skip_mapping    = false
+
+[workload]
+model_config = "deepseekv3"
+dtype = "fp16"
+bsz = 8
+prefill_len = 32
+decode_len = 10
+only_decode = 1
+only_prefill = 0
+simplified_decode = 1
+iteration = "decode_first"
+
+[parallelism]
+node_grid = [7, 8]
+
+[parallelism.prefill]
+dp_attn = 7
+tp_attn = 2
+sp = 4
+moe_comm = "alltoall"
+
+[parallelism.decode]
+dp_attn = 7
+tp_attn = 4
+sp = 2
+moe_comm = "alltoall"
+
+[adapter]
+bytes_per_packet = 0
+mac_rate = 1024
+elem_rate = 64
+
+[mapping_opt]
+enabled = true
+beam = 32
+top_k = 4
+sa_iters = 120000
+compact_factor = 1.20
+se_weight = 1.0
+seed = 42
+
+[noc]
+routing = ["DijkstraRouting"]
+arbiters = ["MinimumAverageArbiter"]
+num_repeats = 1

@@ -22,14 +22,14 @@ bless-vs-bed/
 recovered-session/
 
 # Local working documents — kept out of the repo by decision
-INTEGRATION_PLAN.md
+docs/INTEGRATION_PLAN.md
 AGENTS.md
 AI_CONTEXT.md
-local-comm.md
-opt_map.md
-CORE_INTEGRATION_PLAN.md
-catch_up.md
-mem_opt_noc_sim.md
+docs/local-comm.md
+docs/opt_map.md
+docs/CORE_INTEGRATION_PLAN.md
+docs/catch_up.md
+docs/mem_opt_noc_sim.md
 integration/core_level/docs/
 
 # Simulation results (regenerable NoC outputs)
@@ -51,7 +51,7 @@ wse-workload-generator/src/core_level/tests/fixtures/
 # Wrapper run outputs (per-run wse_wg/mapper/adapter/noc_sim folders)
 wrapper/run/
 
-# Local profiling measurements and evidence
+# Local profiling/validation tools, reports and measurements.
 wrapper/profiling/
 
 # Local validation reports (validation scripts remain tracked)
