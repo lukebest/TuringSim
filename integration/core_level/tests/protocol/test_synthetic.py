@@ -1,6 +1,6 @@
 # Exact-cycle validation of TraceProtocol on small hand-written DAGs,
-# run on the flat 4x4 mesh data/Mesh4x4 with units placed by OUR mapper
-# (2x2 nodes x 2x2 cores = 16 units) plus one chain on the real Cores2016.
+# run on the flat 4x4 Mesh with units placed by OUR mapper
+# (2x2 nodes x 2x2 cores = 16 units) plus one chain on the real 48x42 Mesh.
 #
 # Timing model (Dijkstra, no contention, verified against the simulator):
 # a COMM op fired at cycle F with H hops completes at F+H+1 (one pipeline
@@ -26,10 +26,13 @@ from sim_runner import run_sim                                   # noqa: E402
 from timing_rows import parse_timing                      # noqa: E402
 
 MAPPER = os.path.join(CORE, 'topology_mapper.py')
-REPO = os.path.abspath(os.path.join(CORE, '..', '..'))
-SMALL_GRAPH = os.path.join(REPO, 'noc-simulator', 'data', 'Mesh4x4')
-REAL_GRAPH = os.path.join(REPO, 'noc-simulator', 'data', 'Cores2016')
-REAL_SYSCFG = os.path.join(REPO, 'wse-workload-generator', 'configs', 'system.json')
+SMALL_GRAPH = 'Mesh 4 4'
+# ejection latency is a topology parameter: those cases need the same 4x4
+# mesh as a file
+SMALL_GRAPH_FILE = 'Graph Mesh4x4'
+REAL_GRAPH = 'Mesh 48 42'
+sys.path.insert(0, os.path.join(CORE, "tests"))
+from reference_system import write_reference_system
 
 # --- place the units with our own mapper ------------------------------------
 TMP = tempfile.mkdtemp(prefix='proto_synth_')
@@ -39,8 +42,10 @@ with open(SYSCFG, 'w') as f:
 SMALL_MAPPING = os.path.join(TMP, 'Cores16.csv')
 subprocess.run([sys.executable, MAPPER, '--system_config', SYSCFG,
                 '--out', SMALL_MAPPING], check=True, capture_output=True)
+REFERENCE_CONFIG = os.path.join(TMP, 'reference_system.json')
+write_reference_system(REFERENCE_CONFIG)
 REAL_MAPPING = os.path.join(TMP, 'Cores2016.csv')
-subprocess.run([sys.executable, MAPPER, '--system_config', REAL_SYSCFG,
+subprocess.run([sys.executable, MAPPER, '--system_config', REFERENCE_CONFIG,
                 '--out', REAL_MAPPING], check=True, capture_output=True)
 
 # --- DAGs (endpoints chosen for hand-derivable hops on the 4x4 grid) -------
@@ -262,7 +267,49 @@ def main():
         failures.append("contention")
         print(f"[FAIL] contention (results kept at {res})")
 
-    # one chain on the fixed reference Cores2016 graph (validates the big graph end to
+    # Each isolated transfer traverses three links, then waits L cycles for
+    # ejection. The second transfer depends on a two-cycle compute. Derive
+    # the expected timings from F + hops + L, independently of the simulator.
+    ejection_latencies = (0, 1, 4)
+    for latency in ejection_latencies:
+        name = f"ejection_latency_{latency}"
+        dag_path = os.path.join(TMP, name + '.dag')
+        with open(dag_path, 'w') as f:
+            f.write("OP fwd COMM 0 5\nOP comp COMPUTE 2\nOP wb COMM 5 0\n"
+                    "DEP comp fwd\nDEP wb comp\n")
+        rc, out, res = run_sim(dag_path, graph=SMALL_GRAPH_FILE, timeout=120,
+                               mapping=SMALL_MAPPING, ejection_latency=latency)
+        ok = rc == 0
+        if ok:
+            stats = read_stats(res)
+            audit = read_audit(res)
+            rows = parse_timing(glob.glob(os.path.join(res, 'trace_timing_*'))[0])
+            forward_end = 3 + latency
+            compute_end = forward_end + 2
+            write_end = compute_end + 3 + latency
+            expected = {
+                'fwd': ('COMM', 0, 5, 0, forward_end),
+                'comp': ('COMPUTE', -1, -1, forward_end, compute_end),
+                'wb': ('COMM', 5, 0, compute_end, write_end),
+            }
+            ok = check(rows == expected, f"{name}: exact dependency/timer timings")
+            ok = check(int(stats['totalCycles']) == write_end + 1,
+                       f"{name}: makespan includes ejection drain") and ok
+            ok = check(int(stats['totalPackets']) == 2 and int(stats['deliveredPackets']) == 2,
+                       f"{name}: packet metrics counted exactly once") and ok
+            ok = check(float(stats['averageNetworkLatency']) == 3 + latency,
+                       f"{name}: network latency includes ejection") and ok
+            ok = check(float(stats['averageInjectionDelay']) == 0,
+                       f"{name}: ejection is not injection delay") and ok
+            ok = check(audit['status'] == 'PASS', f"{name}: dependency audit passed") and ok
+        if not ok:
+            failures.append(name)
+            print(f"[FAIL] {name} (results kept at {res})")
+        else:
+            shutil.rmtree(res)
+            print(f"[PASS] {name}")
+
+    # one chain on the fixed reference 48x42 Mesh (validates the big graph end to
     # end; costs only the ~4s Dijkstra precompute). unit 48 = node 1, core 12
     # -> block (1,0), core (0,2) -> (6,2): 8 hops from unit 0 at (0,0).
     dag_path = os.path.join(TMP, 'real_chain.dag')
@@ -288,7 +335,8 @@ def main():
         print(f"[FAIL] real_chain (results kept at {res})")
 
     shutil.rmtree(TMP, ignore_errors=True)
-    print(f"\n{len(CASES) + 2 - len(failures)}/{len(CASES) + 2} synthetic cases passed")
+    count = len(CASES) + 2 + len(ejection_latencies)
+    print(f"\n{count - len(failures)}/{count} synthetic cases passed")
     sys.exit(1 if failures else 0)
 
 

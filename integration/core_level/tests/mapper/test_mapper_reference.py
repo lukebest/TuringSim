@@ -1,11 +1,11 @@
-"""Real-config test for the core-level topology_mapper.py: the actual WSE system.json.
+"""Reference-config test for the core-level topology_mapper.py: a fixed test-owned system.json.
 
-Runs the mapper on both sections of the real config into a temp dir and checks
-each mapping independently (mapping_check: block layout) against the checked-in
-standard mesh data/Cores2016, which must be the config's flat grid numbered row
-by row (the mapper's assumption). Pins the reference numbers (2016 units) and
-checks decode/prefill produce identical output iff their grids match.
-Run from anywhere:  python tests/mapper/test_mapper_real.py
+Runs the mapper on both sections of the fixed reference fixture into a temp dir
+and checks each mapping independently (mapping_check: block layout) against the
+simulator's own flat Mesh <cols> <rows>, which must be numbered row by row (the
+mapper's assumption). Pins the reference numbers (2016
+units) and checks decode/prefill produce identical output iff their grids match.
+From the repository root: python integration/core_level/tests/mapper/test_mapper_reference.py
 """
 import json
 import os
@@ -18,12 +18,14 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CORE = os.path.join(HERE, "..", "..")              # integration/core_level
 REPO = os.path.join(CORE, "..", "..")              # workspace root
 MAPPER = os.path.join(CORE, "topology_mapper.py")
-SYSTEM_JSON = os.path.join(REPO, "wse-workload-generator", "configs", "system.json")
-CORES2016 = os.path.join(REPO, "noc-simulator", "data", "Cores2016")
 sys.path.insert(0, HERE)
-from mapping_check import check_mapping, mesh_positions, read_mapping, row_major_cells  # noqa: E402
+from mapping_check import check_mapping, read_mapping, row_major_cells, simulator_mesh  # noqa: E402
+sys.path.insert(0, os.path.join(CORE, "tests"))
+from reference_system import write_reference_system
 
-TMP = tempfile.mkdtemp(prefix="mapper_core_real_")
+TMP = tempfile.mkdtemp(prefix="mapper_core_reference_")
+SYSTEM_JSON = os.path.join(TMP, "system.json")
+write_reference_system(SYSTEM_JSON)
 fails = []
 
 
@@ -39,9 +41,9 @@ with open(SYSTEM_JSON) as fh:
 # the standard mesh is the decode flat grid, numbered row by row
 nr, nc = cfg["decode"]["node_grid"]
 cr, cc = cfg["decode"]["core_grid"]
-cell_to_node = {cell: nid for nid, cell in mesh_positions(CORES2016).items()}
+cell_to_node = simulator_mesh(nc * cc, nr * cr)
 check(cell_to_node == row_major_cells(nr * cr, nc * cc),
-      f"data/Cores2016 is the {nr * cr}x{nc * cc} flat grid numbered row by row")
+      f"the simulator's Mesh {nc * cc} {nr * cr} is numbered row by row")
 
 generated = {}
 for section in ("decode", "prefill"):
@@ -57,7 +59,7 @@ for section in ("decode", "prefill"):
         continue
     try:
         n = check_mapping(out, num_nodes, nr, nc, cr, cc, cell_to_node=cell_to_node)
-        check(True, f"{section}: block layout lands on data/Cores2016's nodes")
+        check(True, f"{section}: block layout lands on the simulator's mesh nodes")
         if (num_nodes, nr, nc, cr, cc) == (56, 7, 8, 6, 6):
             check(n == 2016, f"{section}: reference numbers pinned (2016 units; got {n})")
     except AssertionError as e:

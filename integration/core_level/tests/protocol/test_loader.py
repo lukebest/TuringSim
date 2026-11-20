@@ -1,7 +1,7 @@
 """Regression guards for TraceProtocol's compact dependency loader.
 
 Use --simulator and --named-only to check a pre-numeric-format binary.
-Fixtures use data/Mesh4x4 with the mapper's small core placement and never touch
+Fixtures use Mesh 4 4 with the mapper's small core placement and never touch
 the wrapper's saved run artifacts.
 """
 import argparse
@@ -272,7 +272,7 @@ def main():
         system = workdir / "system.json"
         system.write_text(json.dumps({"decode": {"num_nodes": 4,
                                                  "node_grid": [2, 2], "core_grid": [2, 2]}}))
-        graph = CORE.parents[1] / "noc-simulator" / "data" / "Mesh4x4"
+        graph = "Mesh 4 4"
         mapping = workdir / "Cores16.csv"
         subprocess.run([sys.executable, str(CORE / "topology_mapper.py"),
                         "--system_config", str(system), "--out", str(mapping)],

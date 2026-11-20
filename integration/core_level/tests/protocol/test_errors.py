@@ -7,7 +7,7 @@
 #   - deadlock: ">>> RUNNING" printed, but no statistics file written
 #     (writeMetrics never reached)
 # Copied from integration/node_level/tests/protocol/test_errors.py
-# (core-level copy; runs on data/Mesh4x4 with the mapper's small core placement).
+# (core-level copy; runs on Mesh 4 4 with the mapper's small core placement).
 import glob
 import json
 import os
@@ -22,7 +22,7 @@ sys.path.insert(0, HERE)
 from sim_runner import run_sim                                   # noqa: E402
 
 MAPPER = os.path.join(CORE, 'topology_mapper.py')
-SMALL_GRAPH = os.path.join(CORE, '..', '..', 'noc-simulator', 'data', 'Mesh4x4')
+SMALL_GRAPH = 'Mesh 4 4'
 TMP = tempfile.mkdtemp(prefix='proto_err_')
 SYSCFG = os.path.join(TMP, 'sys.json')
 with open(SYSCFG, 'w') as f:

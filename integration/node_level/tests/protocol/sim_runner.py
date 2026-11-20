@@ -23,6 +23,7 @@ def _find_simulator():
 
 
 def run_sim(dag_path, graph, timeout=900):
+    """graph: the config line for the topology, e.g. "Mesh 4 4"."""
     sim, candidates = _find_simulator()
     if sim is None:
         raise RuntimeError("simulator not built; expected one of: " + ", ".join(candidates))
@@ -33,7 +34,7 @@ def run_sim(dag_path, graph, timeout=900):
     config = os.path.join(results_dir, 'config.txt')
     with open(config, 'w', newline='\n') as f:
         f.write(f"TraceProtocol {dag_path}\n"
-                f"Graph {graph}\n"
+                f"{graph}\n"
                 "DijkstraRouting\n"
                 "MinimumAverageArbiter\n"
                 "numRepeats 1\n"

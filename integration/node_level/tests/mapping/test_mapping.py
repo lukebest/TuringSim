@@ -9,7 +9,7 @@ Synthetic, self-contained (no WG fixture needed):
   4. end-to-end CLI on a synthetic clustered DAG: determinism (same seed -> identical
      mapping.json) and optimized cost < identity cost
   5. mapper: identity and --mapping CSVs place every node on the standard mesh node
-     at its cell (data/Wafer56, data/Mesh4x4), verified by mapping_check
+     at its cell (the simulator's Mesh 8 7 and Mesh 4 4), verified by mapping_check
 Run from anywhere:  python tests/mapping/test_mapping.py
 """
 import json
@@ -25,13 +25,11 @@ REPO = os.path.join(INTEG, "..")                   # workspace root
 sys.path.insert(0, NODE)
 sys.path.insert(0, os.path.join(NODE, "tests", "mapper"))
 import mapping_optimizer as mo  # noqa: E402
-from mapping_check import check_mapping, mesh_positions  # noqa: E402
+from mapping_check import check_mapping, simulator_mesh  # noqa: E402
 
 MAPPER = os.path.join(NODE, "topology_mapper.py")
 OPT = os.path.join(NODE, "mapping_optimizer.py")
 REAL_SYS = os.path.join(REPO, "wse-workload-generator", "configs", "system.json")
-REPO_WAFER56 = os.path.join(REPO, "noc-simulator", "data", "Wafer56")
-MESH44 = os.path.join(REPO, "noc-simulator", "data", "Mesh4x4")
 
 TMP = tempfile.mkdtemp(prefix="mapping_test_")
 fails = []
@@ -237,8 +235,8 @@ check(r.returncode == 0, "identity mapper run (real system.json) exits clean")
 try:
     check_mapping(ident_out,
                   {nid: (nid % real_cols, nid // real_cols) for nid in range(real["num_nodes"])},
-                  {cell: nid for nid, cell in mesh_positions(REPO_WAFER56).items()})
-    check(True, "identity mapping puts every WSE node on data/Wafer56's node at its cell")
+                  simulator_mesh(real_cols, real_rows))
+    check(True, "identity mapping puts every WSE node on the simulator's mesh node at its cell")
 except AssertionError as e:
     check(False, f"identity mapping verification: {e}")
 
@@ -249,8 +247,8 @@ r = subprocess.run([sys.executable, MAPPER, "--system_config", sys_cfg,
 check(r.returncode == 0, "mapper --mapping run exits clean"
       + ("" if r.returncode == 0 else f" ({r.stderr.strip()[-300:]})"))
 try:
-    check_mapping(mapped_out, pos, {cell: nid for nid, cell in mesh_positions(MESH44).items()})
-    check(True, "--mapping CSV puts every node on data/Mesh4x4's node at its mapping.json cell")
+    check_mapping(mapped_out, pos, simulator_mesh(4, 4))
+    check(True, "--mapping CSV puts every node on the simulator's Mesh 4 4 node at its mapping.json cell")
 except AssertionError as e:
     check(False, f"mapped mapping verification: {e}")
 

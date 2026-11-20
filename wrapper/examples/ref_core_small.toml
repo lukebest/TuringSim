@@ -1,7 +1,7 @@
 # Core-level end-to-end validation config: small bsz, one representative
 # transformer layer, decode, alltoall -
 # the full wrapper flow at core level: generate (stage 1 + stage 2 traces) ->
-# adapt (trace_schedule) -> optimize (node blocks + cores) -> map (Cores2016)
+# adapt (trace_schedule) -> optimize (node blocks + cores) -> map (Mesh 48 42)
 # -> noc -> validate.
 [run]
 level = "core_level"

@@ -3,7 +3,8 @@
 The mapper writes a logical,physical CSV placing WSE nodes on the NoC mesh.
 These helpers read it and check that every WSE node sits on the mesh node at
 its expected grid cell; the cell -> node table comes from a topology file
-(mesh_positions) or, for meshes without one, from row-major numbering.
+(mesh_positions), the simulator's own Mesh (simulator_mesh), or row-major
+numbering.
 """
 
 
@@ -36,6 +37,25 @@ def mesh_positions(path):
 def row_major_cells(rows, cols):
     """{(x, y): node id} for a mesh numbered row by row."""
     return {(x, y): y * cols + x for y in range(rows) for x in range(cols)}
+
+def simulator_mesh(cols, rows):
+    """{(x, y): node id} of the simulator's own `Mesh cols rows`, read back from
+    the graph copy it writes (needs a built noc-simulator/build/simulator)."""
+    import os
+    import subprocess
+    import tempfile
+    repo = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", ".."))
+    sim = os.path.join(repo, "noc-simulator", "build", "simulator")
+    with tempfile.TemporaryDirectory(prefix="mesh_") as tmp:
+        config = os.path.join(tmp, "config.txt")
+        with open(config, "w", encoding="utf-8") as fh:
+            fh.write(f"RequestProtocol\nMesh {cols} {rows}\nDijkstraRouting\n"
+                     "MinimumAverageArbiter\nNoOpGenerator\n")
+        subprocess.run([sim, "--config", config, "--data", tmp, "--results-dir", tmp],
+                       check=True, capture_output=True)
+        positions = mesh_positions(os.path.join(tmp, f"Mesh{cols}x{rows}"))
+    return {cell: nid for nid, cell in positions.items()}
+
 
 
 def check_mapping(path, cells, cell_to_node):

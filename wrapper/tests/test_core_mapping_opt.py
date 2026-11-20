@@ -81,8 +81,8 @@ def plan(tmp_path, monkeypatch):
                 "sa_iters": 20, "compact_factor": 1.2, "se_weight": 1, "seed": 42,
                 "core_rounds": 2, "core_swaps_per_node": 10},
             "mapping_path": level / "map_opt" / "mapping.json", "dag_path": dag,
-            "system_json": system, "iter_phase": "decode", "graph_name": "Cores4",
-            "graph_path": tmp_path / "noc-simulator" / "data" / "Cores4",
+            "system_json": system, "iter_phase": "decode", "graph_name": "Mesh2x2",
+            "graph_line": "Mesh 2 2",
             "mapping_csv": level / "mapper" / "mapping.csv", "num_nodes": 1, "grid": [1, 1]}
 
 

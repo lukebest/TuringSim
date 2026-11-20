@@ -16,8 +16,8 @@ Every run creates/overwrites one folder per parameter tuple, split by level:
     │                                        trace_validation_*,logs/}
     └── wrapper.log                       (append-only live console transcript)
 
-The NoC topology is the standard mesh noc-simulator/data/Wafer{N} | Cores{N*36}
-(Graph line gets its absolute path); the mapper only places units on its nodes.
+The NoC topology is the simulator's built-in mesh of the grid's size
+(Mesh <cols> <rows>, all MeshCore); the mapper only places units on its nodes.
 
 core_level runs WG stage 2 (generate_traces) inside the generate stage and uses
 the integration/core_level/ tools; node_level behavior is unchanged.
@@ -67,23 +67,6 @@ GENERATION_MANIFEST = ".wrapper_generation_manifest.json"
 
 class ConfigError(Exception):
     pass
-
-
-def _check_standard_topology(path: Path, rows: int, cols: int) -> None:
-    """The standard NoC topology must be the rows x cols mesh the mapper assumes."""
-    if not path.is_file():
-        raise ConfigError(f"no standard NoC topology for this grid: {path} does not exist")
-    # WARNING: the mapper numbers mesh nodes row by row (id = y * cols + x)
-    expected = {(x, y): y * cols + x for y in range(rows) for x in range(cols)}
-    found = {}
-    for line in path.read_text(encoding="utf-8").splitlines():
-        fields = line.split()
-        if fields and fields[0] == "node":
-            kv = dict(field.split("=", 1) for field in fields[1:])
-            found[(int(kv["x"]), int(kv["y"]))] = int(kv["id"])
-    if found != expected:
-        raise ConfigError(f"{path} is not the {rows}x{cols} mesh numbered row by row "
-                          "(id = y * cols + x) that the mapper assumes")
 
 
 def _routing_ok(entry: str) -> bool:
@@ -369,15 +352,14 @@ def load_and_validate(path: Path) -> dict:
             "or use a separate external directory; refusing cross-run/level writes")
     num_units = num_nodes * CORES_PER_NODE
     if level == "node_level":
-        graph_name = f"Wafer{num_nodes}"
         dag_name = f"wafer{num_nodes}_{iter_file}" + (f"_bpp{bpp}" if bpp else "") + ".dag"
         mesh_rows, mesh_cols = grid
     else:
-        graph_name = f"Cores{num_units}"
         dag_name = f"cores{num_units}_{iter_file}" + (f"_bpp{bpp}" if bpp else "") + ".dag"
         core_rows, core_cols = FIXED_SYSTEM["core_grid"]
         mesh_rows, mesh_cols = grid[0] * core_rows, grid[1] * core_cols
-    _check_standard_topology(NOC / "data" / graph_name, mesh_rows, mesh_cols)
+    # x runs along a row: the mesh is cols wide (the simulator's Mesh name and size)
+    graph_name = f"Mesh{mesh_cols}x{mesh_rows}"
     return {
         "level": level, "run_name": run_name, "run_dir": run_dir, "level_dir": level_dir,
         "skip_generation": skip_generation,
@@ -391,7 +373,7 @@ def load_and_validate(path: Path) -> dict:
         "iteration": iteration, "iter_file": iter_file, "iter_phase": iter_phase,
         "grid": grid, "num_nodes": num_nodes, "num_units": num_units,
         "phases": phases, "moe_comm": moe_comm,
-        "graph_name": graph_name, "graph_path": NOC / "data" / graph_name,
+        "graph_name": graph_name, "graph_line": f"Mesh {mesh_cols} {mesh_rows}",
         "mapping_csv": level_dir / "mapper" / "mapping.csv",
         "bpp": bpp, "mac_rate": mac_rate, "elem_rate": elem_rate,
         "core_gemm_rate": core_gemm_rate, "core_elem_rate": core_elem_rate,
@@ -979,7 +961,7 @@ def stage_map(p: dict) -> None:
     size = (f"{p.get('num_units', p['num_nodes'])} core/bank units"
             if p["level"] == "core_level" else f"{p['num_nodes']} nodes")
     print(f"[map] wrote {out.relative_to(REPO)} ({size} on "
-          f"{p['graph_path'].relative_to(REPO)}, node grid {p['grid']})")
+          f"{p['graph_line']}, node grid {p['grid']})")
 
 
 def stage_adapt(p: dict) -> None:
@@ -1068,7 +1050,7 @@ def stage_optimize(p: dict) -> None:
 def stage_noc(p: dict) -> None:
     sim = ensure_simulator_built(p, force=p.get("build_sim", False))
     lines = [f"TraceProtocol {p['dag_path'].as_posix()} {p['mapping_csv'].as_posix()}",
-             f"Graph {p['graph_path'].as_posix()}",  # absolute, so --data does not affect them
+             p["graph_line"],
              *p["routing"], *p["arbiters"],
              f"numRepeats {p['num_repeats']}",
              "NoOpGenerator"]
@@ -1408,8 +1390,7 @@ def print_plan(p: dict) -> None:
               f"-> {p['mapping_path'].relative_to(WRAPPER)}")
     else:
         print("Mapping:  disabled (identity placement)")
-    print(f"Mapper:   {p['mapping_csv'].relative_to(WRAPPER)} on "
-          f"{p['graph_path'].relative_to(REPO)}")
+    print(f"Mapper:   {p['mapping_csv'].relative_to(WRAPPER)} on {p['graph_line']}")
     if p["level"] == "node_level":
         print(f"Adapter:  bpp={p['bpp']} mac_rate={p['mac_rate']} elem_rate={p['elem_rate']} "
               f"-> {p['dag_path'].relative_to(WRAPPER)}")

@@ -42,7 +42,7 @@ def main():
             dag_path = os.path.join(workdir, name + '.dag')
             with open(dag_path, 'w') as f:
                 f.write(dag)
-        rc, out, res = run_sim(dag_path, graph='Mesh4x4', timeout=60)
+        rc, out, res = run_sim(dag_path, graph='Mesh 4 4', timeout=60)
         stats = glob.glob(os.path.join(res, 'statistics_*'))
         errs = []
         if rc == 0:

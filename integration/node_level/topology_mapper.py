@@ -1,8 +1,8 @@
 """Topology mapper: WSE system.json -> placement of WSE nodes on the NoC mesh.
 
-Internode mode: the NoC topology is the standard rows x cols mesh of MeshCore
-nodes (noc-simulator/data/Wafer<num_nodes>); this script only places the WSE
-nodes (the logical ids used by the DAGs) on its nodes, writing the mapping CSV
+Internode mode: the NoC topology is the simulator's built-in mesh of the node
+grid (Mesh <cols> <rows>, all MeshCore); this script only places the WSE nodes
+(the logical ids used by the DAGs) on its nodes, writing the mapping CSV
 TraceProtocol reads:
 
     logical,physical
@@ -58,7 +58,7 @@ def load_mapping(path, num_nodes, rows, cols):
 def write_mapping(out_path: Path, positions, cols):
     """Write the logical,physical CSV for {node_id: (x, y)}."""
     # WARNING: assumes the NoC mesh numbers its nodes row by row
-    # (id = y * cols + x), as the simulator's Mesh and data/Wafer56 do.
+    # (id = y * cols + x), as the simulator's Mesh does.
     lines = ["logical,physical"]
     lines += [f"{nid},{y * cols + x}" for nid, (x, y) in sorted(positions.items())]
     out_path.parent.mkdir(parents=True, exist_ok=True)

@@ -1,8 +1,8 @@
 """Core-level topology mapper: WSE system.json -> placement of units on the NoC mesh.
 
-One NoC node per core+bank pair. The NoC topology is the standard flat mesh of
-node_cols*core_cols columns x node_rows*core_rows rows of MeshCore nodes
-(noc-simulator/data/Cores<total>); this script only places the units (WSE
+One NoC node per core+bank pair. The NoC topology is the simulator's built-in
+flat mesh of node_cols*core_cols columns x node_rows*core_rows rows
+(Mesh <cols> <rows>, all MeshCore); this script only places the units (WSE
 global core/bank ids, node_id * cores_per_node + core_local, as used by the
 DAGs) on its nodes, writing the mapping CSV TraceProtocol reads:
 
@@ -52,7 +52,7 @@ def validate(total, flat_rows, flat_cols, positions):
 def write_mapping(out_path: Path, positions, flat_cols):
     """Write the logical,physical CSV for {unit: (x, y)}."""
     # WARNING: assumes the NoC mesh numbers its nodes row by row
-    # (id = y * flat_cols + x), as the simulator's Mesh and data/Cores2016 do.
+    # (id = y * flat_cols + x), as the simulator's Mesh does.
     lines = ["logical,physical"]
     lines += [f"{unit},{y * flat_cols + x}" for unit, (x, y) in sorted(positions.items())]
     out_path.parent.mkdir(parents=True, exist_ok=True)

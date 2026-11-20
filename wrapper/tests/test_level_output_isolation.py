@@ -26,8 +26,8 @@ def test_all_default_output_paths_belong_to_selected_level(tmp_path, monkeypatch
     for key in ("outdir", "system_json", "dag_path", "mapping_path", "mapping_csv",
                 "noc_in_dir", "results_dir"):
         assert plan[key].is_relative_to(expected), key
-    standard = {"node_level": "Wafer56", "core_level": "Cores2016"}[level]
-    assert plan["graph_path"] == wrapper_run.NOC / "data" / standard
+    mesh = {"node_level": "Mesh 8 7", "core_level": "Mesh 48 42"}[level]  # grid [7, 8]
+    assert plan["graph_line"] == mesh and plan["graph_name"] == mesh.replace(" ", "", 1).replace(" ", "x")
 
 
 def test_missing_level_defaults_to_node_level(tmp_path, monkeypatch):

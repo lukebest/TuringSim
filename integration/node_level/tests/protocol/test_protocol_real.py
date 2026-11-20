@@ -87,7 +87,7 @@ def _run_cases(workdir):
             print(f"[FAIL] {stem}: DAG body changed: {digest}")
             continue
         print(f"... running {stem}", flush=True)
-        rc, out, res = run_sim(dag, graph='Wafer56', timeout=1800)
+        rc, out, res = run_sim(dag, graph='Mesh 8 7', timeout=1800)
         errs = []
         if rc != 0:
             errs.append(f"exit code {rc}")

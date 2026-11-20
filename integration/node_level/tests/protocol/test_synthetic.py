@@ -1,6 +1,6 @@
 # Exact-cycle validation of TraceProtocol on small hand-written DAGs.
 #
-# Timing model (Mesh4x4, Dijkstra, no contention, verified against the
+# Timing model (Mesh 4 4, Dijkstra, no contention, verified against the
 # simulator): a COMM op fired at cycle F with H hops completes at F+H+1
 # (one pipeline cycle plus one cycle per hop); a successor fires in the
 # same cycle its last predecessor completes. Every expected value below is
@@ -163,7 +163,7 @@ def main():
         dag_path = os.path.join(workdir, name + '.dag')
         with open(dag_path, 'wb' if isinstance(dag, bytes) else 'w') as f:
             f.write(dag)
-        rc, out, res = run_sim(dag_path, graph='Mesh4x4', timeout=60)
+        rc, out, res = run_sim(dag_path, graph='Mesh 4 4', timeout=60)
         errs = []
         if rc != 0:
             errs.append(f"exit code {rc}")
@@ -199,7 +199,7 @@ def main():
     dag_path = os.path.join(workdir, name + '.dag')
     with open(dag_path, 'w') as f:
         f.write(CONTENTION)
-    rc, out, res = run_sim(dag_path, graph='Mesh4x4', timeout=60)
+    rc, out, res = run_sim(dag_path, graph='Mesh 4 4', timeout=60)
     errs = []
     if rc != 0:
         errs.append(f"exit code {rc}")

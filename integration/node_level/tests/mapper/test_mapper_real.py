@@ -1,9 +1,9 @@
 """Real-config test for topology_mapper.py: the actual WSE system.json.
 
 Runs the mapper on both sections of the real config into a temp dir and checks
-the mapping against the checked-in standard mesh data/Wafer56: it must be the
-config's grid, numbered row by row (the mapper's assumption), and the identity
-placement must put every WSE node on the mesh node at its cell.
+the mapping against the simulator's own Mesh <cols> <rows>: it must be numbered
+row by row (the mapper's assumption), and the identity placement must put every
+WSE node on the mesh node at its cell.
 Run from anywhere:  python tests/mapper/test_mapper_real.py
 """
 import json
@@ -18,9 +18,8 @@ NODE = os.path.join(HERE, "..", "..")              # integration/node_level
 REPO = os.path.join(NODE, "..", "..")              # workspace root
 MAPPER = os.path.join(NODE, "topology_mapper.py")
 SYSTEM_JSON = os.path.join(REPO, "wse-workload-generator", "configs", "system.json")
-WAFER56 = os.path.join(REPO, "noc-simulator", "data", "Wafer56")
 sys.path.insert(0, HERE)
-from mapping_check import check_mapping, mesh_positions, row_major_cells  # noqa: E402
+from mapping_check import check_mapping, row_major_cells, simulator_mesh  # noqa: E402
 
 TMP = tempfile.mkdtemp(prefix="mapper_real_")
 fails = []
@@ -35,12 +34,11 @@ def check(cond, msg):
 with open(SYSTEM_JSON) as fh:
     cfg = json.load(fh)
 
-# the standard mesh is the decode grid, numbered row by row
+# the simulator's mesh of the decode grid is numbered row by row
 num_nodes, (rows, cols) = cfg["decode"]["num_nodes"], cfg["decode"]["node_grid"]
-mesh = mesh_positions(WAFER56)
-cell_to_node = {cell: nid for nid, cell in mesh.items()}
+cell_to_node = simulator_mesh(cols, rows)
 check(cell_to_node == row_major_cells(rows, cols),
-      f"data/Wafer56 is the {rows}x{cols} grid numbered row by row")
+      f"the simulator's Mesh {cols} {rows} is numbered row by row")
 
 generated = {}
 for section in ("decode", "prefill"):
@@ -56,7 +54,7 @@ for section in ("decode", "prefill"):
     try:
         cells = {nid: (nid % cols, nid // cols) for nid in range(num_nodes)}
         check_mapping(out, cells, cell_to_node)
-        check(True, f"{section}: identity placement lands on data/Wafer56's nodes")
+        check(True, f"{section}: identity placement lands on the simulator's mesh nodes")
     except AssertionError as e:
         check(False, f"{section}: mapping verification: {e}")
     with open(out) as fh:
