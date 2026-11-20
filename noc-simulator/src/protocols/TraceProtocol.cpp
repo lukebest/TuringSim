@@ -5,17 +5,25 @@
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <numeric>
 #include <sstream>
 #include <stdexcept>
 #include <unordered_map>
 
-TraceProtocol::TraceProtocol(const std::string &dagFile, const Graph &g,
+TraceProtocol::TraceProtocol(const std::string &dagFile,
+                             const std::string &mappingFile, const Graph &g,
                              const RoutingAlgorithmCreator &algoc,
                              const ArbiterCreator &arbc, Generator &, int repeat,
                              const std::string &resultsDirectory)
     : dagName(std::filesystem::path(dagFile).stem().string()),
       repeat(repeat), _algo(algoc(g)), _arb(arbc(*_algo)), sim(*_arb),
       metrics(sim.metrics) {
+    if (mappingFile.empty()) {
+        mapping.resize(g.n);
+        std::iota(mapping.begin(), mapping.end(), 0);
+    } else {
+        loadMapping(mappingFile);
+    }
     loadDag(dagFile);
     metrics.resultsDirectory = resultsDirectory;
     metrics.protName = getName();
@@ -25,6 +33,64 @@ std::string_view TraceProtocol::uidName(int id) const {
     const auto begin = static_cast<std::size_t>(uidOffsets[id]);
     const auto end = static_cast<std::size_t>(uidOffsets[id + 1]);
     return std::string_view(uidBytes.data() + begin, end - begin);
+}
+
+void TraceProtocol::loadMapping(const std::string &path) {
+    std::ifstream in(path);
+    if (!in.is_open())
+        throw std::runtime_error("TraceProtocol: cannot open mapping file " +
+                                 path);
+    auto fail = [&path](int lineNumber, const std::string &message) {
+        throw std::runtime_error("TraceProtocol: " + path + ":" +
+                                 std::to_string(lineNumber) + ": " + message);
+    };
+    auto toId = [](const std::string &s, int &id) {
+        const auto parsed = std::from_chars(s.data(), s.data() + s.size(), id);
+        return parsed.ec == std::errc{} && parsed.ptr == s.data() + s.size() &&
+               id >= 0;
+    };
+
+    std::vector<char> taken(sim.g.n, 0);
+    std::string line;
+    int lineNumber = 0;
+    bool header = false;
+    while (std::getline(in, line)) {
+        lineNumber++;
+        line = utils::trim(line);
+        if (line.empty())
+            continue;
+        if (!header) {
+            if (line != "logical,physical")
+                fail(lineNumber, "expected the header logical,physical");
+            header = true;
+            continue;
+        }
+        auto comma = line.find(',');
+        int logical = -1, physical = -1;
+        if (comma == std::string::npos ||
+            !toId(line.substr(0, comma), logical) ||
+            !toId(line.substr(comma + 1), physical))
+            fail(lineNumber, "expected <logical>,<physical> with "
+                             "non-negative integers: " + line);
+        if (physical >= sim.g.n)
+            fail(lineNumber, "physical node " + std::to_string(physical) +
+                                 " outside graph (" +
+                                 std::to_string(sim.g.n) + " nodes)");
+        if (logical >= (int)mapping.size())
+            mapping.resize(logical + 1, -1);
+        if (mapping[logical] != -1)
+            fail(lineNumber, "logical " + std::to_string(logical) +
+                                 " is mapped twice");
+        if (taken[physical]++)
+            fail(lineNumber, "physical node " + std::to_string(physical) +
+                                 " is used twice");
+        mapping[logical] = physical;
+    }
+    if (in.bad())
+        throw std::runtime_error("TraceProtocol: error reading mapping file " +
+                                 path);
+    if (!header)
+        fail(lineNumber, "expected the header logical,physical");
 }
 
 void TraceProtocol::loadDag(const std::string &path) {
@@ -62,9 +128,14 @@ void TraceProtocol::loadDag(const std::string &path) {
                 op.type = OpType::COMM;
                 int src = -1, dst = -1;
                 ss >> src >> dst;
-                if (src < 0 || src >= sim.g.n || dst < 0 || dst >= sim.g.n)
-                    throw std::runtime_error("TraceProtocol: COMM endpoint "
-                                             "outside graph: " + line);
+                auto placed = [&](int unit) {
+                    return 0 <= unit && unit < (int)mapping.size() &&
+                           mapping[unit] != -1;
+                };
+                if (!placed(src) || !placed(dst))
+                    throw std::runtime_error("TraceProtocol: COMM endpoint is "
+                                             "not mapped to a graph node: " +
+                                             line);
                 op.comm = {src, dst};
             } else if (type == "COMPUTE") {
                 op.type = OpType::COMPUTE;
@@ -204,7 +275,8 @@ void TraceProtocol::fireOp(int id) {
     op.fireCycle = currentCycle;
     switch (op.type) {
     case OpType::COMM: {
-        int pid = sim.generatePacket(op.comm.dst, op.comm.src);
+        int pid = sim.generatePacket(mapping[op.comm.dst],
+                                     mapping[op.comm.src]);
         if (pid >= (int)pidToOp.size())
             pidToOp.resize(pid + 1, -1);
         pidToOp[pid] = id;

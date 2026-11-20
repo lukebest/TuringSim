@@ -17,6 +17,8 @@
 // COMM ops become packets, COMPUTE ops are cycle timers, BARRIER ops are
 // zero-duration sync points. An op fires when all its predecessors completed
 // (so a successor of k packet ops waits for all k deliveries).
+// COMM endpoints are logical units, placed on topology nodes by an optional
+// mapping file (CSV "logical,physical"); without one, unit u is node u.
 class TraceProtocol : public Protocol {
   public:
     enum class OpType : std::uint8_t { COMM, COMPUTE, BARRIER };
@@ -40,7 +42,8 @@ class TraceProtocol : public Protocol {
     };
     static_assert(sizeof(Op) <= 32, "TraceProtocol operation record grew");
 
-    TraceProtocol(const std::string &dagFile, const Graph &g,
+    TraceProtocol(const std::string &dagFile, const std::string &mappingFile,
+                  const Graph &g,
                   const RoutingAlgorithmCreator &algoc,
                   const ArbiterCreator &arbc, Generator &gen, int repeat,
                   const std::string &resultsDirectory);
@@ -58,6 +61,7 @@ class TraceProtocol : public Protocol {
     }
 
   private:
+    void loadMapping(const std::string &path);
     void loadDag(const std::string &path);
     std::string_view uidName(int id) const;
     void fireOp(int id);
@@ -69,6 +73,10 @@ class TraceProtocol : public Protocol {
     std::unique_ptr<Arbiter> _arb;
     Simulator sim;
     Metrics &metrics;
+
+    // logical unit -> topology node (-1: not placed); the identity
+    // permutation when no mapping file is given
+    std::vector<int> mapping;
 
     std::vector<Op> ops;
     // Names are concatenated without terminators. Offsets delimit each name;

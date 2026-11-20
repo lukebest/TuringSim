@@ -120,16 +120,18 @@ SimulationConfig::SimulationConfig(
                         resultsDirectory);
                 });
         } else if (token == "TraceProtocol") {
-            std::string dagFile;
-            stream >> dagFile;
+            std::string dagFile, mappingFile;
+            stream >> dagFile >> mappingFile;
             dagFile = resolve(dagFile);
+            if (!mappingFile.empty())
+                mappingFile = resolve(mappingFile);
             protocolCreators.push_back(
-                [dagFile](const Graph &g,
-                          const RoutingAlgorithmCreator &algoc,
-                          const ArbiterCreator &arbc, Generator &gen,
-                          int repeat, const std::string &resultsDirectory) {
+                [dagFile, mappingFile](
+                    const Graph &g, const RoutingAlgorithmCreator &algoc,
+                    const ArbiterCreator &arbc, Generator &gen, int repeat,
+                    const std::string &resultsDirectory) {
                     return std::make_unique<TraceProtocol>(
-                        dagFile, g, algoc, arbc, gen, repeat,
+                        dagFile, mappingFile, g, algoc, arbc, gen, repeat,
                         resultsDirectory);
                 });
         } else if (token == "FabricProtocol") {

@@ -41,7 +41,7 @@ each graph.
 
 | Category | Tokens |
 |----------|--------|
-| Protocols | `RequestProtocol` · `ReqRepProtocol <nSims> <t0> <t1> <t2> <t3>` · `CHIProtocol` · `TraceProtocol <dagFile>` · `CollectiveProtocol <file> <addCycles>` (transactions `id, opid, nodes, flit, tags, dependencies`: `send a b` is a packet from `a` to `b`; `add n` takes `addCycles` at `n`, one at a time per node, or no time with 0; use with `NoOpGenerator`) · `FabricProtocol key=value...` |
+| Protocols | `RequestProtocol` · `ReqRepProtocol <nSims> <t0> <t1> <t2> <t3>` · `CHIProtocol` · `TraceProtocol <dagFile> [<mappingFile>]` · `CollectiveProtocol <file> <addCycles>` (transactions `id, opid, nodes, flit, tags, dependencies`: `send a b` is a packet from `a` to `b`; `add n` takes `addCycles` at `n`, one at a time per node, or no time with 0; use with `NoOpGenerator`) · `FabricProtocol key=value...` |
 | Graphs | `Mesh <X> <Y>` · `Torus <X> <Y>` · `Graph <file>` · `TileGraph <file> <n> <m>` · `MultiRing <system.cfg>` |
 | Routing | `DijkstraRouting` · `BestEffortXYRouting [XY\|YX]` · `DijkstraRoutingPropagateQueueSize <maxDepth>` · `DijkstraRoutingPropagateDeflectionValues <maxDepth>` · `DijkstraRoutingThresholdPropagation <ints...>` |
 | Arbiters | `MinimumAverageArbiter` · `DirectionalArbiter <order>` |
@@ -50,7 +50,7 @@ each graph.
 | Generators (none) | `NoOpGenerator` (no traffic; use with `TraceProtocol`, `CollectiveProtocol`, or `FabricProtocol` on a grid) |
 | Other | `numRepeats <k>` (default 0; seed = `42 + repeat`) |
 
-File paths (`Graph`, `TileGraph`, `TraceProtocol`, `CollectiveProtocol`) are relative to `--data`. `Graph`/`TileGraph` read topology files (see [Topology files](#topology-files)). `MultiRing` system files are paths as written.
+File paths (`Graph`, `TileGraph`, `TraceProtocol` and its optional mapping file, `CollectiveProtocol`) are relative to `--data`. `Graph`/`TileGraph` read topology files (see [Topology files](#topology-files)). `MultiRing` system files are paths as written.
 
 ## Topology files
 
