@@ -7,7 +7,7 @@
 #   - deadlock: ">>> RUNNING" printed, but no statistics file written
 #     (writeMetrics never reached)
 # Copied from integration/node_level/tests/protocol/test_errors.py
-# (core-level copy; runs on the small mapper-generated core graph).
+# (core-level copy; runs on data/Mesh4x4 with the mapper's small core placement).
 import glob
 import json
 import os

@@ -6,7 +6,6 @@
 # Optional: name = "my_run" (default name omits bsz/lengths; same name overwrites).
 # Optional: outdir = "..." (default: run's wse_wg/out; generation replaces nodes/graph/).
 skip_generation = false   # true: reuse WSE output with a matching manifest
-skip_mapper     = false   # true: reuse the existing NoC graph
 skip_mapping    = false   # true: reuse map_opt/mapping.json (requires enabled=true)
 
 [workload]

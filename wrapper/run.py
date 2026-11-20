@@ -11,10 +11,13 @@ Every run creates/overwrites one folder per parameter tuple, split by level:
     ├── wse_wg/in/system.json + wse_wg/out/{nodes/,graph/[,traces/], manifest}
     ├── adapter/*.dag                     (TraceProtocol line gets this absolute path)
     ├── map_opt/mapping.json              (optimized node/core placement)
-    ├── mapper/Wafer{N} | Cores{N*36}     (Graph line gets this absolute path)
+    ├── mapper/mapping.csv                (unit -> NoC node; TraceProtocol's 2nd argument)
     ├── noc_sim/in/config.txt + noc_sim/out/{statistics_*,trace_timing_*,
     │                                        trace_validation_*,logs/}
     └── wrapper.log                       (append-only live console transcript)
+
+The NoC topology is the standard mesh noc-simulator/data/Wafer{N} | Cores{N*36}
+(Graph line gets its absolute path); the mapper only places units on its nodes.
 
 core_level runs WG stage 2 (generate_traces) inside the generate stage and uses
 the integration/core_level/ tools; node_level behavior is unchanged.
@@ -66,6 +69,23 @@ class ConfigError(Exception):
     pass
 
 
+def _check_standard_topology(path: Path, rows: int, cols: int) -> None:
+    """The standard NoC topology must be the rows x cols mesh the mapper assumes."""
+    if not path.is_file():
+        raise ConfigError(f"no standard NoC topology for this grid: {path} does not exist")
+    # WARNING: the mapper numbers mesh nodes row by row (id = y * cols + x)
+    expected = {(x, y): y * cols + x for y in range(rows) for x in range(cols)}
+    found = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        fields = line.split()
+        if fields and fields[0] == "node":
+            kv = dict(field.split("=", 1) for field in fields[1:])
+            found[(int(kv["x"]), int(kv["y"]))] = int(kv["id"])
+    if found != expected:
+        raise ConfigError(f"{path} is not the {rows}x{cols} mesh numbered row by row "
+                          "(id = y * cols + x) that the mapper assumes")
+
+
 def _routing_ok(entry: str) -> bool:
     t = entry.split()
     if not t:
@@ -114,7 +134,6 @@ def load_and_validate(path: Path) -> dict:
 
     # --- run ---
     skip_generation = bool(get("run", "skip_generation"))
-    skip_mapper = bool(get("run", "skip_mapper"))
     skip_mapping = bool(get("run", "skip_mapping", required=False, default=False))
     level = get("run", "level", required=False, default="node_level")
     if level not in LEVELS:
@@ -352,12 +371,16 @@ def load_and_validate(path: Path) -> dict:
     if level == "node_level":
         graph_name = f"Wafer{num_nodes}"
         dag_name = f"wafer{num_nodes}_{iter_file}" + (f"_bpp{bpp}" if bpp else "") + ".dag"
+        mesh_rows, mesh_cols = grid
     else:
         graph_name = f"Cores{num_units}"
         dag_name = f"cores{num_units}_{iter_file}" + (f"_bpp{bpp}" if bpp else "") + ".dag"
+        core_rows, core_cols = FIXED_SYSTEM["core_grid"]
+        mesh_rows, mesh_cols = grid[0] * core_rows, grid[1] * core_cols
+    _check_standard_topology(NOC / "data" / graph_name, mesh_rows, mesh_cols)
     return {
         "level": level, "run_name": run_name, "run_dir": run_dir, "level_dir": level_dir,
-        "skip_generation": skip_generation, "skip_mapper": skip_mapper,
+        "skip_generation": skip_generation,
         "skip_mapping": skip_mapping,
         "mapping_enabled": mapping_enabled, "mapping_params": mapping,
         "mapping_profiles": mapping_profiles, "mapping_traffic_mode": traffic_mode,
@@ -368,7 +391,8 @@ def load_and_validate(path: Path) -> dict:
         "iteration": iteration, "iter_file": iter_file, "iter_phase": iter_phase,
         "grid": grid, "num_nodes": num_nodes, "num_units": num_units,
         "phases": phases, "moe_comm": moe_comm,
-        "graph_name": graph_name, "graph_path": level_dir / "mapper" / graph_name,
+        "graph_name": graph_name, "graph_path": NOC / "data" / graph_name,
+        "mapping_csv": level_dir / "mapper" / "mapping.csv",
         "bpp": bpp, "mac_rate": mac_rate, "elem_rate": elem_rate,
         "core_gemm_rate": core_gemm_rate, "core_elem_rate": core_elem_rate,
         "core_trace_layers": core_trace_layers,
@@ -457,8 +481,7 @@ def prepare_run_artifacts(p: dict) -> None:
         targets["wse_wg"] = level_dir / "wse_wg"
     if not p["mapping_enabled"] or not p["skip_mapping"]:
         targets["map_opt"] = level_dir / "map_opt"
-    if not p["skip_mapper"]:
-        targets["mapper"] = level_dir / "mapper"
+    targets["mapper"] = level_dir / "mapper"            # map always runs
 
     cleared = [name for name, path in targets.items()
                if _clear_run_artifact(path, level_dir)]
@@ -933,24 +956,7 @@ def stage_generate(p: dict) -> None:
 
 
 def stage_map(p: dict) -> None:
-    graph_path = p["graph_path"]
-    if p["skip_mapper"]:
-        if not graph_path.is_file():
-            raise StageError(f"[map] skip_mapper=true but {graph_path} does not exist - "
-                             "run once without skip_mapper")
-        if p["level"] == "core_level":
-            cmd = [sys.executable, str(INTEGRATION_CORE / "topology_mapper.py"),
-                   "--system_config", str(p["system_json"]), "--section", p["iter_phase"],
-                   "--out", str(graph_path), "--check_reuse"]
-            if p["mapping_enabled"]:
-                cmd += ["--mapping", str(p["mapping_path"])]
-            r = subprocess.run(cmd, capture_output=True, text=True)
-            if r.returncode:
-                raise StageError(f"[map] core graph reuse rejected:\n{r.stdout}{r.stderr}")
-        print(f"[map] SKIPPED (skip_mapper=true): reusing {graph_path.relative_to(REPO)}")
-        return
-    tmp = graph_path.parent / (p["graph_name"] + ".tmp")
-    graph_path.parent.mkdir(parents=True, exist_ok=True)
+    out = p["mapping_csv"]
     if p["mapping_enabled"] and not p["mapping_path"].is_file():
         raise StageError(f"[map] mapping_opt.enabled=true but {p['mapping_path']} is missing - "
                          "the optimize stage must run first")
@@ -959,34 +965,21 @@ def stage_map(p: dict) -> None:
                "--system_config", str(p["system_json"]),
                "--section", p["iter_phase"],
                "--mode", "internode",
-               "--out", str(tmp)]
+               "--out", str(out)]
     else:
         cmd = [sys.executable, str(INTEGRATION_CORE / "topology_mapper.py"),
                "--system_config", str(p["system_json"]),
                "--section", p["iter_phase"],
-               "--out", str(tmp)]
-        cmd += ["--manifest_path", str(tmp) + ".mapping_manifest.json"]
+               "--out", str(out)]
     if p["mapping_enabled"]:
         cmd += ["--mapping", str(p["mapping_path"])]
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode != 0:
         raise StageError(f"[map] topology_mapper failed:\n{r.stdout}{r.stderr}")
-    new = tmp.read_bytes()
-    if graph_path.is_file() and graph_path.read_bytes() == new:
-        tmp.unlink()
-        print(f"[map] {p['graph_name']} already up to date (byte-identical)")
-    else:
-        if p["level"] == "core_level":
-            tmp.replace(graph_path)
-        else:
-            graph_path.write_bytes(new)
-            tmp.unlink()
-        size = (f"{p.get('num_units', p['num_nodes'])} core/bank units"
-                if p["level"] == "core_level" else f"{p['num_nodes']} nodes")
-        print(f"[map] wrote {graph_path.relative_to(REPO)} ({size}, node grid {p['grid']})")
-    if p["level"] == "core_level":
-        Path(str(tmp) + ".mapping_manifest.json").replace(
-            Path(str(graph_path) + ".mapping_manifest.json"))
+    size = (f"{p.get('num_units', p['num_nodes'])} core/bank units"
+            if p["level"] == "core_level" else f"{p['num_nodes']} nodes")
+    print(f"[map] wrote {out.relative_to(REPO)} ({size} on "
+          f"{p['graph_path'].relative_to(REPO)}, node grid {p['grid']})")
 
 
 def stage_adapt(p: dict) -> None:
@@ -1074,7 +1067,7 @@ def stage_optimize(p: dict) -> None:
 
 def stage_noc(p: dict) -> None:
     sim = ensure_simulator_built(p, force=p.get("build_sim", False))
-    lines = [f"TraceProtocol {p['dag_path'].as_posix()}",
+    lines = [f"TraceProtocol {p['dag_path'].as_posix()} {p['mapping_csv'].as_posix()}",
              f"Graph {p['graph_path'].as_posix()}",  # absolute, so --data does not affect them
              *p["routing"], *p["arbiters"],
              f"numRepeats {p['num_repeats']}",
@@ -1382,7 +1375,7 @@ def print_plan(p: dict) -> None:
     combos = [(r, a) for r in p["routing"] for a in p["arbiters"]]
     stages = [("generate", p["skip_generation"]), ("adapt", False),
               ("optimize", p["skip_mapping"] or not p["mapping_enabled"]),
-              ("map", p["skip_mapper"]), ("noc", False), ("validate", False)]
+              ("map", False), ("noc", False), ("validate", False)]
     print(f"=== RUN PLAN: {p['run_name']} ({p['level']}) ===")
     print("Stages:   " + " -> ".join(f"{n}{' [SKIP]' if s else ''}" for n, s in stages))
     if p["level"] == "core_level":
@@ -1415,7 +1408,8 @@ def print_plan(p: dict) -> None:
               f"-> {p['mapping_path'].relative_to(WRAPPER)}")
     else:
         print("Mapping:  disabled (identity placement)")
-    print(f"Mapper:   {p['graph_path'].relative_to(WRAPPER)}")
+    print(f"Mapper:   {p['mapping_csv'].relative_to(WRAPPER)} on "
+          f"{p['graph_path'].relative_to(REPO)}")
     if p["level"] == "node_level":
         print(f"Adapter:  bpp={p['bpp']} mac_rate={p['mac_rate']} elem_rate={p['elem_rate']} "
               f"-> {p['dag_path'].relative_to(WRAPPER)}")

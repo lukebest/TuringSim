@@ -127,7 +127,7 @@ CONNECTIONS = (
                ('map_opt/mapping.json',), (670, 680), source='optimizer', target='mapper',
                label_lines=('map_opt/', 'mapping.json')),
     Connection('topology', ((1190, 780), (1420, 780)),
-               ('mapper/Cores<N>',), (1220, 752), source='mapper', target='simulator'),
+               ('mapper/mapping.csv',), (1220, 752), source='mapper', target='simulator'),
     Connection('simulator-config', ((1240, 835), (1420, 835)),
                ('config.txt',), (1260, 808), target='simulator'),
     Connection('simulator-results', ((1760, 760), (1990, 760)),

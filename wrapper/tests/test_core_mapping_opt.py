@@ -77,12 +77,13 @@ def plan(tmp_path, monkeypatch):
     sibling.mkdir()
     (sibling / "keep").write_text("unchanged")
     return {"level": "core_level", "mapping_enabled": True, "skip_mapping": False,
-            "skip_mapper": False, "mapping_params": {"beam": 4, "top_k": 2,
+            "mapping_params": {"beam": 4, "top_k": 2,
                 "sa_iters": 20, "compact_factor": 1.2, "se_weight": 1, "seed": 42,
                 "core_rounds": 2, "core_swaps_per_node": 10},
             "mapping_path": level / "map_opt" / "mapping.json", "dag_path": dag,
             "system_json": system, "iter_phase": "decode", "graph_name": "Cores4",
-            "graph_path": level / "mapper" / "Cores4", "num_nodes": 1, "grid": [1, 1]}
+            "graph_path": tmp_path / "noc-simulator" / "data" / "Cores4",
+            "mapping_csv": level / "mapper" / "mapping.csv", "num_nodes": 1, "grid": [1, 1]}
 
 
 def test_real_wrapper_stages_reuse_isolation_and_staleness(plan):
@@ -91,27 +92,25 @@ def test_real_wrapper_stages_reuse_isolation_and_staleness(plan):
     doc = json.loads(plan["mapping_path"].read_text())
     assert doc["search"]["cost_final"] < doc["search"]["cost_identity"]
     assert (plan["mapping_path"].parents[1].parent / "node_level" / "keep").read_text() == "unchanged"
-    before = plan["mapping_path"].read_bytes(), plan["graph_path"].read_bytes()
-    plan.update(skip_mapping=True, skip_mapper=True)
+    before = plan["mapping_path"].read_bytes(), plan["mapping_csv"].read_bytes()
+    plan.update(skip_mapping=True)
     run.stage_optimize(plan)
     run.stage_map(plan)
-    assert before == (plan["mapping_path"].read_bytes(), plan["graph_path"].read_bytes())
+    assert before == (plan["mapping_path"].read_bytes(), plan["mapping_csv"].read_bytes())
     plan["dag_path"].write_text("OP a COMM 0 2\n")
     with pytest.raises(run.StageError, match="core mapping failed"):
         run.stage_optimize(plan)
 
 
-def test_disabled_mapping_cannot_reuse_optimized_graph(plan):
+def test_disabled_mapping_writes_the_identity_placement(plan):
+    identity = "logical,physical\n0,0\n1,1\n2,2\n3,3\n"  # one node of 2x2 cores
     run.stage_optimize(plan)
     run.stage_map(plan)
-    plan.update(mapping_enabled=False, skip_mapper=True)
+    assert plan["mapping_csv"].read_text() != identity
+    plan.update(mapping_enabled=False)
     run.stage_optimize(plan)
-    with pytest.raises(run.StageError, match="reuse rejected"):
-        run.stage_map(plan)
-    plan["skip_mapper"] = False
     run.stage_map(plan)
-    plan["skip_mapper"] = True
-    run.stage_map(plan)
+    assert plan["mapping_csv"].read_text() == identity
 
 
 def test_node_optimizer_arguments_unchanged(plan, monkeypatch):

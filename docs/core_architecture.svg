@@ -111,10 +111,10 @@
     </text>
   </g>
   <g id="topology" data-kind="file-flow" data-source="mapper" data-target="simulator" data-branch-of="">
-    <title>mapper/Cores&lt;N&gt;</title>
+    <title>mapper/mapping.csv</title>
     <polyline points="1190,780 1420,780" fill="none" stroke="#5b7088" stroke-width="2.3" stroke-linejoin="round" marker-end="url(#arrow-line)" />
     <text x="1220" y="752" fill="#5b7088" font-size="17" font-weight="400" font-family="DejaVu Sans Mono, monospace">
-      <tspan x="1220" dy="0">mapper/Cores&lt;N&gt;</tspan>
+      <tspan x="1220" dy="0">mapper/mapping.csv</tspan>
     </text>
   </g>
   <g id="simulator-config" data-kind="file-flow" data-source="" data-target="simulator" data-branch-of="">

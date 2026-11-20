@@ -15,7 +15,6 @@ name = "ex_decode_allgather"
 # outdir      = advanced: where WSE CSVs live; default wrapper/generated/wse_output
 #             (generate_nodes WIPES <outdir>/nodes and <outdir>/graph on startup)
 skip_generation = false   # true: reuse existing CSVs under generated/wse_output (saves 4-40+ min)
-skip_mapper     = false   # true: reuse existing noc-simulator/data/Wafer{num_nodes}
 
 [workload]
 model_config = "deepseekv3"   # deepseekv3 | llama3   (resolved to wse-workload-generator/configs/<name>.json)

@@ -4,7 +4,6 @@
 [run]
 level = "node_level"
 skip_generation = false
-skip_mapper     = false
 skip_mapping    = false
 
 [workload]

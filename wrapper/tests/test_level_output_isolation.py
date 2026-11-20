@@ -23,9 +23,11 @@ def test_all_default_output_paths_belong_to_selected_level(tmp_path, monkeypatch
     plan = wrapper_run.load_and_validate(_config(tmp_path, level))
     expected = tmp_path / "runs" / "deepseekv3_decode0_alltoall_bpp0" / level
     assert plan["level_dir"] == expected
-    for key in ("outdir", "system_json", "dag_path", "mapping_path", "graph_path",
+    for key in ("outdir", "system_json", "dag_path", "mapping_path", "mapping_csv",
                 "noc_in_dir", "results_dir"):
         assert plan[key].is_relative_to(expected), key
+    standard = {"node_level": "Wafer56", "core_level": "Cores2016"}[level]
+    assert plan["graph_path"] == wrapper_run.NOC / "data" / standard
 
 
 def test_missing_level_defaults_to_node_level(tmp_path, monkeypatch):

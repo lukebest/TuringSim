@@ -1,7 +1,7 @@
 """Regression guards for TraceProtocol's compact dependency loader.
 
 Use --simulator and --named-only to check a pre-numeric-format binary.
-Fixtures use the mapper's small core graph and never touch
+Fixtures use data/Mesh4x4 with the mapper's small core placement and never touch
 the wrapper's saved run artifacts.
 """
 import argparse

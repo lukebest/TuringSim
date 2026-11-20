@@ -18,7 +18,6 @@ def _plan(level_dir: Path, **overrides) -> dict:
         "level_dir": level_dir,
         "skip_generation": False,
         "skip_mapping": False,
-        "skip_mapper": False,
         "mapping_enabled": True,
     }
     plan.update(overrides)
@@ -67,12 +66,11 @@ def test_skip_flags_preserve_only_the_explicitly_reused_artifacts(tmp_path):
         level_dir,
         skip_generation=True,
         skip_mapping=True,
-        skip_mapper=True,
     ))
 
     assert (level_dir / "wse_wg" / "old-artifact").is_file()
     assert (level_dir / "map_opt" / "old-artifact").is_file()
-    assert (level_dir / "mapper" / "old-artifact").is_file()
+    assert not (level_dir / "mapper").exists()  # the mapping CSV is always rewritten
     assert not (level_dir / "adapter").exists()
     assert not (level_dir / "noc_sim" / "old-artifact").exists()
     assert not (level_dir / "noc_sim" / "in").exists()
@@ -90,13 +88,12 @@ def test_disabled_mapping_clears_an_old_mapping_even_when_skip_mapping_is_set(tm
         level_dir,
         skip_generation=True,
         skip_mapping=True,
-        skip_mapper=True,
         mapping_enabled=False,
     ))
 
     assert not (level_dir / "map_opt").exists()
     assert (level_dir / "wse_wg").is_dir()
-    assert (level_dir / "mapper").is_dir()
+    assert not (level_dir / "mapper").exists()
 
 
 def test_dry_run_does_not_clear_stage_artifacts(tmp_path, monkeypatch):

@@ -71,9 +71,9 @@ def test_adapter_to_simulator_numeric_replay_is_byte_identical(tmp_path):
     system = tmp_path / "system.json"
     system.write_text(json.dumps({"decode": {
         "num_nodes": 2, "node_grid": [1, 2], "core_grid": [1, 2]}}))
-    graph = tmp_path / "Cores4"
+    mapping = tmp_path / "mapping.csv"  # 4 units on the built-in flat 1x4 Mesh
     subprocess.run([sys.executable, str(ROOT / "integration/core_level/topology_mapper.py"),
-                    "--system_config", str(system), "--out", str(graph)], check=True,
+                    "--system_config", str(system), "--out", str(mapping)], check=True,
                    capture_output=True)
     results = []
     for index, dag in enumerate(pair):
@@ -84,7 +84,7 @@ def test_adapter_to_simulator_numeric_replay_is_byte_identical(tmp_path):
         replay_dag.write_bytes(dag.read_bytes())
         (work / "results").mkdir()
         (work / "config.txt").write_text(
-            f"TraceProtocol {replay_dag}\nGraph {graph}\nDijkstraRouting\n"
+            f"TraceProtocol {replay_dag} {mapping}\nMesh 4 1\nDijkstraRouting\n"
             "MinimumAverageArbiter\nnumRepeats 1\nNoOpGenerator\n")
         completed = subprocess.run([str(simulator), "--config", str(work / "config.txt"), "--data", str(work), "--results-dir", str(work / "results")],
                                    cwd=work, env=dict(os.environ, OMP_NUM_THREADS="1"),
