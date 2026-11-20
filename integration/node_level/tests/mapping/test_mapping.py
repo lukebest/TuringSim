@@ -8,8 +8,8 @@ Synthetic, self-contained (no WG fixture needed):
   3. packing + assignment validity: disjoint footprints covering the grid, bijection
   4. end-to-end CLI on a synthetic clustered DAG: determinism (same seed -> identical
      mapping.json) and optimized cost < identity cost
-  5. mapper: identity output identical to Wafer56 after newline normalization;
-     --mapping output fully verified by graph_check + coordinates match mapping.json
+  5. mapper: identity and --mapping CSVs place every node on the standard mesh node
+     at its cell (data/Wafer56, data/Mesh4x4), verified by mapping_check
 Run from anywhere:  python tests/mapping/test_mapping.py
 """
 import json
@@ -25,7 +25,7 @@ REPO = os.path.join(INTEG, "..")                   # workspace root
 sys.path.insert(0, NODE)
 sys.path.insert(0, os.path.join(NODE, "tests", "mapper"))
 import mapping_optimizer as mo  # noqa: E402
-from graph_check import derive_convention, check_graph  # noqa: E402
+from mapping_check import check_mapping, mesh_positions  # noqa: E402
 
 MAPPER = os.path.join(NODE, "topology_mapper.py")
 OPT = os.path.join(NODE, "mapping_optimizer.py")
@@ -226,82 +226,33 @@ check("SE" in t and '#c00000' in t, "SVG: shared-expert copies marked with red b
 
 # --------------------------------------------------------------------- 5. mapper
 
-print("5. mapper: identity backward-compat + --mapping graph validity")
-ident_out = os.path.join(TMP, "Wafer56_ident")
+print("5. mapper: identity and --mapping placements on the standard meshes")
+with open(REAL_SYS, encoding="utf-8") as fh:
+    real = json.load(fh)["decode"]
+real_rows, real_cols = real["node_grid"]
+ident_out = os.path.join(TMP, "Wafer56_ident.csv")
 r = subprocess.run([sys.executable, MAPPER, "--system_config", REAL_SYS,
                     "--out", ident_out], capture_output=True, text=True)
 check(r.returncode == 0, "identity mapper run (real system.json) exits clean")
-with open(ident_out, "rb") as fh:
-    ident_bytes = fh.read()
-with open(REPO_WAFER56, "rb") as fh:
-    repo_bytes = fh.read()
-check(ident_bytes.replace(b"\r\n", b"\n") == repo_bytes.replace(b"\r\n", b"\n"),
-      "identity output matches checked-in Wafer56 (LF/CRLF normalized)")
+try:
+    check_mapping(ident_out,
+                  {nid: (nid % real_cols, nid // real_cols) for nid in range(real["num_nodes"])},
+                  {cell: nid for nid, cell in mesh_positions(REPO_WAFER56).items()})
+    check(True, "identity mapping puts every WSE node on data/Wafer56's node at its cell")
+except AssertionError as e:
+    check(False, f"identity mapping verification: {e}")
 
-mapped_out = os.path.join(TMP, "Wafer16_mapped")
+mapped_out = os.path.join(TMP, "Wafer16_mapped.csv")
 r = subprocess.run([sys.executable, MAPPER, "--system_config", sys_cfg,
                     "--mapping", outs[0], "--out", mapped_out],
                    capture_output=True, text=True)
 check(r.returncode == 0, "mapper --mapping run exits clean"
       + ("" if r.returncode == 0 else f" ({r.stderr.strip()[-300:]})"))
-conv = derive_convention(MESH44)
-
-
-def check_mapped_graph(path, num_nodes, rows, cols, node_type, conv, positions):
-    """Independent check of a mapped graph: coordinates follow `positions` (any
-    bijection onto the grid), edges follow the derived port convention with reverses,
-    and the link set is exactly the full grid adjacency."""
-    import graph_check
-    head, nodes, edges = graph_check._parse(path)
-    n, max_x, max_y = head
-    assert n == num_nodes, f"HeadLine nodes {n} != {num_nodes}"
-    assert (max_x, max_y) == (cols - 1, rows - 1), "bad HeadLine max"
-    assert set(nodes) == set(range(num_nodes)), "node ids != 0..N-1"
-    at = {}
-    for nid, (x, y, t) in nodes.items():
-        assert t == node_type, f"node {nid}: type {t} != {node_type}"
-        assert 0 <= x <= max_x and 0 <= y <= max_y, f"node {nid} out of bounds"
-        assert (x, y) == tuple(positions[nid]), \
-            f"node {nid} at ({x},{y}) != mapping {tuple(positions[nid])}"
-        at[(x, y)] = nid
-    assert len(at) == num_nodes, "coordinates are not a bijection onto the grid"
-    rev = {d: rd for d, (dx, dy) in conv.items()
-           for rd, (rx, ry) in conv.items() if (rx, ry) == (-dx, -dy)}
-    edge_set = set(edges)
-    assert len(edge_set) == len(edges), "duplicate EdgeLines"
-    adj = set()
-    for a, d, b in edge_set:
-        ax, ay, _ = nodes[a]
-        bx, by, _ = nodes[b]
-        assert (bx - ax, by - ay) == conv[d], f"edge {a} {d} {b}: delta != convention"
-        assert (b, rev[d], a) in edge_set, f"edge {a} {d} {b}: reverse missing"
-        adj.add((min(a, b), max(a, b)))
-    expected_adj = set()
-    for y in range(rows):
-        for x in range(cols):
-            if x + 1 < cols:
-                expected_adj.add((min(at[(x, y)], at[(x + 1, y)]),
-                                  max(at[(x, y)], at[(x + 1, y)])))
-            if y + 1 < rows:
-                expected_adj.add((min(at[(x, y)], at[(x, y + 1)]),
-                                  max(at[(x, y)], at[(x, y + 1)])))
-    assert adj == expected_adj, (f"link set mismatch: missing {sorted(expected_adj - adj)[:3]}, "
-                                 f"extra {sorted(adj - expected_adj)[:3]}")
-    return n, len(adj)
-
-
 try:
-    nn, links = check_mapped_graph(mapped_out, 16, 4, 4, "MeshCore", conv, pos)
-    check(links == 3 * 4 + 4 * 3, f"mapped graph fully verified ({nn} nodes, {links} links)")
+    check_mapping(mapped_out, pos, {cell: nid for nid, cell in mesh_positions(MESH44).items()})
+    check(True, "--mapping CSV puts every node on data/Mesh4x4's node at its mapping.json cell")
 except AssertionError as e:
-    check(False, f"mapped graph verification: {e}")
-nodelines = {}
-with open(mapped_out, encoding="utf-8") as fh:
-    for line in fh:
-        p = line.split()
-        if p and p[0] == "NodeLine":
-            nodelines[int(p[1])] = (int(p[2]), int(p[3]))
-check(nodelines == pos, "mapped NodeLine coordinates == mapping.json positions")
+    check(False, f"mapped mapping verification: {e}")
 
 # bad mappings must fail loudly
 bad = os.path.join(TMP, "bad_mapping.json")
@@ -310,7 +261,7 @@ bm["positions"]["0"] = bm["positions"]["1"]  # duplicate cell -> not a bijection
 with open(bad, "w", encoding="utf-8") as fh:
     json.dump(bm, fh)
 r = subprocess.run([sys.executable, MAPPER, "--system_config", sys_cfg,
-                    "--mapping", bad, "--out", os.path.join(TMP, "bad_out")],
+                    "--mapping", bad, "--out", os.path.join(TMP, "bad_out.csv")],
                    capture_output=True, text=True)
 check(r.returncode != 0 and "bijection" in (r.stdout + r.stderr),
       "non-bijective mapping rejected with a clear error")

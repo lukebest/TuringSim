@@ -18,9 +18,9 @@ Search (all deterministic, seeded):
   refine    simulated annealing         - pair swaps with O(degree) incremental deltas,
                                           budget split across the top-K constructions
 
-Output: mapping.json, consumed by topology_mapper.py --mapping. Only NodeLine
-coordinates change; NoC node id stays == WSE node id, so the DAG, adapter, protocol,
-and simulator engine are untouched.
+Output: mapping.json, consumed by topology_mapper.py --mapping, which turns it into
+the mapping CSV TraceProtocol reads. The DAG keeps WSE node ids and the NoC topology
+stays the standard mesh, so the adapter and the simulator engine are untouched.
 
 Run from anywhere:  python mapping_optimizer.py --dag <dag> [--system_config ...]
 """
