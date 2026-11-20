@@ -7,10 +7,25 @@
 #include <cmath>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
 class Graph;
+
+// A node or link as a topology record describes it; fields left unset by a
+// record keep the defaults.
+struct NodeRecord {
+    int id = -1, x = -1, y = -1;
+    std::optional<utils::NodeType> role;
+    int ejectionLatency = 1;
+};
+
+struct LinkRecord {
+    int from = -1, to = -1;
+    utils::Direction direction = utils::None;
+    int latency = 1;
+};
 
 using GraphCreator = std::function<std::unique_ptr<Graph>()>;
 
@@ -32,7 +47,12 @@ class Graph {
     std::vector<utils::NodeType> nodeType;
     std::vector<int> ejectionLatency;
     std::vector<std::array<int, 4>> adjacencyList;
+    std::vector<std::array<int, 4>> linkLatency;
     std::vector<std::vector<int>> areConnected;
+
+    // The topology file's default lines applied to the built-in defaults.
+    NodeRecord nodeDefaults;
+    LinkRecord linkDefaults;
 
     std::vector<int> cores, memoryControllers;
 
@@ -44,16 +64,11 @@ class Graph {
 
     virtual std::string getName() const { return name; }
 
-    // `id` is passed as an argument to keep consistency with the topology file
-    // generated
-    int addNode(int id, int x, int y, utils::NodeType type);
+    // Add a node or link to the sized vectors; throw if it does not fit.
+    int addNode(const NodeRecord &node);
+    void addLink(const LinkRecord &link);
 
     void writeToFile(const std::string &resultsDirectory);
-
-    inline void addDirectedLink(int x, utils::Direction dir, int y) {
-        adjacencyList[x][dir] = y;
-        areConnected[x][y] = 1;
-    };
 
     inline bool canUTurn(int x) const {
         return nodeType[x] == utils::NodeType::UTurnRouter ||

@@ -58,7 +58,8 @@ DijkstraRouting::DijkstraRouting(const Graph &g) : RoutingAlgorithm(g), g(g) {
                 if (!isValidMovement(z, zDir, opposite(xDir)))
                     continue;
 
-                int newDist = dist + 1;
+                // the step crosses the link z -> x
+                int newDist = dist + g.linkLatency[z][opposite(xDir)];
                 int newX = z;
                 auto newDir = zDir;
 
@@ -91,9 +92,9 @@ DijkstraRouting::DijkstraRouting(const Graph &g) : RoutingAlgorithm(g), g(g) {
                     if (neigh == -1)
                         continue;
 
-                    pureDistance[x][y] =
-                        std::min(pureDistance[x][y],
-                                 1 + distance[y][neigh][opposite(dir)]);
+                    pureDistance[x][y] = std::min(
+                        pureDistance[x][y],
+                        g.linkLatency[x][dir] + distance[y][neigh][opposite(dir)]);
                 }
             }
         }
@@ -147,8 +148,11 @@ std::array<int, 4> DijkstraRouting::getPreferences(const Packet &packet,
                              dir))
             continue;
 
+        // Plus the link to neigh beyond its first cycle, so graphs with
+        // 1-cycle links keep pure hop counts.
+        int rest = distance[packet.destination][neigh][utils::opposite(dir)];
         preferences[dir] =
-            distance[packet.destination][neigh][utils::opposite(dir)];
+            rest == utils::INF ? rest : rest + g.linkLatency[node][dir] - 1;
     }
     return preferences;
 }

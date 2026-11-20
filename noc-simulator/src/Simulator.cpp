@@ -17,6 +17,13 @@ Simulator::Simulator(Arbiter &arb)
     ejecting.resize(*std::max_element(g.ejectionLatency.begin(),
                                       g.ejectionLatency.end()) +
                     1);
+
+    // A packet never arrives more than the longest link ahead.
+    int longestLink = 1;
+    for (auto &latencies : g.linkLatency)
+        for (auto latency : latencies)
+            longestLink = std::max(longestLink, latency);
+    onLinks.resize(longestLink);
 }
 
 int Simulator::generatePacket(int destination, int source) {
@@ -30,6 +37,7 @@ int Simulator::generatePacket(int destination, int source) {
     injectionCycle.push_back(-1);
     deliveryCycle.push_back(-1);
     deflections.push_back(0);
+    onLink.push_back(0);
 
     generatedPackets++;
     metrics.totalPackets++;
@@ -121,6 +129,8 @@ void Simulator::step() {
     // 2. Route Packets
     // 2.1. Move all packets entering routers to exiting routers
     for (int pid : activePackets) {
+        if (onLink[pid])
+            continue;
         int node = currentNode[pid];
 
         // if the size is 0, the packet was already moved
@@ -155,7 +165,14 @@ void Simulator::step() {
     for (auto &x : deflectionsAtNode)
         x = 0;
 
+    // currentCycle is already the cycle after this step
+    auto linkSlot = [this](utils::Cycle cycle) -> std::vector<int> & {
+        return onLinks[cycle % (utils::Cycle)onLinks.size()];
+    };
+
     for (int pid : activePackets) {
+        if (onLink[pid])
+            continue;
         int node = currentNode[pid];
 
         // if the size is 0, the packet was already arbitrated
@@ -183,14 +200,30 @@ void Simulator::step() {
             packet.previousDirection = static_cast<utils::Direction>(chosenDir);
             int newNode = g.adjacencyList[node][chosenDir];
             currentNode[pid] = newNode;
-            entering[newNode].push_back(pid);
+            int latency = g.linkLatency[node][chosenDir];
+            if (latency == 1) {
+                entering[newNode].push_back(pid);
+            } else {
+                onLink[pid] = 1;
+                linkSlot(currentCycle + latency - 1).push_back(pid);
+            }
         }
         exiting[node].clear();
     }
 
+    // 2.3. Packets reaching the end of their link enter the next router
+    auto &arriving = linkSlot(currentCycle);
+    for (int pid : arriving) {
+        onLink[pid] = 0;
+        entering[currentNode[pid]].push_back(pid);
+    }
+    arriving.clear();
+
     metrics.totalCycles++;
 
     for (int pid : activePackets) {
+        if (onLink[pid])
+            continue;
         int nid = currentNode[pid];
         int neigh = 0;
         for (auto x : g.adjacencyList[nid])
@@ -204,6 +237,8 @@ void Simulator::step() {
     // 3. Eject packets that leave the network the next cycle
     std::vector<int> arrived;
     for (auto pid : activePackets) {
+        if (onLink[pid])
+            continue;
         int node = currentNode[pid];
 
         if (node != packets[pid].destination)

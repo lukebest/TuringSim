@@ -69,11 +69,15 @@ link from=1 to=0 direction=north
 |--------|---------|
 | `topology version=2 name=<name>` | First record. `name` names the graph in output files. |
 | `default node <key>=<value>` | Default for one node parameter (one line per parameter). |
-| `default link <key>=<value>` | Default for one link parameter (none defined yet). |
+| `default link <key>=<value>` | Default for one link parameter (one line per parameter). |
 | `node id=<id> x=<x> y=<y> [role=<role>] [ejectionLatency=<n>]` | A node; parameters override the defaults. Ids are `0..n-1`. |
-| `link from=<id> to=<id> direction=<dir>` | One direction of a connection; `direction` (`east`, `north`, `west`, `south`) is the output port at `from`. |
+| `link from=<id> to=<id> direction=<dir> [latency=<n>]` | One direction of a connection; `direction` (`east`, `north`, `west`, `south`) is the output port at `from`; parameters override the defaults. |
 
-Node parameters: `role` (`MeshCore`, `MeshMC`, `Core`, `MemoryController`, `UTurnRouter`, `LargeRouter`, `LargeRouterLeft`, `LargeRouterRight`, `SmallRouter`, `UB`, `Dummy`) · `ejectionLatency` (cycles from a packet reaching this node, its destination, until it is delivered; default 1; latency = hops + n). The node count and grid size are derived from the nodes. In `Mesh`/`Torus`, `east`/`west` run along y and `north`/`south` along x.
+Node parameters: `role` (`MeshCore`, `MeshMC`, `Core`, `MemoryController`, `UTurnRouter`, `LargeRouter`, `LargeRouterLeft`, `LargeRouterRight`, `SmallRouter`, `UB`, `Dummy`) · `ejectionLatency` (cycles from a packet reaching this node, its destination, until it is delivered; default 1; latency = link latencies along the path + n).
+
+Link parameters: `latency` (cycles to cross the link, at least 1; default 1). A link carries one packet per cycle; packets cross it in `latency` cycles. `TileGraph` gives the links between tiles the file's default.
+
+The node count and grid size are derived from the nodes. In `Mesh`/`Torus`, `east`/`west` run along y and `north`/`south` along x.
 
 Convert files in the old `HeadLine`/`NodeLine`/`EdgeLine` format with `scripts/convert_topology.py OLD NEW`.
 

@@ -17,10 +17,11 @@ TileGraph::TileGraph(const std::string &filepath, int tileN, int tileM)
     maxX = maxX * tileN + (tileN - 1);
     maxY = maxY * tileM + (tileM - 1);
 
-    coordinates.resize(n);
+    coordinates.resize(n, {-1, -1});
     nodeType.resize(n);
     ejectionLatency.resize(n);
     adjacencyList.resize(n, {-1, -1, -1, -1});
+    linkLatency.resize(n, {0, 0, 0, 0});
     areConnected.resize(n);
     for (auto &row : areConnected) {
         row.resize(n);
@@ -35,12 +36,13 @@ TileGraph::TileGraph(const std::string &filepath, int tileN, int tileM)
 
                 int newId = (row * tileM + col) * originalN + nid;
 
-                auto [x, y] = coordinates[nid];
-                x += (originalMaxX + 1) * row;
-                y += (originalMaxY + 1) * col;
-
-                addNode(newId, x, y, nodeType[nid]);
-                ejectionLatency[newId] = ejectionLatency[nid];
+                NodeRecord node = nodeDefaults;
+                node.id = newId;
+                node.x = coordinates[nid].first + (originalMaxX + 1) * row;
+                node.y = coordinates[nid].second + (originalMaxY + 1) * col;
+                node.role = nodeType[nid];
+                node.ejectionLatency = ejectionLatency[nid];
+                addNode(node);
             }
 
             for (int uid = 0; uid < originalN; uid++) {
@@ -49,9 +51,12 @@ TileGraph::TileGraph(const std::string &filepath, int tileN, int tileM)
                     if (vid == -1)
                         continue;
 
-                    int newUid = (row * tileM + col) * originalN + uid;
-                    int newVid = (row * tileM + col) * originalN + vid;
-                    addDirectedLink(newUid, dir, newVid);
+                    LinkRecord link = linkDefaults;
+                    link.from = (row * tileM + col) * originalN + uid;
+                    link.to = (row * tileM + col) * originalN + vid;
+                    link.direction = dir;
+                    link.latency = linkLatency[uid][dir];
+                    addLink(link);
                 }
             }
         }
@@ -87,8 +92,11 @@ TileGraph::TileGraph(const std::string &filepath, int tileN, int tileM)
                 auto [y2, vid] = *leftIter;
                 vid = (row * tileM + (col + 1)) * originalN + vid;
 
-                addDirectedLink(uid, utils::East, vid);
-                addDirectedLink(vid, utils::West, uid);
+                LinkRecord link = linkDefaults;
+                link.from = uid, link.to = vid, link.direction = utils::East;
+                addLink(link);
+                link.from = vid, link.to = uid, link.direction = utils::West;
+                addLink(link);
 
                 rightIter++;
                 leftIter++;
@@ -109,8 +117,11 @@ TileGraph::TileGraph(const std::string &filepath, int tileN, int tileM)
                 auto [x2, vid] = *topIter;
                 vid = ((row + 1) * tileM + col) * originalN + vid;
 
-                addDirectedLink(uid, utils::South, vid);
-                addDirectedLink(vid, utils::North, uid);
+                LinkRecord link = linkDefaults;
+                link.from = uid, link.to = vid, link.direction = utils::South;
+                addLink(link);
+                link.from = vid, link.to = uid, link.direction = utils::North;
+                addLink(link);
 
                 topIter++;
                 bottomIter++;

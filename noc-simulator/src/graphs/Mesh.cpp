@@ -9,10 +9,11 @@ Mesh::Mesh(int maxX_, int maxY_) : Graph() {
 
     name = "Mesh" + std::to_string(maxX + 1) + "x" + std::to_string(maxY + 1);
 
-    coordinates.resize(n);
+    coordinates.resize(n, {-1, -1});
     nodeType.resize(n);
-    ejectionLatency.assign(n, 1);
+    ejectionLatency.resize(n);
     adjacencyList.resize(n, {-1, -1, -1, -1});
+    linkLatency.resize(n, {0, 0, 0, 0});
     areConnected.resize(n);
     for (auto &row : areConnected) {
         row.resize(n);
@@ -28,18 +29,24 @@ Mesh::Mesh(int maxX_, int maxY_) : Graph() {
             int diag = (x - y) % 3;
             diag += 3;
             diag %= 3;
-            utils::NodeType type = diag == 1 ? utils::MeshCore : utils::MeshMC;
-
-            addNode(id, x, y, type);
+            NodeRecord node = nodeDefaults;
+            node.id = id;
+            node.x = x;
+            node.y = y;
+            node.role = diag == 1 ? utils::MeshCore : utils::MeshMC;
+            addNode(node);
         }
     }
 
+    LinkRecord link = linkDefaults;
     for (int x = 0; x < maxX; x++) {
         for (int y = 0; y <= maxY; y++) {
             int id = getId(x, y);
             int nid = getId(x + 1, y);
-            addDirectedLink(id, utils::South, nid);
-            addDirectedLink(nid, utils::North, id);
+            link.from = id, link.to = nid, link.direction = utils::South;
+            addLink(link);
+            link.from = nid, link.to = id, link.direction = utils::North;
+            addLink(link);
         }
     }
 
@@ -47,8 +54,10 @@ Mesh::Mesh(int maxX_, int maxY_) : Graph() {
         for (int y = 0; y < maxY; y++) {
             int id = getId(x, y);
             int nid = getId(x, y + 1);
-            addDirectedLink(id, utils::East, nid);
-            addDirectedLink(nid, utils::West, id);
+            link.from = id, link.to = nid, link.direction = utils::East;
+            addLink(link);
+            link.from = nid, link.to = id, link.direction = utils::West;
+            addLink(link);
         }
     }
 }

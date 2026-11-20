@@ -15,16 +15,25 @@ Torus::Torus(int maxX_, int maxY_) : Mesh(maxX_, maxY_) {
 
     auto getId = [&](int x, int y) { return y * (maxX + 1) + x; };
 
+    LinkRecord link = linkDefaults;
     if (wrapsAroundX) {
         for (int y = 0; y <= maxY; y++) {
-            addDirectedLink(getId(maxX, y), utils::South, getId(0, y));
-            addDirectedLink(getId(0, y), utils::North, getId(maxX, y));
+            link.from = getId(maxX, y), link.to = getId(0, y);
+            link.direction = utils::South;
+            addLink(link);
+            link.from = getId(0, y), link.to = getId(maxX, y);
+            link.direction = utils::North;
+            addLink(link);
         }
     }
     if (wrapsAroundY) {
         for (int x = 0; x <= maxX; x++) {
-            addDirectedLink(getId(x, maxY), utils::East, getId(x, 0));
-            addDirectedLink(getId(x, 0), utils::West, getId(x, maxY));
+            link.from = getId(x, maxY), link.to = getId(x, 0);
+            link.direction = utils::East;
+            addLink(link);
+            link.from = getId(x, 0), link.to = getId(x, maxY);
+            link.direction = utils::West;
+            addLink(link);
         }
     }
 }

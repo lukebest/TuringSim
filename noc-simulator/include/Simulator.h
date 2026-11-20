@@ -31,6 +31,12 @@ class Simulator {
     // one bucket per delivery cycle, used as a ring indexed by cycle.
     std::vector<std::vector<int>> ejecting;
 
+    // Packets crossing a link longer than one cycle (marked in onLink and
+    // skipped by the routing phases) until they reach the next router: one
+    // bucket per arrival cycle, used as a ring indexed by cycle.
+    std::vector<std::vector<int>> onLinks;
+    std::vector<char> onLink;
+
     Metrics metrics;
 
     Simulator(Arbiter &arb);
