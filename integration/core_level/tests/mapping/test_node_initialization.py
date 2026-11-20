@@ -17,7 +17,7 @@ from node_initialization import (expand_node_positions, initialize_node_blocks,
                                  node_search)  # noqa: E402
 from placement import validate_positions  # noqa: E402
 from traffic import read_traffic  # noqa: E402
-from graph_check import check_graph, derive_convention  # noqa: E402
+from mapping_check import check_mapping  # noqa: E402
 
 
 def traffic_for(cfg, pairs):
@@ -242,14 +242,13 @@ class CLIAndMapperTests(unittest.TestCase):
             positions = expand_node_positions(nodes, 2, 2, 2, 2)
             mapping = work / "mapping.json"
             mapping.write_text(json.dumps({"positions": positions}), encoding="utf-8")
-            graph = work / "graph"
+            mapping_csv = work / "mapping.csv"
             completed = subprocess.run([sys.executable, str(CORE / "topology_mapper.py"),
                                         "--system_config", str(system), "--mapping", str(mapping),
-                                        "--out", str(graph)], cwd=work, capture_output=True,
+                                        "--out", str(mapping_csv)], cwd=work, capture_output=True,
                                        text=True, timeout=30)
             self.assertEqual(completed.returncode, 0, completed.stderr)
-            conv = derive_convention(CORE.parents[1] / "noc-simulator" / "data" / "Mesh4x4")
-            self.assertEqual(check_graph(graph, 4, 2, 2, 2, 2, "MeshCore", conv, positions=positions), (16, 24))
+            self.assertEqual(check_mapping(mapping_csv, 4, 2, 2, 2, 2, positions=positions), 16)
             self.assertEqual(dag.read_text(), "DAG_IDS 1\nOP x COMM 0 12\nOP y COMM 0 3\n")
 
 

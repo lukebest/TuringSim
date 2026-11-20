@@ -20,7 +20,7 @@ from core_search import optimize_hierarchical_mapping, refine_core_positions  # 
 from node_initialization import expand_node_positions  # noqa: E402
 from placement import validate_positions  # noqa: E402
 from traffic import DAGTraffic, PacketHopCostModel, PackedTraffic  # noqa: E402
-from graph_check import check_graph, derive_convention  # noqa: E402
+from mapping_check import check_mapping  # noqa: E402
 
 
 def make_traffic(cfg, pairs):
@@ -257,21 +257,20 @@ class CLIAndMapperTests(unittest.TestCase):
             self.assertEqual(summary["cost_final"], 2)
             self.assertEqual(summary["core_search"]["proposed_swaps"], 120)
             self.assertIn("[core] round 3/3", result.stderr)
-            # Validate the complete callable output against the mapper/link oracle.
+            # Validate the complete callable output against the mapper/mapping oracle.
             searched = optimize_hierarchical_mapping(make_traffic(cfg, {(0, 3): 2}), cfg,
                                                       beam=2, top_k=1, sa_iters=20,
                                                       rounds=3, swaps_per_node=20)
             mapping = work / "mapping.json"
             mapping.write_text(json.dumps({"positions": searched.positions}), encoding="utf-8")
-            graph = work / "graph"
+            mapping_csv = work / "mapping.csv"
             completed = subprocess.run([sys.executable, str(CORE / "topology_mapper.py"),
                                         "--system_config", str(system), "--mapping", str(mapping),
-                                        "--out", str(graph)], cwd=work, capture_output=True,
+                                        "--out", str(mapping_csv)], cwd=work, capture_output=True,
                                        text=True, timeout=30)
             self.assertEqual(completed.returncode, 0, completed.stderr)
-            conv = derive_convention(CORE.parents[1] / "noc-simulator" / "data" / "Mesh4x4")
-            self.assertEqual(check_graph(graph, 2, 1, 2, 1, 2, "MeshCore", conv,
-                                         positions=searched.positions), (4, 3))
+            self.assertEqual(check_mapping(mapping_csv, 2, 1, 2, 1, 2,
+                                           positions=searched.positions), 4)
             self.assertEqual(dag.read_text(), text)
 
 

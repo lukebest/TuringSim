@@ -22,13 +22,14 @@ sys.path.insert(0, HERE)
 from sim_runner import run_sim                                   # noqa: E402
 
 MAPPER = os.path.join(CORE, 'topology_mapper.py')
+SMALL_GRAPH = os.path.join(CORE, '..', '..', 'noc-simulator', 'data', 'Mesh4x4')
 TMP = tempfile.mkdtemp(prefix='proto_err_')
 SYSCFG = os.path.join(TMP, 'sys.json')
 with open(SYSCFG, 'w') as f:
     json.dump({"decode": {"num_nodes": 4, "node_grid": [2, 2], "core_grid": [2, 2]}}, f)
-SMALL_GRAPH = os.path.join(TMP, 'Cores16')
+SMALL_MAPPING = os.path.join(TMP, 'Cores16.csv')
 subprocess.run([sys.executable, MAPPER, '--system_config', SYSCFG,
-                '--out', SMALL_GRAPH], check=True, capture_output=True)
+                '--out', SMALL_MAPPING], check=True, capture_output=True)
 
 CASES = [
     # (name, dag text or None (missing file), stage)
@@ -56,7 +57,7 @@ def main():
             dag_path = os.path.join(workdir, name + '.dag')
             with open(dag_path, 'w') as f:
                 f.write(dag)
-        rc, out, res = run_sim(dag_path, graph=SMALL_GRAPH, timeout=60)
+        rc, out, res = run_sim(dag_path, graph=SMALL_GRAPH, timeout=60, mapping=SMALL_MAPPING)
         stats = glob.glob(os.path.join(res, 'statistics_*'))
         errs = []
         if rc == 0:

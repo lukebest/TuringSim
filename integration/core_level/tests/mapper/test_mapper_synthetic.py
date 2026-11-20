@@ -1,9 +1,9 @@
 """Synthetic-grid tests for the core-level topology_mapper.py (temp configs).
 
 Covers degenerate/small block grids, the real 7x8x6x6 shape, direction usage
-on line grids, and the loud rejection paths (node_grid product mismatch,
-missing core_grid). Every generated graph is verified independently by
-graph_check against the NoC's own built-in-mesh convention.
+and the loud rejection paths (node_grid product mismatch, missing core_grid).
+Every mapping is verified independently by mapping_check against the block
+layout on a row-major mesh.
 Run from anywhere:  python tests/mapper/test_mapper_synthetic.py
 """
 import json
@@ -15,11 +15,9 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CORE = os.path.join(HERE, "..", "..")              # integration/core_level
-REPO = os.path.join(CORE, "..", "..")              # workspace root
 MAPPER = os.path.join(CORE, "topology_mapper.py")
-MESH44 = os.path.join(REPO, "noc-simulator", "data", "Mesh4x4")
 sys.path.insert(0, HERE)
-from graph_check import derive_convention, check_graph  # noqa: E402
+from mapping_check import check_mapping, read_mapping  # noqa: E402
 
 TMP = tempfile.mkdtemp(prefix="mapper_core_syn_")
 fails = []
@@ -38,19 +36,14 @@ def run_mapper(num_nodes, node_rows, node_cols, core_rows, core_cols, drop_core_
         doc["decode"]["core_grid"] = [core_rows, core_cols]
     with open(cfg, "w") as fh:
         json.dump(doc, fh)
-    out = os.path.join(TMP, f"Cores_{num_nodes}_{node_rows}x{node_cols}_{core_rows}x{core_cols}")
+    out = os.path.join(TMP, f"Cores_{num_nodes}_{node_rows}x{node_cols}_{core_rows}x{core_cols}.csv")
     r = subprocess.run([sys.executable, MAPPER, "--system_config", cfg, "--out", out],
                        capture_output=True, text=True)
     return r, out
 
 
-conv = derive_convention(MESH44)
-print(f"convention from Mesh4x4: {conv}")
-check(conv == {"East": (0, 1), "West": (0, -1), "South": (1, 0), "North": (-1, 0)},
-      "NoC built-in convention is South=+x along row, East=+y next row")
-
 # (num_nodes, node_rows, node_cols, core_rows, core_cols)
-for num_nodes, nr, nc, cr, cc in ((1, 1, 1, 1, 1),      # 1 unit, no links
+for num_nodes, nr, nc, cr, cc in ((1, 1, 1, 1, 1),      # 1 unit
                                   (2, 1, 2, 1, 2),      # flat 1x4 line
                                   (2, 2, 1, 2, 1),      # flat 4x1 line
                                   (4, 2, 2, 2, 2),      # 16 units, flat 4x4
@@ -63,20 +56,16 @@ for num_nodes, nr, nc, cr, cc in ((1, 1, 1, 1, 1),      # 1 unit, no links
     if not ok:
         continue
     try:
-        n, links = check_graph(out, num_nodes, nr, nc, cr, cc, "MeshCore", conv)
-        expected = (nc * cc - 1) * nr * cr + nc * cc * (nr * cr - 1)
-        check(links == expected, f"nodes {nr}x{nc} x cores {cr}x{cc}: graph fully verified "
-                                 f"({n} units, {links} links)")
+        n = check_mapping(out, num_nodes, nr, nc, cr, cc)
+        check(True, f"nodes {nr}x{nc} x cores {cr}x{cc}: mapping fully verified ({n} units)")
     except AssertionError as e:
-        check(False, f"nodes {nr}x{nc} x cores {cr}x{cc}: graph verification: {e}")
+        check(False, f"nodes {nr}x{nc} x cores {cr}x{cc}: mapping verification: {e}")
 
-# direction usage on line grids: flat 1x4 = only South/North, flat 4x1 = only East/West
-for tag, nr, nc, cr, cc, want_dirs in (("flat 1x4", 1, 2, 1, 2, {"South", "North"}),
-                                        ("flat 4x1", 2, 1, 2, 1, {"East", "West"})):
-    out = os.path.join(TMP, f"Cores_2_{nr}x{nc}_{cr}x{cc}")
-    with open(out) as fh:
-        dirs = {line.split()[2] for line in fh if line.startswith("EdgeLine")}
-    check(dirs == want_dirs, f"{tag}: only {sorted(want_dirs)} used, got {sorted(dirs)}")
+# pinned: 2x2 nodes of 2x2 cores on a 4x4 mesh, each node's cores in one block
+out = os.path.join(TMP, "Cores_4_2x2_2x2.csv")
+pinned = [0, 1, 4, 5, 2, 3, 6, 7, 8, 9, 12, 13, 10, 11, 14, 15]
+check([read_mapping(out)[u] for u in range(16)] == pinned,
+      "nodes 2x2 x cores 2x2: units 0..15 on mesh nodes " + ",".join(map(str, pinned)))
 
 # node_grid product != num_nodes is rejected loudly
 r, _ = run_mapper(10, 3, 3, 2, 2)

@@ -14,13 +14,12 @@ import tempfile
 import unittest
 
 CORE = Path(__file__).resolve().parents[2]
-ROOT = CORE.parents[1]
 sys.path.insert(0, str(CORE))
 sys.path.insert(0, str(CORE / "tests" / "mapper"))
 import mapping_optimizer  # noqa: E402
 from placement import (unique_json_object, validate_layout, validate_mapping,
                        validate_positions)  # noqa: E402
-from graph_check import check_graph, derive_convention  # noqa: E402
+from mapping_check import check_mapping  # noqa: E402
 
 
 def independent_positions(layout, block_order=None, local_orders=None):
@@ -205,7 +204,7 @@ class MapperContractTests(unittest.TestCase):
         config = self.work / "system.json"
         config.write_text(json.dumps({"decode": {"num_nodes": count, "node_grid": [rows, cols],
                                                 "core_grid": [core_rows, core_cols]}}), encoding="utf-8")
-        out = self.work / "graphs" / "Cores"
+        out = self.work / "mappings" / "Cores.csv"
         command = [sys.executable, str(CORE / "topology_mapper.py"),
                    "--system_config", str(config), "--out", str(out)]
         if mapping_text is not None:
@@ -216,7 +215,6 @@ class MapperContractTests(unittest.TestCase):
         return result, out
 
     def test_mapper_accepts_remapping_and_preserves_physical_mesh(self):
-        conv = derive_convention(ROOT / "noc-simulator" / "data" / "Mesh4x4")
         for layout in ((1, 1, 1, 1, 1), (1, 1, 1, 2, 3), (2, 1, 2, 1, 3),
                        (3, 3, 1, 1, 1), (4, 2, 2, 2, 3)):
             count, _, _, cr, cc = layout
@@ -225,10 +223,7 @@ class MapperContractTests(unittest.TestCase):
             result, out = self.run_mapper(layout, json.dumps({"positions": positions}))
             with self.subTest(layout=layout):
                 self.assertEqual(result.returncode, 0, result.stderr)
-                total, links = check_graph(out, *layout, "MeshCore", conv, positions=positions)
-                _, rows, cols = validate_layout(*layout)
-                self.assertEqual(total, count * cr * cc)
-                self.assertEqual(links, rows * (cols - 1) + cols * (rows - 1))
+                self.assertEqual(check_mapping(out, *layout, positions=positions), count * cr * cc)
 
     def test_mapper_rejects_bad_mapping_before_writing(self):
         layout = (2, 1, 2, 1, 2)
@@ -256,14 +251,14 @@ class MapperContractTests(unittest.TestCase):
                 self.assertNotIn("Traceback", result.stderr)
                 self.assertFalse(out.parent.exists(), "invalid mapping must not create output directories")
 
-    def test_invalid_mapping_preserves_existing_graph(self):
+    def test_invalid_mapping_preserves_existing_mapping(self):
         layout = (2, 1, 2, 1, 2)
-        out = self.work / "graphs" / "Cores"
+        out = self.work / "mappings" / "Cores.csv"
         out.parent.mkdir()
-        out.write_bytes(b"previous valid graph\n")
+        out.write_bytes(b"previous valid mapping\n")
         result, _ = self.run_mapper(layout, '{"positions":{}}')
         self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(out.read_bytes(), b"previous valid graph\n")
+        self.assertEqual(out.read_bytes(), b"previous valid mapping\n")
 
     def test_mapper_and_optimizer_reject_nonpositive_dimensions(self):
         for layout in ((1, 1, 1, 0, 2), (1, 1, 1, -2, -3), (1, True, 1, 1, 1)):

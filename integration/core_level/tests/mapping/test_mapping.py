@@ -6,9 +6,8 @@ Runs --identity on a fixed reference system.json into a temp dir and checks:
   - mapping.svg: one square per unit (2016 rects), 144 SE-highlighted units
     (4 copy nodes x 36 cores), deterministic across two runs
   - mapper integration: topology_mapper --mapping consumes the baseline's
-    mapping.json; the graph is graph_check-verified and IDENTICAL to the
-    no-flag output except the header's placement note (identity mapping);
-    a corrupted mapping is rejected loudly
+    mapping.json; the mapping CSV is mapping_check-verified and IDENTICAL to
+    the no-flag output (identity mapping); a corrupted mapping is rejected loudly
 From the repository root: python integration/core_level/tests/mapping/test_mapping.py
 """
 import json
@@ -86,14 +85,12 @@ check(same, "two runs byte-identical (deterministic)")
 
 # --- mapper integration: --mapping consumes the explicit baseline mapping.json ---
 sys.path.insert(0, os.path.join(CORE, "tests", "mapper"))
-from graph_check import check_graph, derive_convention            # noqa: E402
+from mapping_check import check_mapping                          # noqa: E402
 
 MAPPER = os.path.join(CORE, "topology_mapper.py")
-MESH44 = os.path.join(REPO, "noc-simulator", "data", "Mesh4x4")
-conv = derive_convention(MESH44)
 
-g_default = os.path.join(TMP, "Cores_default")
-g_mapped = os.path.join(TMP, "Cores_mapped")
+g_default = os.path.join(TMP, "Cores_default.csv")
+g_mapped = os.path.join(TMP, "Cores_mapped.csv")
 r3 = subprocess.run([sys.executable, MAPPER, "--system_config", SYSTEM,
                      "--out", g_default], capture_output=True, text=True)
 r4 = subprocess.run([sys.executable, MAPPER, "--system_config", SYSTEM,
@@ -105,16 +102,12 @@ check(r3.returncode == 0 and r4.returncode == 0,
          else f" ({(r3.stderr or r4.stderr).strip()[-200:]})"))
 if r3.returncode == 0 and r4.returncode == 0:
     try:
-        n, links = check_graph(g_mapped, 56, 7, 8, 6, 6, "MeshCore", conv)
-        check(n == 2016 and links == 3942,
-              "mapped graph graph_check-verified (2016 units, 3942 links)")
+        n = check_mapping(g_mapped, 56, 7, 8, 6, 6)
+        check(n == 2016, "mapped CSV mapping_check-verified (2016 units)")
     except AssertionError as e:
-        check(False, f"mapped graph verification: {e}")
-    a = open(g_default, encoding="utf-8").read().splitlines()
-    b = open(g_mapped, encoding="utf-8").read().splitlines()
-    check(len(a) == len(b) and a[2] != b[2] and a[:2] == b[:2] and a[3:] == b[3:],
-          "identity mapping: graph identical to default except the header "
-          "placement note")
+        check(False, f"mapped CSV verification: {e}")
+    check(open(g_default, encoding="utf-8").read() == open(g_mapped, encoding="utf-8").read(),
+          "identity mapping: CSV identical to the default output")
 
     # corrupted mapping (duplicate cell) is rejected loudly
     bad = json.load(open(os.path.join(TMP, "mapping.json")))
@@ -122,7 +115,7 @@ if r3.returncode == 0 and r4.returncode == 0:
     bad_path = os.path.join(TMP, "mapping_bad.json")
     json.dump(bad, open(bad_path, "w"))
     r5 = subprocess.run([sys.executable, MAPPER, "--system_config", SYSTEM,
-                         "--out", os.path.join(TMP, "Cores_bad"),
+                         "--out", os.path.join(TMP, "Cores_bad.csv"),
                          "--mapping", bad_path], capture_output=True, text=True)
     check(r5.returncode != 0 and "bijection" in r5.stderr,
           f"corrupted mapping rejected (rc={r5.returncode})")

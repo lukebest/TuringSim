@@ -27,7 +27,7 @@ class MappingIntegrationTests(unittest.TestCase):
         self.dag.write_text("DAG_IDS 1\n" + "".join(
             f"OP {i} COMM {s} {t}\n" for i, (s, t) in enumerate(pairs)))
         self.out = self.root / "mapping.json"
-        self.graph = self.root / "Cores16"
+        self.mapping_csv = self.root / "Cores16.csv"
         self.base = ["--dag", str(self.dag), "--system_config", str(self.system),
                      "--out", str(self.out), "--beam", "4", "--top_k", "2",
                      "--sa_iters", "60", "--core_rounds", "3",
@@ -50,10 +50,10 @@ class MappingIntegrationTests(unittest.TestCase):
         return json.loads(self.out.read_text())
 
     def map_args(self, mapping=True):
-        args = ["--system_config", str(self.system), "--out", str(self.graph)]
+        args = ["--system_config", str(self.system), "--out", str(self.mapping_csv)]
         return args + (["--mapping", str(self.out)] if mapping else [])
 
-    def test_hierarchy_costs_budget_graph_and_determinism(self):
+    def test_hierarchy_costs_budget_mapping_and_determinism(self):
         doc = self.optimize()
         pos = validate_mapping(doc, 4, 2, 2, 2, 2)
         model = PacketHopCostModel(read_dag_traffic(self.dag, 4, 4).units, cores_per_node=4)
@@ -67,12 +67,9 @@ class MappingIntegrationTests(unittest.TestCase):
         self.assertEqual(before, (self.out.read_bytes(), self.out.with_suffix(".svg").read_bytes()))
         self.assertEqual(before[1].count(b'class="node-block"'), 4)
         self.call("topology_mapper.py", self.map_args())
-        self.call("topology_mapper.py", [*self.map_args(), "--check_reuse"])
         sys.path.insert(0, str(CORE / "tests" / "mapper"))
-        from graph_check import check_graph, derive_convention
-        conv = derive_convention(CORE.parents[1] / "noc-simulator" / "data" / "Mesh4x4")
-        self.assertEqual(check_graph(self.graph, 4, 2, 2, 2, 2, "MeshCore", conv,
-                                     positions=pos), (16, 24))
+        from mapping_check import check_mapping
+        self.assertEqual(check_mapping(self.mapping_csv, 4, 2, 2, 2, 2, positions=pos), 16)
 
     def test_mapping_reuse_and_stale_inputs(self):
         self.optimize()
@@ -97,17 +94,6 @@ class MappingIntegrationTests(unittest.TestCase):
         self.call("mapping_optimizer.py", [*self.base, "--check_reuse"], False)
         self.out.write_text(json.dumps({"placeholder": True, "positions": {}}))
         self.call("mapping_optimizer.py", [*self.base, "--check_reuse"], False)
-
-    def test_graph_changed_or_wrong_mapping_mode_rejected(self):
-        self.optimize()
-        self.call("topology_mapper.py", self.map_args())
-        self.call("topology_mapper.py", [*self.map_args(False), "--check_reuse"], False)
-        self.graph.write_text(self.graph.read_text() + "# changed\n")
-        self.call("topology_mapper.py", [*self.map_args(), "--check_reuse"], False)
-        self.call("topology_mapper.py", self.map_args(False))
-        self.call("topology_mapper.py", [*self.map_args(False), "--check_reuse"])
-        Path(str(self.graph) + ".mapping_manifest.json").unlink()
-        self.call("topology_mapper.py", [*self.map_args(False), "--check_reuse"], False)
 
     def test_failure_preserves_published_mapping(self):
         self.optimize()

@@ -203,12 +203,13 @@ def check_success(dag, result, expected):
     assert int(stats["deliveredPackets"]) == packets
 
 
-def run_cases(graph, workdir, numeric_enabled=True):
+def run_cases(graph, mapping, workdir, numeric_enabled=True):
     failures = []
     for name, dag, expected in SUCCESS_CASES:
         path = workdir / (name + ".dag")
         path.write_bytes(dag.encode())
-        rc, output, result = sim_runner.run_sim(str(path), str(graph), timeout=60)
+        rc, output, result = sim_runner.run_sim(str(path), str(graph), timeout=60,
+                                                mapping=str(mapping))
         try:
             assert rc == 0, f"simulator exit {rc}: {output[-2000:]}"
             check_success(dag, result, expected)
@@ -216,7 +217,8 @@ def run_cases(graph, workdir, numeric_enabled=True):
             if numeric_enabled:
                 numeric = numeric_dag(dag)
                 path.write_bytes(numeric.encode())
-                nrc, noutput, nresult = sim_runner.run_sim(str(path), str(graph), timeout=60)
+                nrc, noutput, nresult = sim_runner.run_sim(str(path), str(graph), timeout=60,
+                                                           mapping=str(mapping))
                 assert nrc == 0, noutput[-2000:]
                 check_success(numeric, nresult, expected)
                 originals = {p.name: p.read_bytes() for p in Path(result).iterdir() if p.is_file()}
@@ -234,7 +236,8 @@ def run_cases(graph, workdir, numeric_enabled=True):
     for name, dag, stage in errors:
         path = workdir / (name + ".dag")
         path.write_bytes(dag.encode())
-        rc, output, result = sim_runner.run_sim(str(path), str(graph), timeout=60)
+        rc, output, result = sim_runner.run_sim(str(path), str(graph), timeout=60,
+                                                mapping=str(mapping))
         try:
             assert rc != 0, "unexpectedly succeeded"
             assert not glob.glob(os.path.join(result, "statistics_*"))
@@ -269,12 +272,13 @@ def main():
         system = workdir / "system.json"
         system.write_text(json.dumps({"decode": {"num_nodes": 4,
                                                  "node_grid": [2, 2], "core_grid": [2, 2]}}))
-        graph = workdir / "Cores16"
+        graph = CORE.parents[1] / "noc-simulator" / "data" / "Mesh4x4"
+        mapping = workdir / "Cores16.csv"
         subprocess.run([sys.executable, str(CORE / "topology_mapper.py"),
-                        "--system_config", str(system), "--out", str(graph)],
+                        "--system_config", str(system), "--out", str(mapping)],
                        check=True, capture_output=True)
         with patch.object(sim_runner, "_find_simulator", return_value=(binary, (binary,))):
-            return run_cases(graph, workdir, numeric_enabled=not args.named_only)
+            return run_cases(graph, mapping, workdir, numeric_enabled=not args.named_only)
 
 
 if __name__ == "__main__":

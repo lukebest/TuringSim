@@ -1,4 +1,4 @@
-"""Small, content-addressed manifests for core mapping and graph reuse."""
+"""Small, content-addressed manifests for core mapping reuse."""
 import hashlib
 import json
 from pathlib import Path
@@ -55,13 +55,4 @@ def request_manifest(profiles, params, mode, identity=False):
                       "system_sha256": file_digest(system), "section": section}
                      for dag, system, section in profiles],
         "optimizer_sha256": source_digest(OPTIMIZER_SOURCES),
-    }
-
-
-def graph_manifest(system, section, mapping):
-    return {
-        "schema": 1, "system_sha256": file_digest(system), "section": section,
-        "mapping_sha256": file_digest(mapping) if mapping else None,
-        "mapper_sha256": source_digest(("topology_mapper.py", "placement.py",
-                                         "unit_mapping.py", "mapping_artifacts.py")),
     }
