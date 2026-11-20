@@ -13,6 +13,8 @@ RateWithFixedPacketsReadProbabilityGenerator::
     int generatedPackets = 0;
 
     std::uniform_real_distribution<float> dist(0, 1);
+    ASSERT(!g.memoryControllers.empty(),
+           "RateWithFixedPacketsReadProbabilityGenerator needs memory controllers; " + g.getName() + " has none");
     std::uniform_int_distribution<int> random_mc(0, g.memoryControllers.size() -
                                                         1);
     for (utils::Cycle cycle = 0;; cycle++) {

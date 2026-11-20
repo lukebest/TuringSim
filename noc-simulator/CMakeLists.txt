@@ -56,6 +56,7 @@ set(SIMULATOR_SOURCES
     src/graphs/Graph.cpp
     src/graphs/TileGraph.cpp
     src/graphs/Mesh.cpp
+    src/graphs/StripedMesh.cpp
     src/graphs/Torus.cpp
 
     # Multi-ring topology (graphs/ring): static description + timing engine

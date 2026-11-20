@@ -2,7 +2,7 @@
 #include "Utils.h"
 #include <string>
 
-Mesh::Mesh(int maxX_, int maxY_) : Graph() {
+Mesh::Mesh(int maxX_, int maxY_, bool striped) : Graph() {
     maxX = maxX_ - 1;
     maxY = maxY_ - 1;
     n = (maxX + 1) * (maxY + 1);
@@ -33,7 +33,7 @@ Mesh::Mesh(int maxX_, int maxY_) : Graph() {
             node.id = id;
             node.x = x;
             node.y = y;
-            node.role = diag == 1 ? utils::MeshCore : utils::MeshMC;
+            node.role = !striped || diag == 1 ? utils::MeshCore : utils::MeshMC;
             addNode(node);
         }
     }

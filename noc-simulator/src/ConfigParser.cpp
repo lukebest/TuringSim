@@ -24,6 +24,7 @@
 #include "ReqRepProtocol.h"
 #include "RequestProtocol.h"
 #include "RoutingAlgorithm.h"
+#include "StripedMesh.h"
 #include "TileGraph.h"
 #include "TornadoGenerator.h"
 #include "Torus.h"
@@ -176,6 +177,12 @@ SimulationConfig::SimulationConfig(
             stream >> maxX >> maxY;
             graphCreators.push_back(
                 [maxX, maxY]() { return std::make_unique<Mesh>(maxX, maxY); });
+        } else if (token == "StripedMesh") {
+            int maxX, maxY;
+            stream >> maxX >> maxY;
+            graphCreators.push_back([maxX, maxY]() {
+                return std::make_unique<StripedMesh>(maxX, maxY);
+            });
         } else if (token == "Torus") {
             int maxX, maxY;
             stream >> maxX >> maxY;

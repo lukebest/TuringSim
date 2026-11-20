@@ -1,5 +1,5 @@
 RequestProtocol
-Mesh 16 16
+StripedMesh 16 16
 DijkstraRouting
 MinimumAverageArbiter
 numRepeats 1

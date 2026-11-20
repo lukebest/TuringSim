@@ -1,4 +1,5 @@
 #include "RateWithFixedCyclesGenerator.h"
+#include "Utils.h"
 #include <random>
 
 RateWithFixedCyclesGenerator::RateWithFixedCyclesGenerator(
@@ -8,6 +9,8 @@ RateWithFixedCyclesGenerator::RateWithFixedCyclesGenerator(
     std::mt19937 rng(seed);
 
     std::uniform_real_distribution<float> dist(0, 1);
+    ASSERT(!g.memoryControllers.empty(),
+           "RateWithFixedCyclesGenerator needs memory controllers; " + g.getName() + " has none");
     std::uniform_int_distribution<int> random_mc(0, g.memoryControllers.size() -
                                                         1);
 

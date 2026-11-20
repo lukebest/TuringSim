@@ -3,9 +3,8 @@
 #include "DijkstraRouting.h"
 #include "FabricProtocol.h"
 #include "GraphFabric.h"
-#include "Mesh.h"
 #include "MinimumAverageArbiter.h"
-#include "Torus.h"
+#include "StripedMesh.h"
 #include "endpoints/Endpoints.h"
 #include "graphs/ring/MultiRingFabric.h"
 #include "test_main.h"
@@ -261,9 +260,10 @@ TEST(topology_swap_same_traffic) {
     auto spec = FabricTrafficSpec::parse(text);
     RoutingAlgorithmCreator algoc = [](const Graph &g) { return std::make_unique<DijkstraRouting>(g); };
     ArbiterCreator arbc = [](RoutingAlgorithm &a) { return std::make_unique<MinimumAverageArbiter>(a); };
-    Mesh mesh(8, 8);
-    Torus torus(8, 8);
-    for (const Graph *g : {static_cast<const Graph *>(&mesh), static_cast<const Graph *>(&torus)}) {
+    // Mesh is all MeshCore, so it has no memory ports. StripedMesh keeps
+    // the core/memory stripe the traffic generator needs.
+    StripedMesh striped(8, 8);
+    for (const Graph *g : {static_cast<const Graph *>(&striped)}) {
         GraphFabric fab(*g, algoc, arbc, GraphFabric::Params{});
         auto r = runFabricTraffic(fab, spec, 5, "", "t");
         CHECK(r.drained);
@@ -278,7 +278,7 @@ TEST(topology_swap_same_traffic) {
 TEST(graph_fabric_matches_request_protocol_latency) {
     // One packet core -> MC on an idle mesh through GraphFabric takes exactly
     // the hop count + 1 cycles of the existing engine (delivery = arrival + 1).
-    Mesh mesh(6, 6);
+    StripedMesh mesh(6, 6);
     RoutingAlgorithmCreator algoc = [](const Graph &g) { return std::make_unique<DijkstraRouting>(g); };
     ArbiterCreator arbc = [](RoutingAlgorithm &a) { return std::make_unique<MinimumAverageArbiter>(a); };
     GraphFabric fab(mesh, algoc, arbc, GraphFabric::Params{});

@@ -1,6 +1,6 @@
 # ReqRep protocol, 2 subnets (req net 0, rep net 1). Core->MC traffic, 2M packets, rProb 0.5.
 ReqRepProtocol 2 0 1 0 1
-Mesh 16 16
+StripedMesh 16 16
 BestEffortXYRouting XY
 DijkstraRoutingPropagateQueueSize 1
 DijkstraRoutingPropagateQueueSize 2
