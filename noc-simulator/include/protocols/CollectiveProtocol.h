@@ -52,7 +52,7 @@ class CollectiveProtocol : public Protocol {
     void validateFile(const std::string &path) const;
     // Builds the transactions from a file validateFile accepted.
     void load(const std::string &path);
-    void release(int t);
+    void release(const std::vector<int> &successors, std::vector<int> &into);
     void complete(int t);
     void fireReady();
     void startAdds();
@@ -67,11 +67,16 @@ class CollectiveProtocol : public Protocol {
     Metrics &metrics;
 
     std::vector<Transaction> transactions;
-    std::vector<std::vector<int>> successors;
+    // By id. A send from the node the successor runs at releases it when the
+    // send fires (ready next cycle); any other dependency when it completes.
+    std::vector<std::vector<int>> afterFire;
+    std::vector<std::vector<int>> afterComplete;
     std::vector<int> pidToTransaction;
 
     // transactions whose dependencies completed this cycle, not yet fired
     std::vector<int> ready;
+    // transactions released by sends fired this cycle, ready next cycle
+    std::vector<int> readyNext;
     // adds ready at each node, by (cycle they became ready, id)
     std::vector<CycleQueue> waitingAdds;
     std::vector<char> nodeBusy;

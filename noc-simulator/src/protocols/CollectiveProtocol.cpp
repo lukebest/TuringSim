@@ -76,8 +76,13 @@ void CollectiveProtocol::validateFile(const std::string &path) const {
     };
 
     // Dependencies may name later transactions: check them at the end.
-    std::vector<char> seen; // by id
-    std::vector<std::pair<int, std::vector<std::string>>> deps;
+    std::vector<char> seen;    // by id
+    std::vector<int> src, dst; // by id; an add has dst -1
+    struct Deps {
+        int lineNumber, id;
+        std::vector<std::string> names;
+    };
+    std::vector<Deps> deps;
     bool header = false;
     while (std::getline(in, line)) {
         lineNumber++;
@@ -98,28 +103,36 @@ void CollectiveProtocol::validateFile(const std::string &path) const {
         if (!isIndex(fields[0]))
             fail("id must be a non-negative integer: " + fields[0]);
         auto nodes = splitWords(fields[2]);
+        int from = -1, to = -1;
         if (fields[1] == "send") {
             if (nodes.size() != 2)
                 fail("send needs 2 nodes: " + fields[2]);
-            if (checkNode(nodes[0]) == checkNode(nodes[1]))
+            from = checkNode(nodes[0]);
+            to = checkNode(nodes[1]);
+            if (from == to)
                 fail("send from a node to itself: " + fields[2]);
         } else if (fields[1] == "add") {
             if (nodes.size() != 1)
                 fail("add needs 1 node: " + fields[2]);
-            checkNode(nodes[0]);
+            from = checkNode(nodes[0]);
         } else {
             fail("unknown op (send or add): " + fields[1]);
         }
         int id = std::stoi(fields[0]);
-        if (id >= (int)seen.size())
+        if (id >= (int)seen.size()) {
             seen.resize(id + 1, 0);
+            src.resize(id + 1, -1);
+            dst.resize(id + 1, -1);
+        }
         if (seen[id]++)
             fail("duplicate id " + fields[0]);
+        src[id] = from;
+        dst[id] = to;
         auto names = splitWords(fields[5]);
         for (auto &name : names)
             if (!isIndex(name))
                 fail("dependency must be a non-negative integer: " + name);
-        deps.push_back({lineNumber, names});
+        deps.push_back({lineNumber, id, names});
     }
     if (!header)
         throw std::runtime_error("CollectiveProtocol: " + path +
@@ -132,12 +145,27 @@ void CollectiveProtocol::validateFile(const std::string &path) const {
                                      std::to_string(seen.size() - 1) +
                                      ", missing " + std::to_string(id));
 
-    for (auto &[number, names] : deps)
-        for (auto &name : names)
-            if (std::stoi(name) >= (int)seen.size() || !seen[std::stoi(name)]) {
-                lineNumber = number;
+    // Dependencies are local to the node a transaction runs at (a send's
+    // source, an add's node): a send to it, a send from it (sends only), or
+    // an add at it.
+    for (auto &d : deps) {
+        lineNumber = d.lineNumber;
+        int node = src[d.id];
+        for (auto &name : d.names) {
+            int dep = std::stoi(name);
+            if (dep >= (int)seen.size() || !seen[dep])
                 fail("depends on unknown id " + name);
-            }
+            bool depIsSend = dst[dep] != -1;
+            if (depIsSend && node == src[dep] && dst[d.id] == -1)
+                fail("add at node " + std::to_string(node) +
+                     " depends on id " + name + ", a send from that node");
+            if (node != src[dep] && (!depIsSend || node != dst[dep]))
+                fail("runs at node " + std::to_string(node) +
+                     " but depends on id " + name + ", " +
+                     (depIsSend ? "a send neither from nor to that node"
+                                : "an add at another node"));
+        }
+    }
 }
 
 void CollectiveProtocol::load(const std::string &path) {
@@ -169,28 +197,35 @@ void CollectiveProtocol::load(const std::string &path) {
             deps[id].push_back(std::stoi(name));
     }
 
-    successors.resize(transactions.size());
+    afterFire.resize(transactions.size());
+    afterComplete.resize(transactions.size());
     for (int t = 0; t < (int)transactions.size(); t++)
         for (int dep : deps[t]) {
-            successors[dep].push_back(t);
+            const Transaction &d = transactions[dep];
+            if (d.op == Op::Send && d.src == transactions[t].src)
+                afterFire[dep].push_back(t);
+            else
+                afterComplete[dep].push_back(t);
             transactions[t].pending++;
         }
 }
 
-void CollectiveProtocol::release(int t) {
-    for (int s : successors[t])
+void CollectiveProtocol::release(const std::vector<int> &successors,
+                                 std::vector<int> &into) {
+    for (int s : successors)
         if (--transactions[s].pending == 0)
-            ready.push_back(s);
+            into.push_back(s);
 }
 
 void CollectiveProtocol::complete(int t) {
     transactions[t].endCycle = currentCycle;
     completed++;
-    release(t);
+    release(afterComplete[t], ready);
 }
 
 // Fires every ready transaction; zero-cycle adds complete at once, so their
-// successors fire in the same cycle.
+// successors fire in the same cycle. Successors released by a send firing
+// fire next cycle.
 void CollectiveProtocol::fireReady() {
     for (size_t i = 0; i < ready.size(); i++) {
         int t = ready[i];
@@ -202,6 +237,7 @@ void CollectiveProtocol::fireReady() {
                 pidToTransaction.resize(pid + 1, -1);
             pidToTransaction[pid] = t;
             inFlight++;
+            release(afterFire[t], readyNext);
         } else if (addCycles == 0) {
             tr.fireCycle = currentCycle;
             complete(t);
@@ -229,6 +265,10 @@ void CollectiveProtocol::startAdds() {
 }
 
 void CollectiveProtocol::step() {
+    // Successors of the sends fired last cycle
+    ready.insert(ready.end(), readyNext.begin(), readyNext.end());
+    readyNext.clear();
+
     // Packets delivered by the last sim.step() complete their sends
     for (int pid : sim.deliveredLastCycle) {
         inFlight--;
@@ -256,8 +296,6 @@ void CollectiveProtocol::run() {
     for (int t = 0; t < (int)transactions.size(); t++)
         if (transactions[t].pending == 0)
             ready.push_back(t);
-    fireReady();
-    startAdds();
 
     while (completed < (int)transactions.size()) {
         if (currentCycle && currentCycle % 1000000 == 0)
@@ -266,7 +304,8 @@ void CollectiveProtocol::run() {
                       << " transactions (" << inFlight << " in flight, "
                       << runningAdds << " adding)" << std::endl;
 
-        if (inFlight == 0 && runningAdds == 0) {
+        if (inFlight == 0 && runningAdds == 0 && ready.empty() &&
+            readyNext.empty()) {
             std::string stuck;
             for (int t = 0; t < (int)transactions.size(); t++)
                 if (transactions[t].fireCycle == -1 && stuck.size() < 200)
