@@ -29,7 +29,6 @@ set(SIMULATOR_SOURCES
     src/protocols/ReqRepProtocol.cpp
     src/protocols/RequestProtocol.cpp
     src/protocols/TraceProtocol.cpp
-    src/protocols/CollectiveProtocol.cpp
     src/protocols/FabricProtocol.cpp
     src/protocols/CoreProtocol.cpp
 
