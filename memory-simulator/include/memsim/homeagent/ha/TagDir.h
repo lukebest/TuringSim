@@ -21,7 +21,11 @@ class TagDir {
         std::uint32_t dirtyMask = 0;
     };
 
-    TagDir(int l2Count, int sets, int ways, int sectors);
+    // `deintlvWays` > 0: lines are placed by their HHA-local index (the PA
+    // de-interleaved over the HHAs, docs/external_impl/08_interleaving.md 3.7)
+    // instead of a hash of the line.
+    TagDir(int l2Count, int sets, int ways, int sectors, int deintlvWays = 0, int intlvLog = 9,
+           int lineLog = 8);
 
     // Sectors of `mask` not valid in `line` (all of them if the line is not
     // present). A present line becomes most recently used.
@@ -40,6 +44,7 @@ class TagDir {
         std::uint64_t lru = 0;
     };
     int l2Count_, sets_, ways_;
+    int deintlv_, intlvLog_, lineLog_;
     std::uint64_t stamp_ = 0;
     std::vector<Way> w_; // [l2][set][way]
 

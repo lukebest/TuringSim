@@ -60,6 +60,11 @@ struct HbmConfig {
     // AXI (TDdrInt) side, DMC cycles.
     std::uint32_t axiBytes = 32;       // axi_bytes_per_cycle (W and R, per direction)
     int ctrlLatency = 4;               // ctrl_latency: AXI -> DMC queue
+    // Address de-interleave (docs/external_impl/08_interleaving.md 4.1 step 7):
+    // the bank / row map works on the channel-local address, the PA with the
+    // interleave over HHAs x channels removed. 1 = none (standalone); the
+    // HomeAgent sets it when it runs with the shared Interleaver.
+    int deintlvWays = 1;               // deintlv_ways
 
     std::uint32_t burstBytes() const { return static_cast<std::uint32_t>(jedecBits * bl / 8); }
     // Peak data rate of one channel in GB/s.

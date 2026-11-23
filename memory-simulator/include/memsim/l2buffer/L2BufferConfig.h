@@ -41,6 +41,12 @@ struct L2BufferConfig {
     int datLat = 0;                     // l2_dat_latency
     int txRspLat = 0;                   // tx_rsp_latency
     int creditCnt = 8;                  // chi_credit_cnt (REQ / RSP; informational)
+    // Address de-interleave (docs/external_impl/08_interleaving.md 3.7): the
+    // bank is computed on m_ramAddr = PA with the interleave over l2_buf_num
+    // L2Buffers removed. 1 = no de-interleave (standalone); the HomeAgent sets
+    // it to the HHA count when it runs with the shared Interleaver.
+    int l2BufNum = 1;                   // l2_buf_num (G_L2 devCnt)
+    int intlvLog = 9;                   // interleave_log_size + buffer_multiple_interleave_log_size
 
     std::uint32_t busBytes() const { return busBits / 8; }
     std::uint32_t unitBytes() const { return 1u << bankLog; }

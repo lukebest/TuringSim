@@ -16,6 +16,7 @@
 // headers (see MEMSIM_DIR in noc-simulator/CMakeLists.txt).
 #include "fabric/Endpoint.h"
 #include "fabric/Stats.h"
+#include "memsim/api/Interleave.h"
 #include "memsim/api/MemParams.h"
 #include <array>
 #include <cstdint>
@@ -156,8 +157,12 @@ class ICocNode {
 
 // Creates COC `cocId`. Binding order: first its RING_PORTs (at least one, all
 // on the same die), then its IO_PORT last. `*out` receives the ICocNode view
-// of the same object. Throws std::runtime_error on invalid parameters.
-std::unique_ptr<fabric::Endpoint> createCocNode(const MemParams &params, std::uint32_t cocId, ICocNode **out);
+// of the same object. With `intlv` the pipe lane of a request is the DAW's
+// cobLocalPipeId (docs/external_impl/08_interleaving.md 3.9, p_pipe_interleave_mode
+// 0); without it the address bits above the interleave granule. Throws
+// std::runtime_error on invalid parameters.
+std::unique_ptr<fabric::Endpoint> createCocNode(const MemParams &params, std::uint32_t cocId, ICocNode **out,
+                                                std::shared_ptr<const Interleaver> intlv = nullptr);
 
 } // namespace memsim
 

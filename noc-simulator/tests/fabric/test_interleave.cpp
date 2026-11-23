@@ -1,0 +1,286 @@
+// Tests of the shared address interleaver (memory-simulator/interleave,
+// docs/external_impl/08_interleaving.md): configuration, hand-computed bit
+// vectors of DAW mode 4 / 1, per-512B stability, ID distributions (IntlvPerf),
+// the serial DAW -> HHA pipe -> L2 / DRAM bank chain, and the closed loop.
+#include "CoreProtocol.h"
+#include "graphs/ring/MultiRingFabric.h"
+#include "memsim/api/Interleave.h"
+#include "memsim/coc/coalesce/PipeLanes.h"
+#include "memsim/hbm/dmc/AddressMap.h"
+#include "memsim/interleave/InterleaveConfig.h"
+#include "memsim/l2buffer/l2b/BankMap.h"
+#include "test_main.h"
+#include "test_paths.h"
+#include <random>
+#include <sstream>
+
+using memsim::DawResult;
+using memsim::InterleaveConfig;
+using memsim::Interleaver;
+using memsim::IntlvCounters;
+using memsim::MemParams;
+
+namespace {
+
+const std::vector<std::vector<int>> kDocRows = {
+    {0, 8, 12, 13, 14, 18, 21, 23},          {1, 9, 13, 14, 15, 19, 22},
+    {2, 8, 10, 12, 13, 15, 16, 18, 20, 21},  {3, 8, 9, 11, 12, 16, 17, 18, 19, 22, 23},
+    {4, 8, 9, 10, 14, 17, 19, 20, 21},       {5, 9, 10, 11, 15, 18, 20, 21, 22},
+    {6, 10, 11, 12, 16, 19, 21, 22, 23},     {7, 11, 12, 13, 17, 20, 22, 23},
+};
+
+Interleaver dv200(const std::string &extra = "", int hhaNum = 96) { return Interleaver(MemParams::parse(extra), hhaNum); }
+
+std::shared_ptr<const ring::MultiDieTopology> topo() {
+    static auto t = ring::MultiDieTopology::load(ft::dataDir() + "/dv200/system.cfg");
+    return t;
+}
+
+CoreRunResult runSpec(const std::string &spec, const std::string &workload) {
+    auto s = CoreWorkloadSpec::parse("workload=inline " + spec);
+    ring::MultiRingFabric fab(topo(), ring::Mechanisms::none());
+    return runCoreWorkload(fab, s, coresim::TaskTable::parse(workload), coresim::CoreParams(), "", "t");
+}
+
+const char *kShared = "task M=256 N=256 K=256 tm=128 tn=128 tk=64 a=0 b=0x100000 c=0x200000 block_dim=4";
+
+} // namespace
+
+// ---------------------------------------------------------------- configuration
+
+TEST(intlv_config_defaults_and_shipped_file) {
+    const auto d = InterleaveConfig::from(MemParams::parse(""), 96);
+    CHECK_EQ(d.mode, 4);
+    CHECK_EQ(d.intlvLog, 9);
+    CHECK(d.ipolyRows == kDocRows);
+    // 96 = 3 x 2^5: nWays 3, 5 symmetric HA bits; sizeLsb = 34 - 2 + 1
+    CHECK_EQ(d.nWays, 3);
+    CHECK_EQ(d.localHaBits, 5);
+    CHECK_EQ(d.dmcBits, 1);
+    CHECK_EQ(d.baBits, 4);
+    CHECK_EQ(d.sizeLsb, 33);
+    const auto f = InterleaveConfig::from(MemParams::load(std::string(MEMSIM_DATA_DIR) + "/dv200_daw.cfg"), 96);
+    CHECK(f.ipolyRows == kDocRows);
+    CHECK_EQ(f.partitionNum, 16);
+    CHECK(f.cobVhSeparate);
+    // 188 HHAs of the reference: nWays 47, 2 symmetric bits. ceil(log2 47) = 6
+    // window bits go to the mod, so the 8-row matrix (bit 23) needs
+    // sizeLsb - 9 >= 24, i.e. msd_size_msb >= 38; 16GB (34) is rejected.
+    CHECK_THROWS(InterleaveConfig::from(MemParams::parse(""), 188));
+    const auto r = InterleaveConfig::from(MemParams::parse("msd_size_msb=38"), 188);
+    CHECK_EQ(r.nWays, 47);
+    CHECK_EQ(r.localHaBits, 2);
+    CHECK_EQ(r.lowBits(), 24);
+}
+
+TEST(intlv_config_errors) {
+    CHECK_THROWS(dv200("bogus=1"));
+    CHECK_THROWS(dv200("hha_intlv_mode=2"));       // matrix not given by the doc
+    CHECK_THROWS(dv200("hha_intlv_mode=1", 100));  // mode 1: 96 or 192 HHAs only
+    CHECK_THROWS(dv200("msd_size_msb=20"));         // matrix bit 23 outside the window
+    CHECK_THROWS(dv200("ipoly_bit_config_0=1,8"));  // a row starts with its own output bit
+    CHECK_THROWS(dv200("ipoly_bit_config_0=0,8,8"));
+    CHECK_THROWS(dv200("ipoly_bit_config_9=9,12")); // 10 rows
+    CHECK_THROWS(dv200("dmc_per_hha=3"));
+    CHECK_EQ(dv200("hha_intlv_hash_opt=43").mode(), 4); // parsed, unused (doc 3.2)
+    CHECK_EQ(dv200("hha_intlv_mode=3").mode(), 3);
+}
+
+// ---------------------------------------------------------------- bit vectors
+
+TEST(intlv_mode4_bit_vectors) {
+    const Interleaver I = dv200();
+    // A = 0 -> everything 0
+    DawResult d = I.daw(0);
+    CHECK_EQ(d.haId, 0);
+    CHECK_EQ(d.haPipId, 0);
+    // A = 1 (PA 512): only row 0 sees bit 0 -> P = 1, asym 1 % 3 = 1, haId 32 + 1
+    d = I.daw(512);
+    CHECK_EQ(d.asymId, 1);
+    CHECK_EQ(d.haId, 33);
+    // A = 1<<8 (PA 1<<17): rows 0, 2, 3, 4 list bit 8 -> P = 0x11D = 285
+    //   asym 285 % 3 = 0, local 29, symIdDMC (P>>5)&1 = 0, symIdBA (P>>6)&15 = 4
+    //   partition 29 % 16 = 13 -> io 1, cobLocalPipe 0 | 1<<1 = 2, cobLocalBank (4>>2)&1 = 1
+    d = I.daw(std::uint64_t(1) << 17);
+    CHECK_EQ(d.asymId, 0);
+    CHECK_EQ(d.haId, 29);
+    CHECK_EQ(d.symIdDMC, 0);
+    CHECK_EQ(d.symIdBA, 4);
+    CHECK_EQ(d.ioPortId, 1);
+    CHECK_EQ(d.cobLocalPipeId, 2);
+    CHECK_EQ(d.cobLocalBankId, 1);
+    // A = 1<<24 (PA 1<<33): in no row, passes through; 2^24 % 3 = 1 -> haId 32
+    d = I.daw(std::uint64_t(1) << 33);
+    CHECK_EQ(d.haId, 32);
+    // A = 1<<5 (PA 1<<14): no row lists bit 5 except row 5 (identity) -> P = 32
+    //   symIdDMC = (32>>5)&1 = 1, local 0, asym 32 % 3 = 2 -> haId 64, haPipId 1
+    d = I.daw(std::uint64_t(1) << 14);
+    CHECK_EQ(d.haPipId, 1);
+    CHECK_EQ(d.haId, 64);
+    // Outside the MSD window
+    bool threw = false;
+    try {
+        I.daw(std::uint64_t(1) << 34);
+    } catch (const std::out_of_range &) {
+        threw = true;
+    }
+    CHECK(threw);
+}
+
+TEST(intlv_mode1_bit_vectors) {
+    const Interleaver I = dv200("hha_intlv_mode=1");
+    // PA 1<<9: partition bit0 = a9 -> 1; multiWay 0 -> haId 1 * 96 / 32 = 3
+    DawResult d = I.daw(std::uint64_t(1) << 9);
+    CHECK_EQ(d.haId, 3);
+    CHECK_EQ(d.ioPortId, 0);
+    // PA 1<<14: partition bit0 = a14 -> 1; multiWay = a14 = 1 -> haId 1 + 3 = 4; 3DIO a14 -> 1
+    d = I.daw(std::uint64_t(1) << 14);
+    CHECK_EQ(d.haId, 4);
+    CHECK_EQ(d.ioPortId, 1);
+    // PA 1<<15: haPipId = a15; COC local pipe bit0 = a15
+    d = I.daw(std::uint64_t(1) << 15);
+    CHECK_EQ(d.haPipId, 1);
+    CHECK_EQ(d.cobLocalPipeId & 1, 1);
+    // cobLocalBankId = a28
+    CHECK_EQ(I.daw(std::uint64_t(1) << 28).cobLocalBankId, 1);
+}
+
+TEST(intlv_same_block_same_ids) {
+    // doc 5.3: every offset inside a 512B block gets the same IDs (all modes).
+    for (const char *m : {"hha_intlv_mode=4", "hha_intlv_mode=1", "hha_intlv_mode=3"}) {
+        const Interleaver I = dv200(m);
+        std::mt19937_64 rng(7);
+        for (int i = 0; i < 2000; i++) {
+            const std::uint64_t base = (rng() & ((std::uint64_t(1) << 34) - 1)) & ~std::uint64_t(511);
+            const DawResult a = I.daw(base), b = I.daw(base + (rng() % 512));
+            CHECK_EQ(a.haId, b.haId);
+            CHECK_EQ(a.haPipId, b.haPipId);
+            CHECK_EQ(a.cobLocalPipeId, b.cobLocalPipeId);
+            CHECK_EQ(a.cobLocalBankId, b.cobLocalBankId);
+            CHECK_EQ(I.hhaPipe(base, 2), I.hhaPipe(base + 511, 2));
+        }
+    }
+    // mode 3: reproducible for one seed, different for another
+    const Interleaver r1 = dv200("hha_intlv_mode=3"), r2 = dv200("hha_intlv_mode=3"),
+                      r3 = dv200("hha_intlv_mode=3 intlv_seed=9");
+    int differ = 0;
+    for (std::uint64_t a = 0; a < 512 * 1000; a += 512) {
+        CHECK_EQ(r1.daw(a).haId, r2.daw(a).haId);
+        differ += r1.daw(a).haId != r3.daw(a).haId;
+    }
+    CHECK(differ > 900);
+}
+
+// ---------------------------------------------------------------- distributions
+
+TEST(intlv_distribution) {
+    // doc 5.1: haId / haPipId / cobLocalBankId / cobLocalPipeId close to even.
+    const Interleaver I = dv200();
+    struct Pattern {
+        const char *name;
+        std::function<std::uint64_t(int)> addr;
+    };
+    std::mt19937_64 rng(1);
+    const std::uint64_t window = std::uint64_t(1) << 34;
+    const std::vector<Pattern> pats = {
+        {"sequential 512B", [](int i) { return std::uint64_t(i) * 512; }},
+        {"random", [&](int) { return rng() % window; }},
+        {"stride 96 x 512B", [=](int i) { return (std::uint64_t(i) * 512 * 96) % window; }},
+    };
+    for (const Pattern &p : pats) {
+        IntlvCounters c(I);
+        std::vector<std::int64_t> modulo(96, 0);
+        for (int i = 0; i < 1000000; i++) {
+            const std::uint64_t a = p.addr(i);
+            c.record(I.daw(a));
+            modulo[(a / 512) % 96]++;
+        }
+        const auto h = IntlvCounters::balance(c.haId), m = IntlvCounters::balance(modulo);
+        std::cout << "   " << p.name << ": DAW haId cv " << h.cv << " imbalance " << h.imbalance << " | modulo cv " << m.cv
+                  << " imbalance " << m.imbalance << std::endl;
+        CHECK(h.min > 0);
+        CHECK(h.cv < 0.05);
+        CHECK(IntlvCounters::balance(c.haPipId).cv < 0.05);
+        CHECK(IntlvCounters::balance(c.cobLocalBankId).cv < 0.05);
+        CHECK(IntlvCounters::balance(c.cobLocalPipeId).cv < 0.05);
+        CHECK(IntlvCounters::balance(c.ioPortId).cv < 0.05);
+    }
+    // The 96-block stride is the case modulo cannot spread (every block on one HA).
+    std::vector<std::int64_t> modulo(96, 0);
+    for (int i = 0; i < 10000; i++) modulo[(std::uint64_t(i) * 512 * 96 / 512) % 96]++;
+    CHECK(IntlvCounters::balance(modulo).cv > 1);
+}
+
+TEST(intlv_serial_levels) {
+    // DAW then HHA (doc 2.2): the addresses one HA receives still spread over
+    // its 2 pipes / DMC channels, its L2Buffer's 16 banks and the 48 DRAM banks
+    // of each channel.
+    const Interleaver I = dv200();
+    const memsim::l2b::BankMap l2(2, 8, 6, true, 96, 9);
+    const memsim::hbm::AddressMap dram(48, 4, 9, 1024, 96 * 2);
+    std::vector<std::int64_t> pipe(2, 0), l2bank(16, 0), dbank(48, 0);
+    std::mt19937_64 rng(3);
+    int n = 0;
+    for (std::uint64_t i = 0; n < 40000; i++) {
+        const std::uint64_t a = i * 512;
+        if (I.daw(a).haId != 7) continue;
+        n++;
+        const int p = I.hhaPipe(a, 2);
+        pipe[static_cast<std::size_t>(p)]++;
+        for (std::uint64_t u = 0; u < 512; u += 64) {
+            const auto b = l2.of(a + u);
+            l2bank[static_cast<std::size_t>(b.bank * 2 + b.group)]++;
+        }
+        if (p == 0) dbank[static_cast<std::size_t>(dram.of(a).bank)]++;
+    }
+    const auto bp = IntlvCounters::balance(pipe), bl = IntlvCounters::balance(l2bank),
+               bd = IntlvCounters::balance(dbank);
+    std::cout << "   HA 7: pipe cv " << bp.cv << ", L2Buffer bank cv " << bl.cv << ", DRAM bank cv " << bd.cv << std::endl;
+    CHECK(bp.cv < 0.05);
+    CHECK(bl.cv < 0.05);
+    CHECK(bd.min > 0);
+    CHECK(bd.cv < 0.15);
+    // The L2Buffer bank formula of doc 3.7: X ^ X / phyBanks
+    CHECK_EQ(Interleaver::l2Bank(64 * 17, 6, 16, true), (17 ^ 1) % 16);
+    CHECK_EQ(Interleaver::l2Bank(64 * 17, 6, 16, false), 17 % 16);
+    // De-interleave: block i of HA h maps to local block i / hhaNum
+    CHECK_EQ(I.l2Ram(512 * 96 * 5 + 512 * 3 + 40), std::uint64_t(512 * 5 + 40));
+}
+
+TEST(intlv_coc_lanes) {
+    auto I = memsim::makeInterleaver(MemParams::parse(""), 96);
+    memsim::PipeLanes lanes(4, 512, I);
+    for (std::uint64_t a = 0; a < 512 * 200; a += 512) CHECK_EQ(lanes.laneOf(a), I->daw(a).cobLocalPipeId);
+    CHECK_THROWS(memsim::PipeLanes(2, 512, I)); // DAW cobLocalPipeId reaches 3
+}
+
+// ---------------------------------------------------------------- closed loop
+
+TEST(intlv_protocol_and_loop) {
+    CHECK_THROWS(CoreWorkloadSpec::parse("workload=x intlv=xor"));
+    CHECK_THROWS(CoreWorkloadSpec::parse("workload=x intlv=modulo daw.hha_intlv_mode=3"));
+    auto s = CoreWorkloadSpec::parse("workload=a/b/g.cfg daw.hha_intlv_mode=3");
+    CHECK(s.dawEnabled());
+    CHECK_EQ(s.dawParams().str("hha_intlv_mode", ""), std::string("3"));
+    CHECK(s.tag().find("_daw-hha_intlv_mode3") != std::string::npos);
+    CHECK(CoreWorkloadSpec::parse("workload=a/b/g.cfg intlv=modulo").tag().find("_modulo") != std::string::npos);
+    CHECK_THROWS(runSpec("cores=1 daw.hha_intlv_mode=2", kShared));
+
+    const std::string wl = std::string(kShared) + " out=atomic_f32";
+    const std::string mem = MEMSIM_DATA_DIR;
+    auto daw = runSpec("cores=4 mem=ha coc=on dawcfg=" + mem + "/dv200_daw.cfg", wl);
+    auto mod = runSpec("cores=4 mem=ha coc=on intlv=modulo", wl);
+    auto rnd = runSpec("cores=4 mem=ha daw.hha_intlv_mode=3", wl);
+    for (const auto *r : {&daw, &mod, &rnd}) {
+        CHECK(r->drained);
+        CHECK_EQ(r->stats.get("bytesRead"), r->stats.get("bytesReadExpected"));
+        CHECK_EQ(r->stats.get("inFlightAtEnd"), 0.0);
+    }
+    CHECK(daw.stats.get("intlvCalls") > 0);
+    CHECK(daw.stats.has("intlvHaIdCv"));
+    CHECK(!mod.stats.has("intlvCalls"));
+    CHECK_EQ(daw.stats.get("haHbmRdBytes"), daw.stats.get("haDmcRdBytes"));
+    std::cout << "   loop (4 cores): DAW " << daw.stats.get("simulatedNs") << " ns, haId cv "
+              << daw.stats.get("intlvHaIdCv") << ", HBM row hit " << daw.stats.get("haHbmRowHit") << " | modulo "
+              << mod.stats.get("simulatedNs") << " ns, HBM row hit " << mod.stats.get("haHbmRowHit") << std::endl;
+}

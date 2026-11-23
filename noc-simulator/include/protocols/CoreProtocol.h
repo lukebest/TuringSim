@@ -29,6 +29,12 @@
 //   perha [0]          1 = also write per-HA counters (ha<id>_...)
 //   l2cfg []           L2Buffer parameter file (L2Buf.csv keys), optional (mem=ha)
 //   l2b.<key>=<v>      override one L2Buffer parameter (e.g. l2b.bank_cnt=4)
+//   intlv [daw]        address interleaving: daw = the shared DAW interleaver
+//                      (memsim/api/Interleave.h: core -> HA, COC lanes, HA pipe /
+//                      DMC, L2Buffer and DRAM banks; intlv* stats) | modulo
+//                      (addr / interleave % HAs, nodes keep their own hashes)
+//   dawcfg []          DAW parameter file (daw.cfg keys), optional (intlv=daw)
+//   daw.<key>=<v>      override one DAW parameter (e.g. daw.hha_intlv_mode=3)
 //   hbmcfg []          HBM parameter file (public.ini / hbm3_9600M.ini keys), optional (mem=ha)
 //   hbm.<key>=<v>      override one HBM parameter (e.g. hbm.TDM_BYP=1)
 //   maxNs [1e7]        simulated-time limit
@@ -57,6 +63,9 @@ struct CoreWorkloadSpec {
     // L2Buffer ones (l2cfg file, l2b.<key>) as l2b.<key> and the HBM ones
     // (hbmcfg file, hbm.<key>) as hbm.<key>.
     memsim::MemParams haParams() const;
+    bool dawEnabled() const;
+    // DAW parameters: dawcfg file (if any) plus daw.<key> overrides.
+    memsim::MemParams dawParams() const;
     std::string tag() const;
 };
 

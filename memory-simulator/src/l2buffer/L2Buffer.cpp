@@ -14,7 +14,7 @@ using l2b::Txn;
 
 L2Buffer::L2Buffer(const L2BufferConfig &cfg, fabric::SimKernel &k, L2BufferCounters &ctr)
     : cfg_(cfg), k_(k), ctr_(ctr), period_(fabric::periodFromGHz(cfg.ghz)),
-      map_(cfg.bankGroups, cfg.banksPerGroup, cfg.bankLog, cfg.bankHash),
+      map_(cfg.bankGroups, cfg.banksPerGroup, cfg.bankLog, cfg.bankHash, cfg.l2BufNum, cfg.intlvLog),
       sched_(cfg.bankGroups, cfg.banksPerGroup, cfg.bankBusyCycles, cfg.bankConflict, cfg.bankStrategy),
       txns_(cfg.mixQueue), merge_(cfg.mergeBuffer),
       pipes_(static_cast<std::size_t>(cfg.bankGroups), l2b::ReadPipe(cfg.pipeDepth, cfg.corrBuf)) {}

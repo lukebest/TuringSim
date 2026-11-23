@@ -1,0 +1,129 @@
+#include "memsim/interleave/InterleaveConfig.h"
+#include <cmath>
+#include <set>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+
+namespace memsim {
+
+namespace {
+
+const std::string kRowPrefix = "ipoly_bit_config_";
+
+const std::set<std::string> kKeys = {
+    "interleave_log_size", "hha_intlv_mode", "hha_intlv_mod_bits", "zhuque_en", "cob_intlv_vh_seperate",
+    "HApartitionNum", "msd_size_msb", "dmc_per_hha", "intlv_seed",
+};
+// Parsed but unused by TDaw (doc 3.2): accepted, ignored.
+const std::set<std::string> kInformational = {"hha_intlv_hash_opt"};
+
+// daw.cfg ipoly_bit_config, parameter_AI_top/daw.cfg:29-50 == parameter_AI_bottom/daw.cfg:16-37 (doc 3.4).
+const std::vector<std::vector<int>> kDv200Rows = {
+    {0, 8, 12, 13, 14, 18, 21, 23},
+    {1, 9, 13, 14, 15, 19, 22},
+    {2, 8, 10, 12, 13, 15, 16, 18, 20, 21},
+    {3, 8, 9, 11, 12, 16, 17, 18, 19, 22, 23},
+    {4, 8, 9, 10, 14, 17, 19, 20, 21},
+    {5, 9, 10, 11, 15, 18, 20, 21, 22},
+    {6, 10, 11, 12, 16, 19, 21, 22, 23},
+    {7, 11, 12, 13, 17, 20, 22, 23},
+};
+
+int intOf(const MemParams &p, const std::string &k, int def, int lo, int hi) {
+    const double v = p.num(k, def);
+    if (v < lo || v > hi || v != std::floor(v))
+        throw std::runtime_error("daw param '" + k + "' must be an integer in [" + std::to_string(lo) + ", " +
+                                 std::to_string(hi) + "]");
+    return static_cast<int>(v);
+}
+
+std::vector<int> rowOf(const std::string &key, const std::string &text) {
+    std::vector<int> r;
+    std::istringstream in(text);
+    std::string tok;
+    while (std::getline(in, tok, ',')) {
+        try {
+            std::size_t used = 0;
+            const int v = std::stoi(tok, &used);
+            if (used != tok.size()) throw std::invalid_argument(tok);
+            r.push_back(v);
+        } catch (const std::exception &) {
+            throw std::runtime_error("daw param '" + key + "' must be a comma-separated bit list: " + text);
+        }
+    }
+    return r;
+}
+
+int ceilLog2(int v) {
+    int b = 0;
+    while ((1 << b) < v) b++;
+    return b;
+}
+
+} // namespace
+
+InterleaveConfig InterleaveConfig::from(const MemParams &p, int hhaNum) {
+    std::vector<std::vector<int>> rows;
+    for (const auto &kv : p.values()) {
+        if (kv.first.compare(0, kRowPrefix.size(), kRowPrefix) == 0) {
+            int out = -1;
+            try {
+                std::size_t used = 0;
+                out = std::stoi(kv.first.substr(kRowPrefix.size()), &used);
+                if (used != kv.first.size() - kRowPrefix.size()) out = -1;
+            } catch (const std::exception &) {
+            }
+            if (out < 0 || out >= 64) throw std::runtime_error("unknown daw param '" + kv.first + "'");
+            if (static_cast<int>(rows.size()) <= out) rows.resize(static_cast<std::size_t>(out) + 1);
+            rows[static_cast<std::size_t>(out)] = rowOf(kv.first, kv.second);
+            continue;
+        }
+        if (!kKeys.count(kv.first) && !kInformational.count(kv.first))
+            throw std::runtime_error("unknown daw param '" + kv.first + "'");
+    }
+    InterleaveConfig c;
+    c.intlvLog = intOf(p, "interleave_log_size", c.intlvLog, 5, 20);
+    c.mode = intOf(p, "hha_intlv_mode", c.mode, 1, 4);
+    if (c.mode == 2)
+        throw std::runtime_error("daw param 'hha_intlv_mode': mode 2 (IPoly 1-level) is not modelled "
+                                 "(its zhuque permutation matrix is not given by the doc)");
+    c.modBits = intOf(p, "hha_intlv_mod_bits", c.modBits, 0, 32);
+    c.zhuque = p.flag("zhuque_en", c.zhuque);
+    c.cobVhSeparate = p.flag("cob_intlv_vh_seperate", c.cobVhSeparate);
+    c.partitionNum = intOf(p, "HApartitionNum", c.partitionNum, 1, 1 << 16);
+    c.msdSizeMsb = intOf(p, "msd_size_msb", c.msdSizeMsb, 12, 62);
+    c.dmcPerHha = intOf(p, "dmc_per_hha", c.dmcPerHha, 1, 64);
+    c.seed = static_cast<std::uint64_t>(intOf(p, "intlv_seed", static_cast<int>(c.seed), 0, 1 << 30));
+
+    if (hhaNum < 1) throw std::runtime_error("interleaver: needs at least one HHA");
+    c.hhaNum = hhaNum;
+    c.nWays = hhaNum;
+    c.localHaBits = 0;
+    while (c.nWays % 2 == 0) {
+        c.nWays /= 2;
+        c.localHaBits++;
+    }
+    if (c.dmcPerHha & (c.dmcPerHha - 1)) throw std::runtime_error("daw param 'dmc_per_hha' must be a power of two");
+    c.dmcBits = ceilLog2(c.dmcPerHha);
+    c.baBits = c.zhuque ? 4 : 5;
+    c.sizeLsb = c.msdSizeMsb - ceilLog2(c.nWays) + 1;
+    if (c.lowBits() < 8) throw std::runtime_error("daw param 'msd_size_msb' leaves too few bits for the permutation");
+    if (c.mode == 1 && hhaNum != 96 && hhaNum != 192)
+        throw std::runtime_error("daw mode 1 needs 96 or 192 HHAs (TDaw.cpp:341), got " + std::to_string(hhaNum));
+
+    c.ipolyRows = rows.empty() ? kDv200Rows : rows;
+    if (c.mode == 4) {
+        if (c.ipolyRows.size() != 8)
+            throw std::runtime_error("daw params: ipoly_bit_config needs exactly 8 rows (ipoly_bit_config_0..7)");
+        c.ipoly = intlv::IPoly(c.ipolyRows);
+        if (c.ipoly.maxInputBit() >= c.lowBits())
+            throw std::runtime_error("daw params: ipoly_bit_config uses bit " + std::to_string(c.ipoly.maxInputBit()) +
+                                     " but the MSD window leaves " + std::to_string(c.lowBits()) +
+                                     " bits (sizeLsb - interleave_log_size)");
+        if (c.modBits >= c.lowBits()) throw std::runtime_error("daw param 'hha_intlv_mod_bits' exceeds the window");
+    }
+    return c;
+}
+
+} // namespace memsim

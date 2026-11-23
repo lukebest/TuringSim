@@ -18,7 +18,7 @@ Cycle dfiCycles(int dmcCycles, const HbmConfig &c) {
 Dmc::Dmc(const HbmConfig &cfg, fabric::SimKernel &k, HbmCounters &ctr, BurstCb readData, BurstCb writeTaken)
     : cfg_(cfg), k_(k), ctr_(ctr), readData_(std::move(readData)), writeTaken_(std::move(writeTaken)),
       period_(fabric::nsToTicks(cfg.tDfiNs)), timeoutRd_(dfiCycles(cfg.timeoutRd, cfg)),
-      timeoutWr_(dfiCycles(cfg.timeoutWr, cfg)), map_(cfg.banks, cfg.banksPerBg, cfg.intlvLog, cfg.rowBytes),
+      timeoutWr_(dfiCycles(cfg.timeoutWr, cfg)), map_(cfg.banks, cfg.banksPerBg, cfg.intlvLog, cfg.rowBytes, cfg.deintlvWays),
       banks_(cfg, ctr), refresh_(cfg, ctr) {
     for (auto &u : rowUsers_) u.resize(static_cast<std::size_t>(cfg.banks));
 }

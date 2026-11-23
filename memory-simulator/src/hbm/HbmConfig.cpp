@@ -17,7 +17,7 @@ const std::set<std::string> kKeys = {
     "DMC_DATA_BUS_BITS", "WCK2DFI_RATIO", "BL", "RL", "WL", "tRCD", "tRPpb", "tCCD_S", "tCCD_L", "tFAW", "tRAS",
     "tRRD_S", "tRRD_L", "tWR", "tRTP", "tWTR_S", "tWTR_L", "tRTW", "AREF_EN", "PBR_EN", "tREFI", "tRFC", "tRFCpb",
     "row_bytes", "banks_per_bg", "rd_queue_depth", "wr_queue_depth", "wr_drain_high", "wr_drain_low",
-    "axi_bytes_per_cycle", "ctrl_latency",
+    "axi_bytes_per_cycle", "ctrl_latency", "deintlv_ways",
 };
 
 // Logging / QoS knobs: accepted, not used.
@@ -128,6 +128,7 @@ HbmConfig HbmConfig::from(const MemParams &p) {
     c.wrDrainLow = intOf(p, "wr_drain_low", c.wrDrainLow, 0);
     c.axiBytes = static_cast<std::uint32_t>(intOf(p, "axi_bytes_per_cycle", static_cast<int>(c.axiBytes), 1));
     c.ctrlLatency = intOf(p, "ctrl_latency", c.ctrlLatency, 0);
+    c.deintlvWays = intOf(p, "deintlv_ways", c.deintlvWays, 1);
 
     // One BL burst of the JEDEC bus is one DFI beat of the DMC bus (tCCD_S=1).
     if (c.jedecBits * c.bl != c.dmcBits)

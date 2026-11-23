@@ -1,6 +1,7 @@
 #ifndef MEMSIM_L2BUFFER_L2B_BANK_MAP_H
 #define MEMSIM_L2BUFFER_L2B_BANK_MAP_H
 
+#include "memsim/api/Interleave.h"
 #include <cstdint>
 
 namespace memsim {
@@ -11,32 +12,35 @@ struct BankId {
     bool operator==(const BankId &o) const { return group == o.group && bank == o.bank; }
 };
 
-// peekAddrBank() (doc 4.4): one bank command per 2^bank_log_size bytes. With
-// bank_intlv_correlate_pq_en the unit index is xor-folded (pq interleave +
-// bit xor hash) so consecutive and strided units spread over groups and
-// banks; without it the low unit bits pick the bank directly. The addresses
-// an L2Buffer sees are already interleaved over the HHAs, hence the hash.
+// L2Buffer bank of an address (docs/external_impl/08_interleaving.md 3.7,
+// TL2Txn.cpp:37-44 / 108-121), using the shared interleave functions:
+//   ram  = PA de-interleaved over l2_buf_num L2Buffers (m_ramAddr)
+//   bank = (X ^ X / phyBankCnt) % phyBankCnt, X = ram >> bank_log_size
+//          (bank_intlv_correlate_pq_en; else the plain slice X % phyBankCnt)
+// over phyBankCnt = bank_cnt x bank_group_cnt physical banks; consecutive
+// banks alternate groups (group = bank % groups).
 class BankMap {
   public:
-    BankMap(int groups, int banksPerGroup, int unitLog, bool hash)
-        : groups_(static_cast<std::uint64_t>(groups)), banks_(static_cast<std::uint64_t>(banksPerGroup)),
-          unitLog_(unitLog), hash_(hash) {}
+    BankMap(int groups, int banksPerGroup, int unitLog, bool interleave, int l2BufNum = 1, int intlvLog = 9)
+        : groups_(groups), banks_(banksPerGroup), unitLog_(unitLog), interleave_(interleave),
+          ways_(static_cast<std::uint64_t>(l2BufNum)), intlvLog_(intlvLog) {}
 
     BankId of(std::uint64_t addr) const {
-        std::uint64_t u = addr >> unitLog_;
-        if (hash_) u ^= (u >> 5) ^ (u >> 11) ^ (u >> 17) ^ (u >> 23);
+        const std::uint64_t ram = deinterleaveAddr(addr, ways_, intlvLog_);
+        const int phy = Interleaver::l2Bank(ram, unitLog_, groups_ * banks_, interleave_);
         BankId b;
-        b.group = static_cast<int>(u % groups_);
-        b.bank = static_cast<int>((u / groups_) % banks_);
+        b.group = phy % groups_;
+        b.bank = phy / groups_;
         return b;
     }
-    int groups() const { return static_cast<int>(groups_); }
-    int banksPerGroup() const { return static_cast<int>(banks_); }
+    int groups() const { return groups_; }
+    int banksPerGroup() const { return banks_; }
 
   private:
-    std::uint64_t groups_, banks_;
-    int unitLog_;
-    bool hash_;
+    int groups_, banks_, unitLog_;
+    bool interleave_;
+    std::uint64_t ways_;
+    int intlvLog_;
 };
 
 } // namespace l2b

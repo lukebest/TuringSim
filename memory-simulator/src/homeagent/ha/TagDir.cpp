@@ -1,4 +1,5 @@
 #include "memsim/homeagent/ha/TagDir.h"
+#include "memsim/api/Interleave.h"
 
 namespace memsim {
 namespace ha {
@@ -14,12 +15,15 @@ std::uint64_t mix(std::uint64_t x) {
 }
 } // namespace
 
-TagDir::TagDir(int l2Count, int sets, int ways, int)
-    : l2Count_(l2Count), sets_(sets), ways_(ways),
+TagDir::TagDir(int l2Count, int sets, int ways, int, int deintlvWays, int intlvLog, int lineLog)
+    : l2Count_(l2Count), sets_(sets), ways_(ways), deintlv_(deintlvWays), intlvLog_(intlvLog), lineLog_(lineLog),
       w_(static_cast<std::size_t>(l2Count) * static_cast<std::size_t>(sets) * static_cast<std::size_t>(ways)) {}
 
 std::size_t TagDir::setBase(std::uint64_t line) const {
-    const std::uint64_t h = mix(line);
+    const std::uint64_t h =
+        deintlv_ > 0
+            ? deinterleaveAddr(line << lineLog_, static_cast<std::uint64_t>(deintlv_), intlvLog_) >> lineLog_
+            : mix(line);
     const std::uint64_t l2 = h % static_cast<std::uint64_t>(l2Count_);
     const std::uint64_t set = (h / static_cast<std::uint64_t>(l2Count_)) % static_cast<std::uint64_t>(sets_);
     return static_cast<std::size_t>((l2 * static_cast<std::uint64_t>(sets_) + set) * static_cast<std::uint64_t>(ways_));

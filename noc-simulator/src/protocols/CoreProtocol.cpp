@@ -6,6 +6,7 @@
 #include "graphs/ring/MultiRingFabric.h"
 #include "memsim/api/CocNodeIf.h"
 #include "memsim/api/HaNodeIf.h"
+#include "memsim/api/Interleave.h"
 #include <algorithm>
 #include <filesystem>
 #include <iostream>
@@ -13,20 +14,27 @@
 
 namespace {
 const std::vector<std::string> kKeys = {"workload", "corecfg", "cores",  "mem",    "memNs", "maxNs",  "mechanisms",
-                                        "gateway",  "detail",  "percore", "coc",   "coccfg", "percoc", "hacfg", "perha", "l2cfg", "hbmcfg"};
+                                        "gateway",  "detail",  "percore", "coc",   "coccfg", "percoc", "hacfg", "perha", "l2cfg", "hbmcfg", "intlv", "dawcfg"};
 const std::string kCorePrefix = "core.";
 const std::string kCocPrefix = "coc.";
 const std::string kHaPrefix = "ha.";
 const std::string kL2bPrefix = "l2b.";
 const std::string kHbmPrefix = "hbm.";
+const std::string kDawPrefix = "daw.";
 } // namespace
 
 CoreWorkloadSpec CoreWorkloadSpec::parse(const std::string &text) {
     CoreWorkloadSpec s;
-    s.kv = parseKv(text, kKeys, "CoreProtocol", {kCorePrefix, kCocPrefix, kHaPrefix, kL2bPrefix, kHbmPrefix});
+    s.kv = parseKv(text, kKeys, "CoreProtocol", {kCorePrefix, kCocPrefix, kHaPrefix, kL2bPrefix, kHbmPrefix, kDawPrefix});
     if (!s.kv.count("workload")) throw std::runtime_error("CoreProtocol: missing key 'workload'");
     const std::string coc = s.str("coc", "off");
     if (coc != "on" && coc != "off") throw std::runtime_error("CoreProtocol: coc must be on or off");
+    const std::string intlv = s.str("intlv", "daw");
+    if (intlv != "daw" && intlv != "modulo") throw std::runtime_error("CoreProtocol: intlv must be daw or modulo");
+    if (!s.dawEnabled())
+        for (const auto &e : s.kv)
+            if (e.first == "dawcfg" || e.first.compare(0, kDawPrefix.size(), kDawPrefix) == 0)
+                throw std::runtime_error("CoreProtocol: '" + e.first + "' needs intlv=daw");
     const std::string mem = s.str("mem", "tlm");
     if (mem != "tlm" && mem != "cycle" && mem != "ha") throw std::runtime_error("CoreProtocol: mem must be tlm, cycle or ha");
     if (!s.haEnabled())
@@ -40,6 +48,16 @@ CoreWorkloadSpec CoreWorkloadSpec::parse(const std::string &text) {
 }
 
 bool CoreWorkloadSpec::cocEnabled() const { return str("coc", "off") == "on"; }
+
+bool CoreWorkloadSpec::dawEnabled() const { return str("intlv", "daw") == "daw"; }
+
+memsim::MemParams CoreWorkloadSpec::dawParams() const {
+    memsim::MemParams p;
+    if (kv.count("dawcfg")) p = memsim::MemParams::load(kv.at("dawcfg"));
+    for (const auto &e : kv)
+        if (e.first.compare(0, kDawPrefix.size(), kDawPrefix) == 0) p.set(e.first.substr(kDawPrefix.size()), e.second);
+    return p;
+}
 
 bool CoreWorkloadSpec::haEnabled() const { return str("mem", "tlm") == "ha"; }
 
@@ -98,6 +116,9 @@ std::string CoreWorkloadSpec::tag() const {
     os << std::filesystem::path(str("workload", "")).stem().string() << "_cores" << num("cores", 0) << "_"
        << str("mem", "tlm");
     if (!haEnabled()) os << num("memNs", 50);
+    if (!dawEnabled()) os << "_modulo";
+    for (const auto &e : kv)
+        if (e.first.compare(0, kDawPrefix.size(), kDawPrefix) == 0) os << "_daw-" << e.first.substr(kDawPrefix.size()) << e.second;
     if (kv.count("mechanisms")) os << "_mech-" << str("mechanisms", "");
     for (const auto &e : kv)
         if (e.first.compare(0, kCorePrefix.size(), kCorePrefix) == 0)
@@ -153,7 +174,29 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
     std::vector<fabric::GlobalPortId> mems;
     for (auto *p : memPorts) mems.push_back(p->info().id);
     std::sort(mems.begin(), mems.end());
-    const coresim::AddressMap amap(mems, static_cast<std::uint64_t>(params.num("interleave", 512)));
+    // DAW (docs/external_impl/08_interleaving.md): one Interleaver for the
+    // whole run, haId = index into the sorted HA ports. Every lookup of the
+    // cores is recorded for the intlv* (IntlvPerf) statistics.
+    std::shared_ptr<const memsim::Interleaver> intlv;
+    auto intlvCtr = std::make_shared<memsim::IntlvCounters>();
+    const std::uint64_t granule = static_cast<std::uint64_t>(params.num("interleave", 512));
+    std::unique_ptr<coresim::AddressMap> amapPtr;
+    if (spec.dawEnabled()) {
+        intlv = memsim::makeInterleaver(spec.dawParams(), static_cast<int>(mems.size()));
+        if (intlv->granule() != granule)
+            throw std::runtime_error("CoreProtocol: core interleave must equal the DAW interleave_log_size granule");
+        *intlvCtr = memsim::IntlvCounters(*intlv);
+        amapPtr = std::make_unique<coresim::AddressMap>(mems, granule, [intlv, intlvCtr](std::uint64_t a) {
+            const memsim::DawResult d = intlv->daw(a);
+            intlvCtr->record(d);
+            return static_cast<std::size_t>(d.haId);
+        });
+    } else {
+        amapPtr = std::make_unique<coresim::AddressMap>(mems, granule);
+    }
+    const coresim::AddressMap &amap = *amapPtr;
+    std::map<fabric::GlobalPortId, std::uint32_t> haIndex;
+    for (std::size_t i = 0; i < mems.size(); i++) haIndex[mems[i]] = static_cast<std::uint32_t>(i);
 
     NodeSet nodes(fab);
     std::vector<coresim::ICoreNode *> coreNodes;
@@ -171,7 +214,7 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
     for (auto *mp : memPorts) {
         if (mem == "ha") {
             memsim::IHaNode *hn = nullptr;
-            nodes.bind(nodes.adopt(memsim::createHaNode(hp, static_cast<std::uint32_t>(haNodes.size()), &hn)), *mp);
+            nodes.bind(nodes.adopt(memsim::createHaNode(hp, haIndex.at(mp->info().id), &hn, intlv)), *mp);
             haNodes.push_back(hn);
         } else if (mem == "tlm") {
             nodes.bind(nodes.add<FixedLatencyMemory>("mem_" + mp->info().name, memNs), *mp);
@@ -191,7 +234,7 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
             if (!l.ioPort) continue;
             const int die = l.die[l.topSide];
             memsim::ICocNode *cn = nullptr;
-            auto &e = nodes.adopt(memsim::createCocNode(cp, static_cast<std::uint32_t>(cocNodes.size()), &cn));
+            auto &e = nodes.adopt(memsim::createCocNode(cp, static_cast<std::uint32_t>(cocNodes.size()), &cn, intlv));
             for (std::uint32_t p : l.ports[l.topSide]) nodes.bind(e, *fab.port(fabric::GlobalPortId{die, p}));
             nodes.bind(e, *fab.port(fabric::GlobalPortId{die, *l.ioPort}));
             cocNodes.push_back(cn);
@@ -242,6 +285,7 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
         for (auto *h : haNodes) haTotal.merge(h->counters());
         haTotal.write(s, "ha");
     }
+    if (intlv) intlvCtr->write(s, "intlv");
     s.set("inFlightAtEnd", static_cast<double>(fab.inFlight()));
     fab.collectStats(s);
     if (spec.num("percore", 0) != 0)

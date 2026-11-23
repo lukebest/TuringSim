@@ -38,6 +38,8 @@ const std::set<std::string> kKeys = {
     "l2_dat_latency",
     "tx_rsp_latency",
     "chi_credit_cnt",
+    "l2_buf_num",
+    "interleave_log_size",
 };
 
 // QoS / retry / 3DSRAM knobs of L2Buf.csv: accepted, not used (CHI-lite has no
@@ -135,6 +137,8 @@ L2BufferConfig L2BufferConfig::from(const MemParams &p) {
     c.datLat = nonNegativeInt(p, "l2_dat_latency", c.datLat);
     c.txRspLat = nonNegativeInt(p, "tx_rsp_latency", c.txRspLat);
     c.creditCnt = positiveInt(p, "chi_credit_cnt", c.creditCnt);
+    c.l2BufNum = positiveInt(p, "l2_buf_num", c.l2BufNum);
+    c.intlvLog = nonNegativeInt(p, "interleave_log_size", c.intlvLog);
 
     if (c.busBits % 8 != 0) throw std::runtime_error("l2buffer param 'bus_width' must be a multiple of 8");
     if (c.bankLog > 20) throw std::runtime_error("l2buffer param 'bank_log_size' is too large");

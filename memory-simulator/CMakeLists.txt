@@ -31,7 +31,11 @@ add_library(memsim STATIC
     src/hbm/dmc/Refresh.cpp
     src/hbm/dmc/Dmc.cpp
     src/hbm/Tdm.cpp
-    src/hbm/Hbm.cpp)
+    src/hbm/Hbm.cpp
+    src/interleave/IPoly.cpp
+    src/interleave/InterleaveConfig.cpp
+    src/interleave/DawModes.cpp
+    src/interleave/Interleaver.cpp)
 
 target_include_directories(memsim PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(memsim PUBLIC noc_fabric)

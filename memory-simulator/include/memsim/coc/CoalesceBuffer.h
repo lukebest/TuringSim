@@ -75,7 +75,8 @@ class ICoalesceBuffer {
 
 // The default implementation (see CoalesceBuffer.cpp for the model).
 std::unique_ptr<ICoalesceBuffer> makeCoalesceBuffer(const CocConfig &cfg, fabric::SimKernel &k,
-                                                    ICoalesceBuffer::Host &host, CocCounters &ctr);
+                                                    ICoalesceBuffer::Host &host, CocCounters &ctr,
+                                                    std::shared_ptr<const Interleaver> intlv = nullptr);
 
 } // namespace memsim
 

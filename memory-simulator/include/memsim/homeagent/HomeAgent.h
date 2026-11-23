@@ -45,7 +45,12 @@ namespace memsim {
 
 class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
   public:
-    HomeAgent(std::string name, const HaConfig &cfg, std::uint32_t id);
+    // With `intlv` (shared Interleaver) the pipe / DMC channel, the L2 tag
+    // index, the L2Buffer bank and the DRAM bank follow docs/external_impl/08:
+    // pipe = (pa>>9) % p_pipelineCnt, tags on the HHA-local address, L2Buffer
+    // de-interleaved over the HHAs, DRAM over HHAs x channels.
+    HomeAgent(std::string name, const HaConfig &cfg, std::uint32_t id,
+              std::shared_ptr<const Interleaver> intlv = nullptr);
 
     // fabric::Endpoint
     void start() override;
@@ -83,6 +88,7 @@ class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
         bool flagged = false;
     };
 
+    std::shared_ptr<const Interleaver> intlv_;
     HaConfig cfg_;
     std::uint32_t id_;
     fabric::Tick period_, txPeriod_ = 0;

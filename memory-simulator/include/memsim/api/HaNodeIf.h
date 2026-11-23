@@ -15,6 +15,7 @@
 #include "fabric/Endpoint.h"
 #include "fabric/Stats.h"
 #include "memsim/api/HbmIf.h"
+#include "memsim/api/Interleave.h"
 #include "memsim/api/L2BufferIf.h"
 #include "memsim/api/MemParams.h"
 #include <array>
@@ -147,9 +148,13 @@ class IHaNode {
 };
 
 // Creates HA `haId`. Binding: exactly one HA ring port. `*out` receives the
-// IHaNode view of the same object. Throws std::runtime_error on invalid
+// IHaNode view of the same object. With `intlv` (the simulation's shared
+// Interleaver) the HA's pipe / DMC channel, L2 tag index, L2Buffer bank and
+// DRAM bank all follow docs/external_impl/08_interleaving.md; without it each
+// uses its own stand-alone hash. Throws std::runtime_error on invalid
 // parameters.
-std::unique_ptr<fabric::Endpoint> createHaNode(const MemParams &params, std::uint32_t haId, IHaNode **out);
+std::unique_ptr<fabric::Endpoint> createHaNode(const MemParams &params, std::uint32_t haId, IHaNode **out,
+                                               std::shared_ptr<const Interleaver> intlv = nullptr);
 
 } // namespace memsim
 

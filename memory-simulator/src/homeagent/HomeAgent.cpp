@@ -20,10 +20,28 @@ namespace {
 int popcount(std::uint32_t m) { return static_cast<int>(std::bitset<32>(m).count()); }
 } // namespace
 
-HomeAgent::HomeAgent(std::string name, const HaConfig &cfg, std::uint32_t id)
-    : TlmEndpoint(std::move(name)), cfg_(cfg), id_(id), period_(fabric::periodFromGHz(cfg.ghz)),
-      pq_(cfg.protocolQueue, cfg.pipelines), lock_(cfg.lockTable), merge_(cfg.mergeBuffer),
-      tags_(cfg.l2Count, cfg.dirSets, cfg.tagWays, cfg.sectors),
+namespace {
+// The HA's sub-models de-interleave on the addresses one HHA sees.
+HaConfig withInterleave(HaConfig c, const Interleaver *i) {
+    if (!i) return c;
+    c.l2b.l2BufNum = i->hhaNum();
+    c.l2b.intlvLog = i->intlvLog();
+    c.hbm.deintlvWays = i->hhaNum() * c.dmcCount();
+    return c;
+}
+int log2Of(std::uint32_t v) {
+    int b = 0;
+    while ((std::uint32_t(1) << b) < v) b++;
+    return b;
+}
+} // namespace
+
+HomeAgent::HomeAgent(std::string name, const HaConfig &cfg, std::uint32_t id, std::shared_ptr<const Interleaver> intlv)
+    : TlmEndpoint(std::move(name)), intlv_(std::move(intlv)), cfg_(withInterleave(cfg, intlv_.get())), id_(id),
+      period_(fabric::periodFromGHz(cfg.ghz)), pq_(cfg.protocolQueue, cfg.pipelines), lock_(cfg.lockTable),
+      merge_(cfg.mergeBuffer),
+      tags_(cfg.l2Count, cfg.dirSets, cfg.tagWays, cfg.sectors, intlv_ ? intlv_->hhaNum() : 0,
+            intlv_ ? intlv_->intlvLog() : 9, log2Of(cfg.cachelineBytes)),
       pipeFree_(static_cast<std::size_t>(cfg.pipelines), 0) {}
 
 void HomeAgent::start() {
@@ -72,9 +90,11 @@ std::uint32_t HomeAgent::sectorMask(std::uint64_t line, std::uint64_t addr, std:
     return m;
 }
 
-// The addresses one HA sees are already interleaved over all HAs, so the low
-// line bits are not uniform; hash them before choosing a pipeline.
+// Shared Interleaver: protocol queue = (pa>>9) % p_pipelineCnt (doc 08 3.7).
+// Stand-alone: the addresses one HA sees are already interleaved over all
+// HAs, so the low line bits are not uniform; hash them.
 int HomeAgent::pipeOf(std::uint64_t addr) const {
+    if (intlv_) return intlv_->hhaPipe(addr, cfg_.pipelines);
     const std::uint64_t line = addr / lineBytes();
     const std::uint64_t h = (line * 0x9E3779B97F4A7C15ULL) >> 32;
     return static_cast<int>(h % static_cast<std::uint64_t>(cfg_.pipelines));
@@ -419,8 +439,17 @@ Tick HomeAgent::sendData(const Req &r, Tick base) {
 
 // ------------------------------------------------------------- factory
 
-std::unique_ptr<fabric::Endpoint> createHaNode(const MemParams &params, std::uint32_t haId, IHaNode **out) {
-    auto h = std::make_unique<HomeAgent>("ha" + std::to_string(haId), HaConfig::from(params), haId);
+std::unique_ptr<fabric::Endpoint> createHaNode(const MemParams &params, std::uint32_t haId, IHaNode **out,
+                                               std::shared_ptr<const Interleaver> intlv) {
+    const HaConfig cfg = HaConfig::from(params);
+    if (intlv) {
+        // doc 08 4.3: one interleave granule everywhere.
+        if (cfg.hbm.intlvLog != intlv->intlvLog())
+            throw std::runtime_error("ha: hbm.INTLV_LOG_SIZE must equal the DAW interleave_log_size");
+        if (haId >= static_cast<std::uint32_t>(intlv->hhaNum()))
+            throw std::runtime_error("ha: id " + std::to_string(haId) + " outside the interleaver's HHA count");
+    }
+    auto h = std::make_unique<HomeAgent>("ha" + std::to_string(haId), cfg, haId, std::move(intlv));
     if (out) *out = h.get();
     return h;
 }
