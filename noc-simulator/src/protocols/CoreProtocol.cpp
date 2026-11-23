@@ -5,6 +5,7 @@
 #include "endpoints/Endpoints.h"
 #include "graphs/ring/MultiRingFabric.h"
 #include "memsim/api/CocNodeIf.h"
+#include "memsim/api/HaNodeIf.h"
 #include <algorithm>
 #include <filesystem>
 #include <iostream>
@@ -12,21 +13,38 @@
 
 namespace {
 const std::vector<std::string> kKeys = {"workload", "corecfg", "cores",  "mem",    "memNs", "maxNs",  "mechanisms",
-                                        "gateway",  "detail",  "percore", "coc",   "coccfg", "percoc"};
+                                        "gateway",  "detail",  "percore", "coc",   "coccfg", "percoc", "hacfg", "perha"};
 const std::string kCorePrefix = "core.";
 const std::string kCocPrefix = "coc.";
+const std::string kHaPrefix = "ha.";
 } // namespace
 
 CoreWorkloadSpec CoreWorkloadSpec::parse(const std::string &text) {
     CoreWorkloadSpec s;
-    s.kv = parseKv(text, kKeys, "CoreProtocol", {kCorePrefix, kCocPrefix});
+    s.kv = parseKv(text, kKeys, "CoreProtocol", {kCorePrefix, kCocPrefix, kHaPrefix});
     if (!s.kv.count("workload")) throw std::runtime_error("CoreProtocol: missing key 'workload'");
     const std::string coc = s.str("coc", "off");
     if (coc != "on" && coc != "off") throw std::runtime_error("CoreProtocol: coc must be on or off");
+    const std::string mem = s.str("mem", "tlm");
+    if (mem != "tlm" && mem != "cycle" && mem != "ha") throw std::runtime_error("CoreProtocol: mem must be tlm, cycle or ha");
+    if (!s.haEnabled())
+        for (const auto &e : s.kv)
+            if (e.first == "hacfg" || e.first.compare(0, kHaPrefix.size(), kHaPrefix) == 0)
+                throw std::runtime_error("CoreProtocol: '" + e.first + "' needs mem=ha");
     return s;
 }
 
 bool CoreWorkloadSpec::cocEnabled() const { return str("coc", "off") == "on"; }
+
+bool CoreWorkloadSpec::haEnabled() const { return str("mem", "tlm") == "ha"; }
+
+memsim::MemParams CoreWorkloadSpec::haParams() const {
+    memsim::MemParams p;
+    if (kv.count("hacfg")) p = memsim::MemParams::load(kv.at("hacfg"));
+    for (const auto &e : kv)
+        if (e.first.compare(0, kHaPrefix.size(), kHaPrefix) == 0) p.set(e.first.substr(kHaPrefix.size()), e.second);
+    return p;
+}
 
 memsim::MemParams CoreWorkloadSpec::cocParams() const {
     memsim::MemParams p;
@@ -62,11 +80,15 @@ coresim::CoreParams CoreWorkloadSpec::coreParams() const {
 std::string CoreWorkloadSpec::tag() const {
     std::ostringstream os;
     os << std::filesystem::path(str("workload", "")).stem().string() << "_cores" << num("cores", 0) << "_"
-       << str("mem", "tlm") << num("memNs", 50);
+       << str("mem", "tlm");
+    if (!haEnabled()) os << num("memNs", 50);
     if (kv.count("mechanisms")) os << "_mech-" << str("mechanisms", "");
     for (const auto &e : kv)
         if (e.first.compare(0, kCorePrefix.size(), kCorePrefix) == 0)
             os << "_" << e.first.substr(kCorePrefix.size()) << e.second;
+    for (const auto &e : kv)
+        if (e.first.compare(0, kHaPrefix.size(), kHaPrefix) == 0)
+            os << "_" << e.first.substr(kHaPrefix.size()) << e.second;
     if (cocEnabled()) {
         os << "_coc";
         for (const auto &e : kv)
@@ -124,15 +146,21 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
     }
     const std::string mem = spec.str("mem", "tlm");
     const double memNs = spec.num("memNs", 50);
+    std::vector<memsim::IHaNode *> haNodes;
+    const memsim::MemParams hp = spec.haEnabled() ? spec.haParams() : memsim::MemParams();
     for (auto *mp : memPorts) {
-        if (mem == "tlm") {
+        if (mem == "ha") {
+            memsim::IHaNode *hn = nullptr;
+            nodes.bind(nodes.adopt(memsim::createHaNode(hp, static_cast<std::uint32_t>(haNodes.size()), &hn)), *mp);
+            haNodes.push_back(hn);
+        } else if (mem == "tlm") {
             nodes.bind(nodes.add<FixedLatencyMemory>("mem_" + mp->info().name, memNs), *mp);
         } else if (mem == "cycle") {
             const double ghz = mp->info().nocDomain.ghz();
             nodes.bind(nodes.add<CycleMemory>("mem_" + mp->info().name, ghz, static_cast<int>(std::llround(memNs * ghz))),
                        *mp);
         } else {
-            throw std::runtime_error("CoreProtocol: mem must be tlm or cycle");
+            throw std::runtime_error("CoreProtocol: mem must be tlm, cycle or ha");
         }
     }
     // One COC per link with a TOP IO port: its TOP gateway bridges, then the IO port.
@@ -172,9 +200,9 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
     s.set("blocksDispatched", static_cast<double>(disp.dispatched()));
     s.set("bytesReadExpected", static_cast<double>(table.readBytes()));
     s.set("bytesWrittenExpected", static_cast<double>(table.writeBytes()));
-    // Memories answer after a fixed latency with unlimited bandwidth, so all
-    // back pressure comes from the NoC; HA contention is underestimated.
-    s.set("memoryBandwidthModelled", 0);
+    // tlm / cycle memories answer after a fixed latency with unlimited
+    // bandwidth (all back pressure comes from the NoC); mem=ha models the HA.
+    s.set("memoryBandwidthModelled", haNodes.empty() ? 0 : 1);
     coresim::CoreCounters total;
     for (auto *c : coreNodes) total.merge(c->counters());
     total.write(s, "");
@@ -188,12 +216,20 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
         for (auto *c : cocNodes) cocTotal.merge(c->counters());
         cocTotal.write(s, "coc");
     }
+    if (!haNodes.empty()) {
+        s.set("haNodes", static_cast<double>(haNodes.size()));
+        memsim::HaCounters haTotal;
+        for (auto *h : haNodes) haTotal.merge(h->counters());
+        haTotal.write(s, "ha");
+    }
     s.set("inFlightAtEnd", static_cast<double>(fab.inFlight()));
     fab.collectStats(s);
     if (spec.num("percore", 0) != 0)
         for (auto *c : coreNodes) c->collectStats(s, "core" + std::to_string(c->coreId()) + "_");
     if (spec.num("percoc", 0) != 0)
         for (auto *c : cocNodes) c->collectStats(s, "coc" + std::to_string(c->cocId()) + "_");
+    if (spec.num("perha", 0) != 0)
+        for (auto *h : haNodes) h->collectStats(s, "ha" + std::to_string(h->haId()) + "_");
     if (spec.num("detail", 0) != 0 && !resultsDir.empty()) fab.writeDetail(resultsDir, name);
     if (!res.drained)
         std::cerr << ">>> WARNING: " << name << " did not finish before maxNs (" << disp.completed() << "/"

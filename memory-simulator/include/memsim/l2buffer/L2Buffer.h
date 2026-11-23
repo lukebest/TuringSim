@@ -8,8 +8,9 @@
 // SNPs the HHA sends it and knows nothing about coherence state (tag,
 // directory and snoop decisions stay in the HomeAgent).
 //
-// Not implemented yet. The future model will be a fabric::Endpoint bound to
-// the HHA's direct link and created through a factory in memsim/api/, like
-// the COC (memsim/api/CocNodeIf.h).
+// Not implemented yet. Until then the HomeAgent uses the stub of
+// memsim/homeagent/L2BufferIf.h (IL2Buffer). The future model will be a
+// fabric::Endpoint bound to the HHA's direct link and implement that
+// interface on the HA side.
 
 #endif

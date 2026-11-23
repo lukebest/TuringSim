@@ -7,7 +7,8 @@
 // DMC scheduling and the DRAM timing model (reference: HBM_121 LPSystemTop +
 // DRAMSim). It speaks to the HomeAgent, not to the NoC.
 //
-// Not implemented yet; today memory latency is a fixed number in the HA
-// stand-ins and no memory bandwidth limit is modelled.
+// Not implemented yet. The HomeAgent talks to its DMCs through IDmc
+// (memsim/homeagent/DmcIf.h); today a stub with the DMC bus bandwidth and a
+// fixed latency stands in for this model.
 
 #endif

@@ -1,7 +1,8 @@
 cmake_minimum_required(VERSION 3.14)
 
-# Transaction-level DV200 memory-side models (COC today; L2Buffer, HomeAgent
-# and HBM are placeholders). Built as a subdirectory of noc-simulator, which
+# Transaction-level DV200 memory-side models: COC and HomeAgent (the HA's
+# L2Buffer and DMC/HBM are stubs behind IL2Buffer / IDmc until those models
+# exist). Built as a subdirectory of noc-simulator, which
 # must define the `noc_fabric` target first.
 project(memsim LANGUAGES CXX)
 
@@ -15,7 +16,13 @@ add_library(memsim STATIC
     src/coc/coalesce/LockTable.cpp
     src/coc/coalesce/RateLimiter.cpp
     src/coc/CoalesceBuffer.cpp
-    src/coc/Coc.cpp)
+    src/coc/Coc.cpp
+    src/homeagent/HaConfig.cpp
+    src/homeagent/ha/LockTable.cpp
+    src/homeagent/ha/TagDir.cpp
+    src/homeagent/L2BufferStub.cpp
+    src/homeagent/DmcStub.cpp
+    src/homeagent/HomeAgent.cpp)
 
 target_include_directories(memsim PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(memsim PUBLIC noc_fabric)

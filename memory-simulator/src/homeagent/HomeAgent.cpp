@@ -1,0 +1,392 @@
+// TLM Home Agent: event driven, pipeline decisions on HHA clock edges.
+// Nothing ticks while idle: every state change schedules the next cycle in
+// which something can make progress (same scheme as the COC buffer).
+#include "memsim/homeagent/HomeAgent.h"
+#include "Utils.h"
+#include <algorithm>
+#include <bitset>
+
+namespace memsim {
+
+using endpoints::Opcode;
+using endpoints::ReqInfo;
+using fabric::Channel;
+using fabric::Cycle;
+using fabric::Tick;
+using fabric::TxnPtr;
+
+namespace {
+int popcount(std::uint32_t m) { return static_cast<int>(std::bitset<32>(m).count()); }
+} // namespace
+
+HomeAgent::HomeAgent(std::string name, const HaConfig &cfg, std::uint32_t id)
+    : TlmEndpoint(std::move(name)), cfg_(cfg), id_(id), period_(fabric::periodFromGHz(cfg.ghz)),
+      pq_(cfg.protocolQueue, cfg.pipelines), lock_(cfg.lockTable), merge_(cfg.mergeBuffer),
+      tags_(cfg.l2Count, cfg.dirSets, cfg.tagWays, cfg.sectors),
+      pipeFree_(static_cast<std::size_t>(cfg.pipelines), 0) {}
+
+void HomeAgent::start() {
+    ASSERT(ports_.size() == 1, name() << ": an HA binds exactly one ring port, got " << ports_.size());
+    const fabric::PortInfo &pi = ports_[0]->info();
+    // hha_core.cpp:969-980: the TX slots run at the NoC period unless the NoC
+    // is at least as fast as the HHA, i.e. at the slower of the two clocks.
+    txPeriod_ = std::max(pi.nocDomain.period, period_);
+    const int rspSubs = std::max(1, std::min(pi.subChannels[fabric::idx(Channel::RSP)], cfg_.subPorts[1]));
+    const int datSubs = std::max(1, pi.subChannels[fabric::idx(Channel::DAT)]);
+    rspFree_.assign(static_cast<std::size_t>(rspSubs), 0);
+    datFree_.assign(static_cast<std::size_t>(datSubs), 0);
+    datLimiter_.assign(static_cast<std::size_t>(datSubs),
+                       RateLimiter(cfg_.txDatLimit, cfg_.txDatLimitBytesPerCycle, cfg_.txDatLimitThreshold));
+    l2_ = makeL2BufferStub(cfg_, *kernel_, ctr_);
+    for (int i = 0; i < cfg_.dmcCount(); i++) dmc_.push_back(makeDmcStub(cfg_, *kernel_, ctr_));
+}
+
+bool HomeAgent::busy() const {
+    if (!reqs_.empty() || writebacks_ > 0 || pendingSends() > 0 || (l2_ && l2_->busy())) return true;
+    for (const auto &d : dmc_)
+        if (d->busy()) return true;
+    return false;
+}
+
+// ------------------------------------------------------------- helpers
+
+std::uint32_t HomeAgent::sectorMask(std::uint64_t line, std::uint64_t addr, std::uint32_t size) const {
+    const std::uint64_t base = line * lineBytes();
+    const std::uint64_t lo = std::max(addr, base);
+    const std::uint64_t hi = std::min(addr + std::max<std::uint32_t>(size, 1), base + lineBytes());
+    if (hi <= lo) return 0;
+    const std::uint64_t sb = cfg_.sectorBytes();
+    const auto first = static_cast<int>((lo - base) / sb), last = static_cast<int>((hi - 1 - base) / sb);
+    std::uint32_t m = 0;
+    for (int s = first; s <= last; s++) m |= 1u << s;
+    return m;
+}
+
+// The addresses one HA sees are already interleaved over all HAs, so the low
+// line bits are not uniform; hash them before choosing a pipeline.
+int HomeAgent::pipeOf(std::uint64_t addr) const {
+    const std::uint64_t line = addr / lineBytes();
+    const std::uint64_t h = (line * 0x9E3779B97F4A7C15ULL) >> 32;
+    return static_cast<int>(h % static_cast<std::uint64_t>(cfg_.pipelines));
+}
+
+IDmc &HomeAgent::dmcOf(std::uint64_t line) {
+    const auto dmcs = dmc_.size(), pipes = static_cast<std::size_t>(cfg_.pipelines);
+    const auto pipe = static_cast<std::size_t>(pipeOf(line * lineBytes()));
+    if (dmcs >= pipes) {
+        const std::size_t per = dmcs / pipes;
+        return *dmc_[pipe * per + static_cast<std::size_t>(line % per)];
+    }
+    return *dmc_[pipe % dmcs];
+}
+
+// ------------------------------------------------------------- rx
+
+bool HomeAgent::canAccept(const fabric::Transaction &t) {
+    if (t.channel != Channel::REQ || static_cast<int>(rx_.size()) < cfg_.rxReqDepth) return true;
+    ctr_.rxFull++;
+    // RetryMany (hha_core.cpp:17422): a requester refused at least
+    // p_retry_many_cnt_threshold times for p_retry_many_timeout_cycle_threshold
+    // HHA cycles is flagged once. CHI-lite has no RETRY, so a refusal is a
+    // back-pressured delivery attempt.
+    Refusal &f = refused_[t.src];
+    const Tick now = kernel_->now();
+    if (f.count++ == 0) f.first = now;
+    if (!f.flagged && f.count >= cfg_.retryManyCnt &&
+        now - f.first >= static_cast<Tick>(cfg_.retryManyTimeoutCycles) * period_) {
+        f.flagged = true;
+        ctr_.retryManyTimeout++;
+    }
+    return false;
+}
+
+void HomeAgent::onReceive(TxnPtr t, Tick now) {
+    ctr_.chiRx[fabric::idx(t->channel)]++;
+    if (t->channel == Channel::REQ) requestIn(t, now);
+    else if (t->opcode == endpoints::NCBWrData) writeDataIn(t, now);
+    else
+        ASSERT(false, name() << ": unexpected " << fabric::channelName(t->channel) << " opcode " << t->opcode << " from "
+                             << t->src.str());
+}
+
+void HomeAgent::requestIn(const TxnPtr &t, Tick now) {
+    auto info = std::static_pointer_cast<ReqInfo>(t->payload);
+    ASSERT(info, name() << ": request from " << t->src.str() << " carries no ReqInfo");
+    Req r;
+    switch (t->opcode) {
+    case endpoints::ReadNoSnp: r.kind = Kind::Read; break;
+    case endpoints::WriteNoSnp: r.kind = Kind::Write; break;
+    case endpoints::AtomicStore: r.kind = Kind::AtomicStore; break;
+    case endpoints::AtomicLoad: r.kind = Kind::AtomicLoad; break;
+    default: ASSERT(false, name() << ": unexpected request opcode " << t->opcode);
+    }
+    r.id = ++nextId_;
+    r.addr = info->addr;
+    r.size = info->size;
+    r.src = t->src;
+    r.tag = t->tag;
+    r.datSlot = info->datSlot;
+    r.pipe = pipeOf(r.addr);
+    r.lineB = r.addr / lineBytes();
+    r.lineE = (r.addr + std::max<std::uint32_t>(r.size, 1) + lineBytes() - 1) / lineBytes();
+    r.arrived = now;
+    switch (r.kind) {
+    case Kind::Read:
+        ctr_.readsIn++;
+        ctr_.readBytes += r.size;
+        break;
+    case Kind::Write:
+        ctr_.writesIn++;
+        ctr_.writeBytes += r.size;
+        break;
+    default: ctr_.atomicsIn++; break;
+    }
+    refused_.erase(r.src);
+    rx_.push_back(r.id);
+    reqs_.emplace(r.id, r);
+    kick(now);
+}
+
+void HomeAgent::writeDataIn(const TxnPtr &t, Tick now) {
+    auto it = waitData_.find({t->src, t->tag});
+    ASSERT(it != waitData_.end(), name() << ": write data for unknown tag " << t->tag << " from " << t->src.str());
+    const std::uint64_t id = it->second;
+    waitData_.erase(it);
+    Req &r = reqs_.at(id);
+    const Tick base = edge(now) + period_; // rx DAT buffer
+    if (r.kind == Kind::Write) {
+        r.ready = base;
+        writeL2(id);
+    } else {
+        // Atomics read-modify-write: the old data must be in the L2 first.
+        fetch(id, base, true, true, &HomeAgent::writeL2);
+    }
+}
+
+// ------------------------------------------------------------- pipeline
+
+void HomeAgent::kick(Tick now) {
+    const Cycle c = std::max(now / period_ + 1, lastPump_ + 1);
+    if (!wakeups_.insert(c).second) return;
+    kernel_->scheduleAt(c * period_, [this, c] {
+        wakeups_.erase(c);
+        pump(c);
+    });
+}
+
+void HomeAgent::pump(Cycle c) {
+    if (c <= lastPump_) return;
+    lastPump_ = c;
+    bool again = false;
+
+    // 1. rx REQ buffer -> protocol queue (p_ingress_queue_num per cycle).
+    for (int n = 0; n < cfg_.ingressQueues && !rx_.empty(); n++) {
+        if (pq_.full()) {
+            ctr_.pqFull++;
+            break;
+        }
+        const std::uint64_t id = rx_.front();
+        rx_.pop_front();
+        pq_.push(reqs_.at(id).pipe, id);
+    }
+    ctr_.pqPeak = std::max<std::int64_t>(ctr_.pqPeak, pq_.peak());
+    if (!rx_.empty() && !pq_.full()) again = true;
+
+    // 2. Each pipeline starts at most one request per cycle.
+    for (int p = 0; p < cfg_.pipelines; p++) {
+        auto &q = pq_.fifo(p);
+        if (q.empty()) continue;
+        if (pipeFree_[static_cast<std::size_t>(p)] > c) {
+            again = true;
+            continue;
+        }
+        const std::uint64_t id = q.front();
+        Req &r = reqs_.at(id);
+        if (const std::uint64_t owner = lock_.conflict(r.lineB, r.lineE)) {
+            // Same line in flight: park on the owner, keep the queue slot.
+            q.pop_front();
+            lock_.park(owner, id);
+            ctr_.lockConflicts++;
+            pipeFree_[static_cast<std::size_t>(p)] = c + 1;
+            again = again || !q.empty();
+            continue;
+        }
+        if (lock_.full()) {
+            ctr_.lockFull++; // retried when an entry is released
+            continue;
+        }
+        q.pop_front();
+        pq_.release();
+        lock_.lock(id, r.lineB, r.lineE);
+        ctr_.lockPeak = std::max<std::int64_t>(ctr_.lockPeak, lock_.peak());
+        pipeFree_[static_cast<std::size_t>(p)] = c + 1;
+        dispatch(r, c);
+        again = again || !q.empty();
+    }
+    if (!rx_.empty() && !pq_.full()) again = true;
+    if (again) kick(c * period_);
+}
+
+void HomeAgent::dispatch(Req &r, Cycle c) {
+    const Tick at = (c + cfg_.tagLatency) * period_;
+    if (r.kind == Kind::Read) {
+        fetch(r.id, at, cfg_.l2AllocOnReadMiss, true, &HomeAgent::readReady);
+        return;
+    }
+    // Writes and atomics need a merge buffer entry before DBIDResp.
+    if (mergeWait_.empty() && !merge_.full()) {
+        grantMerge(r, c * period_);
+    } else {
+        ctr_.mergeFull++;
+        mergeWait_.push_back(r.id);
+    }
+}
+
+void HomeAgent::grantMerge(Req &r, Tick when) {
+    merge_.alloc();
+    ctr_.mergePeak = std::max<std::int64_t>(ctr_.mergePeak, merge_.peak());
+    waitData_.emplace(std::make_pair(r.src, r.tag), r.id);
+    sendRsp(r, endpoints::DBIDResp, when);
+}
+
+void HomeAgent::fetch(std::uint64_t id, Tick when, bool fill, bool readHits, Next next) {
+    Req &r = reqs_.at(id);
+    r.pending = 1; // guard: `next` runs once all accesses below completed
+    r.ready = when;
+    bool anyMiss = false;
+    std::uint32_t hitBytes = 0;
+    for (std::uint64_t line = r.lineB; line < r.lineE; line++) {
+        const std::uint32_t mask = sectorMask(line, r.addr, r.size);
+        const std::uint32_t miss = tags_.missing(line, mask);
+        hitBytes += static_cast<std::uint32_t>(popcount(mask & ~miss)) * cfg_.sectorBytes();
+        if (!miss) continue;
+        anyMiss = true;
+        r.pending++;
+        const std::uint32_t bytes = static_cast<std::uint32_t>(popcount(miss)) * cfg_.sectorBytes();
+        dmcOf(line).issue(IDmc::Op::Read, line * lineBytes(), bytes, when,
+                          [this, id, line, miss, fill, next](Tick at) {
+                              if (fill) fillLine(line, miss, false, at);
+                              accessDone(id, at, next);
+                          });
+    }
+    (anyMiss ? ctr_.tagMiss : ctr_.tagHit)++;
+    if (readHits && hitBytes) {
+        r.pending++;
+        l2_->read(r.addr, hitBytes, when, [this, id, next](Tick at) { accessDone(id, at, next); });
+    }
+    kernel_->scheduleAt(std::max(when, kernel_->now()), [this, id, when, next] { accessDone(id, when, next); });
+}
+
+void HomeAgent::accessDone(std::uint64_t id, Tick at, Next next) {
+    Req &r = reqs_.at(id);
+    r.ready = std::max(r.ready, at);
+    if (--r.pending == 0) (this->*next)(id);
+}
+
+void HomeAgent::fillLine(std::uint64_t line, std::uint32_t mask, bool dirty, Tick when) {
+    const ha::TagDir::Victim v = tags_.fill(line, mask, dirty);
+    if (!v.valid) return;
+    ctr_.evictions++;
+    if (!v.dirtyMask) return;
+    ctr_.dirtyWritebacks++;
+    writebacks_++;
+    const std::uint32_t bytes = static_cast<std::uint32_t>(popcount(v.dirtyMask)) * cfg_.sectorBytes();
+    dmcOf(v.line).issue(IDmc::Op::Write, v.line * lineBytes(), bytes, when, [this](Tick) { writebacks_--; });
+}
+
+void HomeAgent::readReady(std::uint64_t id) {
+    Req &r = reqs_.at(id);
+    const Tick sent = sendData(r, r.ready + cfg_.dataDelay * period_);
+    ctr_.readLatencyNs.add(fabric::ticksToNs(sent - r.arrived));
+    finish(id);
+}
+
+void HomeAgent::writeL2(std::uint64_t id) {
+    Req &r = reqs_.at(id);
+    if (r.kind == Kind::Write) {
+        bool hit = true;
+        for (std::uint64_t line = r.lineB; line < r.lineE; line++) hit = hit && tags_.contains(line);
+        (hit ? ctr_.tagHit : ctr_.tagMiss)++;
+    }
+    // Write-allocate, write-back: the written sectors become valid and dirty.
+    for (std::uint64_t line = r.lineB; line < r.lineE; line++)
+        fillLine(line, sectorMask(line, r.addr, r.size), true, r.ready);
+    r.pending = 1;
+    l2_->write(r.addr, r.size, r.ready, [this, id](Tick at) { accessDone(id, at, &HomeAgent::writeDone); });
+}
+
+void HomeAgent::writeDone(std::uint64_t id) {
+    Req &r = reqs_.at(id);
+    merge_.free();
+    const Tick sent = r.kind == Kind::AtomicLoad ? sendData(r, r.ready + cfg_.dataDelay * period_)
+                                                 : sendRsp(r, endpoints::Comp, r.ready);
+    ctr_.writeLatencyNs.add(fabric::ticksToNs(sent - r.arrived));
+    // A merge entry is free: grant the oldest waiting write.
+    if (!mergeWait_.empty()) {
+        const std::uint64_t w = mergeWait_.front();
+        mergeWait_.pop_front();
+        grantMerge(reqs_.at(w), edge(kernel_->now()));
+    }
+    finish(id);
+}
+
+void HomeAgent::finish(std::uint64_t id) {
+    std::vector<std::uint64_t> waiters = lock_.release(id);
+    // Parked requests re-enter the head of their pipeline in arrival order.
+    for (auto it = waiters.rbegin(); it != waiters.rend(); ++it) pq_.fifo(reqs_.at(*it).pipe).push_front(*it);
+    reqs_.erase(id);
+    kick(kernel_->now());
+}
+
+// ------------------------------------------------------------- tx
+
+Tick HomeAgent::sendRsp(const Req &r, Opcode op, Tick base) {
+    const fabric::PortInfo &pi = ports_[0]->info();
+    std::size_t sub = 0;
+    for (std::size_t s = 1; s < rspFree_.size(); s++)
+        if (rspFree_[s] < rspFree_[sub]) sub = s;
+    const Tick slot = (std::max(base, kernel_->now()) + txPeriod_ - 1) / txPeriod_ * txPeriod_;
+    const Tick at = std::max(slot, rspFree_[sub]);
+    rspFree_[sub] = at + txPeriod_;
+    auto t = endpoints::makeTxn(Channel::RSP, op, pi.id, r.src, r.tag, 0);
+    t->subChannel = static_cast<std::uint8_t>(sub);
+    t->cbusy = 0;
+    ctr_.chiTx[fabric::idx(Channel::RSP)]++;
+    submit(std::move(t), at);
+    return at;
+}
+
+Tick HomeAgent::sendData(const Req &r, Tick base) {
+    const fabric::PortInfo &pi = ports_[0]->info();
+    const std::uint64_t key = r.datSlot >= 0 ? static_cast<std::uint64_t>(r.datSlot) : r.tag;
+    const auto sub = static_cast<std::size_t>(key % datFree_.size());
+    const Tick slot = (std::max(base, kernel_->now()) + txPeriod_ - 1) / txPeriod_ * txPeriod_;
+    Tick at = std::max(slot, datFree_[sub]);
+    // p_txdat_limit_*: accumulator in bytes, drained per DAT period.
+    RateLimiter &lim = datLimiter_[sub];
+    const Cycle c = at / txPeriod_, free = lim.nextFree(c);
+    if (free > c) {
+        ctr_.txDatLimitStallCycles += free - c;
+        at = free * txPeriod_;
+    }
+    lim.onSend(r.size, at / txPeriod_);
+    const std::uint32_t fb = std::max<std::uint32_t>(1, pi.flitBytes);
+    const auto flits = static_cast<Tick>(std::max<std::uint32_t>(1, (r.size + fb - 1) / fb));
+    datFree_[sub] = at + flits * txPeriod_;
+    auto t = endpoints::makeTxn(Channel::DAT, endpoints::CompData, pi.id, r.src, r.tag, r.size);
+    t->subChannel = static_cast<std::uint8_t>(sub);
+    t->cbusy = 0;
+    ctr_.chiTx[fabric::idx(Channel::DAT)]++;
+    submit(std::move(t), at);
+    return at;
+}
+
+// ------------------------------------------------------------- factory
+
+std::unique_ptr<fabric::Endpoint> createHaNode(const MemParams &params, std::uint32_t haId, IHaNode **out) {
+    auto h = std::make_unique<HomeAgent>("ha" + std::to_string(haId), HaConfig::from(params), haId);
+    if (out) *out = h.get();
+    return h;
+}
+
+} // namespace memsim

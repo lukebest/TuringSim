@@ -1,0 +1,354 @@
+// Tests of the TLM Home Agent (memory-simulator/homeagent): configuration,
+// tag / lock components, latency / bandwidth / capacity on the dv200 fabric
+// and the closed loop cores -> HA (CoreProtocol mem=ha).
+#include "CoreProtocol.h"
+#include "endpoints/Endpoints.h"
+#include "graphs/ring/MultiRingFabric.h"
+#include "memsim/api/HaNodeIf.h"
+#include "memsim/homeagent/HaConfig.h"
+#include "memsim/homeagent/ha/LockTable.h"
+#include "memsim/homeagent/ha/TagDir.h"
+#include "test_main.h"
+#include "test_paths.h"
+#include <cmath>
+#include <sstream>
+
+using namespace fabric;
+using memsim::HaConfig;
+using memsim::HaCounters;
+using memsim::MemParams;
+
+namespace {
+
+std::shared_ptr<const ring::MultiDieTopology> dv200() {
+    static auto t = ring::MultiDieTopology::load(ft::dataDir() + "/dv200/system.cfg");
+    return t;
+}
+
+// Requester probe: records responses, answers DBIDResp with NCBWrData.
+struct Req : TlmEndpoint {
+    using TlmEndpoint::TlmEndpoint;
+    std::vector<TxnPtr> got;
+    std::map<std::uint64_t, std::shared_ptr<endpoints::ReqInfo>> writes;
+    void onReceive(TxnPtr t, Tick now) override {
+        if (t->opcode == endpoints::DBIDResp) {
+            auto info = writes.at(t->tag);
+            auto d = endpoints::makeTxn(Channel::DAT, endpoints::NCBWrData, id(), t->src, t->tag, info->size, info);
+            submit(std::move(d), now);
+            return;
+        }
+        got.push_back(std::move(t));
+    }
+    bool busy() const override { return pendingSends() > 0; }
+    const GlobalPortId &id() const { return ports_.at(0)->info().id; }
+    void send(endpoints::Opcode op, const GlobalPortId &dst, std::uint64_t tag, std::uint64_t addr, std::uint32_t size,
+              Tick at) {
+        auto info = std::make_shared<endpoints::ReqInfo>();
+        info->requestId = tag;
+        info->size = size;
+        info->addr = addr;
+        info->kind = op == endpoints::ReadNoSnp      ? endpoints::ReqKind::Read
+                     : op == endpoints::WriteNoSnp   ? endpoints::ReqKind::Write
+                     : op == endpoints::AtomicStore  ? endpoints::ReqKind::AtomicStore
+                                                     : endpoints::ReqKind::AtomicLoad;
+        if (op != endpoints::ReadNoSnp) writes[tag] = info;
+        submit(endpoints::makeTxn(Channel::REQ, op, id(), dst, tag, 0, info), at);
+    }
+};
+
+// dv200 fabric, `nReq` probes on the first AIC ports, an HA (or a zero-latency
+// reference memory) on every HA port.
+struct Rig {
+    ring::MultiRingFabric fab;
+    SimKernel k;
+    endpoints::NodeSet nodes;
+    std::vector<Req *> reqs;
+    std::vector<memsim::IHaNode *> has;
+    std::vector<GlobalPortId> mems;
+
+    Rig(int nReq, bool ha, const std::string &params = "") : fab(dv200(), ring::Mechanisms::none()), nodes(fab) {
+        fab.elaborate(k);
+        auto aics = fab.portsWithRole(Role::Requester);
+        for (int i = 0; i < nReq; i++) {
+            auto &r = nodes.add<Req>("req" + std::to_string(i));
+            nodes.bind(r, *aics[static_cast<std::size_t>(i)]);
+            reqs.push_back(&r);
+        }
+        const MemParams p = MemParams::parse(params);
+        for (auto *m : fab.portsWithRole(Role::Memory)) {
+            mems.push_back(m->info().id);
+            if (ha) {
+                memsim::IHaNode *h = nullptr;
+                nodes.bind(nodes.adopt(memsim::createHaNode(p, static_cast<std::uint32_t>(has.size()), &h)), *m);
+                has.push_back(h);
+            } else {
+                nodes.bind(nodes.add<endpoints::FixedLatencyMemory>("mem" + m->info().name, 0.0), *m);
+            }
+        }
+        std::sort(mems.begin(), mems.end());
+        nodes.finalize(k);
+    }
+    bool run(double maxNs = 1e6) {
+        int steps = 0;
+        k.runUntil([&] { return ++steps % 64 == 0 && !nodes.busy() && fab.quiescent(); }, nsToTicks(maxNs));
+        return !nodes.busy() && fab.quiescent();
+    }
+    HaCounters total() const {
+        HaCounters c;
+        for (auto *h : has) c.merge(h->counters());
+        return c;
+    }
+    std::size_t received() const {
+        std::size_t n = 0;
+        for (auto *r : reqs) n += r->got.size();
+        return n;
+    }
+};
+
+const char *kShared = "task M=256 N=256 K=256 tm=128 tn=128 tk=64 a=0 b=0x100000 c=0x200000 block_dim=4";
+
+CoreRunResult runSpec(const std::string &spec, const std::string &workload) {
+    auto s = CoreWorkloadSpec::parse("workload=inline " + spec);
+    ring::MultiRingFabric fab(dv200(), ring::Mechanisms::none());
+    return runCoreWorkload(fab, s, coresim::TaskTable::parse(workload), coresim::CoreParams(), "", "t");
+}
+
+std::string text(const Stats &s) {
+    std::ostringstream os;
+    s.write(os);
+    return os.str();
+}
+
+} // namespace
+
+// ---------------------------------------------------------------- configuration
+
+TEST(ha_config_defaults_and_shipped_file) {
+    const HaConfig d;
+    CHECK_EQ(d.protocolQueue, 88);
+    CHECK_EQ(d.lockTable, 192);
+    CHECK_EQ(d.mergeBuffer, 62);
+    CHECK_EQ(d.pipelines, 2);
+    CHECK_EQ(d.dmcCount(), 2);
+    CHECK_EQ(d.dmcBytesPerCycle(), 32u);
+    const HaConfig f = HaConfig::from(MemParams::load(std::string(MEMSIM_DATA_DIR) + "/dv200_hha.cfg"));
+    CHECK_EQ(f.protocolQueue, d.protocolQueue);
+    CHECK_EQ(f.lockTable, d.lockTable);
+    CHECK_EQ(f.mergeBuffer, d.mergeBuffer);
+    CHECK_EQ(f.subPorts[1], 2);
+    CHECK_EQ(f.subPorts[3], 2);
+    CHECK_EQ(f.dirSets, 512);
+    CHECK_EQ(f.tagWays, 10);
+    CHECK_EQ(f.l2Count, 3);
+    CHECK_EQ(f.txDatLimitBytesPerCycle, 44.0);
+    CHECK_EQ(f.txDatLimitThreshold, 1024.0);
+    CHECK_EQ(f.dmcGhz, 1.6);
+    CHECK_EQ(f.ghz, 1.8);
+}
+
+TEST(ha_config_errors) {
+    CHECK_THROWS(HaConfig::from(MemParams::parse("p_bogus=1")));
+    CHECK_THROWS(HaConfig::from(MemParams::parse("compression_en=1")));
+    CHECK_THROWS(HaConfig::from(MemParams::parse("p_pipelineCnt=0")));
+    CHECK_THROWS(HaConfig::from(MemParams::parse("p_sub_port_cnt_list=1,2,1")));
+    CHECK_THROWS(HaConfig::from(MemParams::parse("cacheline_size=200")));
+    CHECK_THROWS(HaConfig::from(MemParams::parse("p_dmcDatBusWidthInBit=250")));
+    CHECK_THROWS(memsim::createHaNode(MemParams::parse("didt_enable=1"), 0, nullptr));
+    CHECK_EQ(HaConfig::from(MemParams::parse("compression_en=0")).lockTable, 192);
+}
+
+// ---------------------------------------------------------------- components
+
+TEST(ha_tagdir_lru_and_dirty_victims) {
+    memsim::ha::TagDir t(1, 1, 2, 4); // one set, two ways
+    CHECK_EQ(t.missing(10, 0xf), 0xfu);
+    CHECK(!t.fill(10, 0x3, false).valid);
+    CHECK_EQ(t.missing(10, 0xf), 0xcu); // partially valid
+    CHECK(!t.fill(11, 0xf, true).valid);
+    CHECK_EQ(t.missing(10, 0x3), 0u); // touches 10: 11 becomes LRU
+    const auto v = t.fill(12, 0xf, false);
+    CHECK(v.valid);
+    CHECK_EQ(v.line, 11u);
+    CHECK_EQ(v.dirtyMask, 0xfu);
+    CHECK(t.contains(10));
+    CHECK(!t.contains(11));
+}
+
+TEST(ha_lock_table_park_and_release) {
+    memsim::ha::LockTable l(2);
+    l.lock(1, 4, 6); // a 512B request locks two lines
+    CHECK_EQ(l.conflict(5, 6), 1u);
+    CHECK_EQ(l.conflict(6, 7), 0u);
+    l.park(1, 7);
+    l.park(1, 8);
+    l.lock(2, 6, 7);
+    CHECK(l.full());
+    const auto w = l.release(1);
+    CHECK_EQ(w.size(), std::size_t(2));
+    CHECK_EQ(w[0], 7u);
+    CHECK_EQ(l.conflict(4, 6), 0u);
+    CHECK_EQ(l.peak(), 2);
+}
+
+// ---------------------------------------------------------------- one HA
+
+TEST(ha_zero_load_latency_miss_and_hit) {
+    auto lat = [](bool ha, const std::string &params = "") {
+        Rig r(1, ha, params);
+        const GlobalPortId h = r.mems[0];
+        r.reqs[0]->send(endpoints::ReadNoSnp, h, 1, 0x1000, 256, 0);
+        r.reqs[0]->send(endpoints::ReadNoSnp, h, 2, 0x1000, 256, nsToTicks(1000));
+        CHECK(r.run());
+        CHECK_EQ(r.reqs[0]->got.size(), std::size_t(2));
+        if (ha) {
+            CHECK_EQ(r.total().tagMiss, 1);
+            CHECK_EQ(r.total().tagHit, 1);
+            CHECK_EQ(r.total().dmcRdBytes, 256);
+        }
+        return std::make_pair(ticksToNs(r.reqs[0]->got[0]->delivered),
+                              ticksToNs(r.reqs[0]->got[1]->delivered) - 1000.0);
+    };
+    const auto ref = lat(false), ha = lat(true), slow = lat(true, "dmc_latency_ns=160");
+    const double miss = ha.first - ref.first, hit = ha.second - ref.second;
+    std::cout << "   HA zero-load read 256B: miss +" << miss << " ns, hit +" << hit << " ns over a 0-ns memory"
+              << std::endl;
+    // miss: ingress 1 + tag 2 cycles, DMC 8 x 1.6 GHz cycles + 60 ns, data delay 2 cycles, tx edge
+    const double cyc = 1 / 1.8, expMiss = 3 * cyc + 8 / 1.6 + 60 + 2 * cyc;
+    CHECK(miss >= expMiss - 1 && miss <= expMiss + 3);
+    // hit: ingress 1 + tag 2 + L2 stub 2 transfer + 16 cycles + data delay 2
+    const double expHit = (3 + 2 + 16 + 2) * cyc;
+    CHECK(hit >= expHit - 1 && hit <= expHit + 3);
+    CHECK(std::abs((slow.first - ha.first) - 100.0) < 1.0);
+    CHECK(std::abs(slow.second - ha.second) < 1e-6);
+}
+
+TEST(ha_read_bandwidth_dmc_and_tx_limit) {
+    // Many distinct-line 256B misses into one HA from 16 requesters.
+    auto bw = [](const std::string &params) {
+        Rig r(16, true, params);
+        const GlobalPortId h = r.mems[0];
+        const int perReq = 64;
+        std::uint64_t tag = 0;
+        for (auto *q : r.reqs)
+            for (int i = 0; i < perReq; i++, tag++) q->send(endpoints::ReadNoSnp, h, tag, tag * 256, 256, 0);
+        CHECK(r.run(1e6));
+        CHECK_EQ(r.received(), r.reqs.size() * perReq);
+        Tick first = std::numeric_limits<Tick>::max(), last = 0;
+        for (auto *q : r.reqs)
+            for (auto &t : q->got) {
+                first = std::min(first, t->delivered);
+                last = std::max(last, t->delivered);
+            }
+        const double gbps = 256.0 * static_cast<double>(r.received() - 1) / ticksToNs(last - first);
+        return std::make_pair(gbps, r.total());
+    };
+    // The limiter is per DAT sub-channel (doc 4.3: 44 x 2 x 1.8G per HA), so
+    // at the default 2 x 79.2 GB/s it does not bind behind 2 x 51.2 GB/s of
+    // DMC; 20 B/cycle (2 x 36 GB/s) does.
+    const auto def = bw(""), lim = bw("p_txdat_limit_byte_per_cycle=20"), open = bw("p_txdat_limit_en=0"),
+               oneDmc = bw("p_txdat_limit_en=0 p_dmc_cnt_per_pipe=0.5");
+    std::cout << "   HA read bandwidth: " << def.first << " GB/s (default), " << lim.first << " GB/s (tx limit 20 B), "
+              << open.first << " GB/s (no limit, 2 DMC), " << oneDmc.first << " GB/s (1 DMC)" << std::endl;
+    CHECK(lim.first <= 72.0 * 1.02);
+    CHECK(lim.first >= 72.0 * 0.85);
+    CHECK(lim.second.txDatLimitStallCycles > 0);
+    CHECK(open.first <= 102.4 * 1.02);
+    CHECK(open.first >= 102.4 * 0.9);
+    CHECK(std::abs(def.first - open.first) < 1.0);
+    CHECK(oneDmc.first <= 51.2 * 1.02);
+    CHECK(oneDmc.first >= 51.2 * 0.85);
+    CHECK_EQ(open.second.txDatLimitStallCycles, 0);
+}
+
+TEST(ha_capacity_back_pressure_and_drain) {
+    // 300 reads of one line: they serialise on the lock, park in the protocol
+    // queue, fill it and back-pressure the NoC; everything still completes.
+    Rig r(8, true);
+    const GlobalPortId h = r.mems[0];
+    std::uint64_t tag = 0;
+    for (auto *q : r.reqs)
+        for (int i = 0; i < 40; i++, tag++) q->send(endpoints::ReadNoSnp, h, tag, 0x4000, 64, 0);
+    CHECK(r.run(1e6));
+    CHECK_EQ(r.received(), std::size_t(320));
+    const HaCounters c = r.total();
+    CHECK_EQ(c.pqPeak, 88);
+    CHECK(c.rxFull > 0);
+    CHECK(c.lockConflicts > 0);
+    CHECK_EQ(c.lockPeak, 1);
+    CHECK_EQ(c.tagMiss, 1);
+    CHECK_EQ(c.tagHit, 319);
+}
+
+TEST(ha_writes_atomics_and_merge_buffer) {
+    Rig r(4, true, "p_merge_buffer_capacity=2");
+    const GlobalPortId h = r.mems[0];
+    std::uint64_t tag = 0;
+    for (auto *q : r.reqs)
+        for (int i = 0; i < 10; i++, tag++) {
+            const auto op = i % 3 == 0 ? endpoints::WriteNoSnp : i % 3 == 1 ? endpoints::AtomicStore : endpoints::AtomicLoad;
+            q->send(op, h, tag, tag * 256, 128, 0);
+        }
+    CHECK(r.run());
+    CHECK_EQ(r.received(), std::size_t(40));
+    std::size_t comps = 0, data = 0;
+    for (auto *q : r.reqs)
+        for (auto &t : q->got) (t->opcode == endpoints::Comp ? comps : data)++;
+    CHECK_EQ(data, std::size_t(12)); // AtomicLoad at i = 2, 5, 8 on each of 4 requesters
+    CHECK_EQ(comps, std::size_t(28));
+    const HaCounters c = r.total();
+    CHECK_EQ(c.mergePeak, 2);
+    CHECK(c.mergeFull > 0);
+    CHECK_EQ(c.writesIn, 16);
+    CHECK_EQ(c.atomicsIn, 24);
+    CHECK(c.dmcRdBytes > 0); // atomics fetch the old data
+    CHECK_EQ(c.writeLatencyNs.n, 40);
+}
+
+TEST(ha_dirty_eviction_writes_back) {
+    // 1 L2 x 1 set x 2 ways: the third written line evicts a dirty one.
+    Rig r(1, true, "p_l2_cnt_per_hha=1 p_dirSetCntPerL2=1 p_l2CacheTagWayCnt=2");
+    const GlobalPortId h = r.mems[0];
+    for (std::uint64_t i = 0; i < 3; i++) r.reqs[0]->send(endpoints::WriteNoSnp, h, i, i * 256, 256, nsToTicks(500.0 * i));
+    CHECK(r.run());
+    const HaCounters c = r.total();
+    CHECK_EQ(c.evictions, 1);
+    CHECK_EQ(c.dirtyWritebacks, 1);
+    CHECK_EQ(c.dmcWrBytes, 256);
+}
+
+// ---------------------------------------------------------------- closed loop
+
+TEST(ha_protocol_spec_and_loop) {
+    CHECK_THROWS(CoreWorkloadSpec::parse("workload=x mem=dram"));
+    CHECK_THROWS(CoreWorkloadSpec::parse("workload=x ha.p_pipelineCnt=1"));
+    auto s = CoreWorkloadSpec::parse("workload=a/b/gemm.cfg mem=ha ha.p_lock_table_capacity=96");
+    CHECK(s.haEnabled());
+    CHECK_EQ(s.haParams().str("p_lock_table_capacity", ""), std::string("96"));
+    CHECK(s.tag().find("_ha_p_lock_table_capacity96") != std::string::npos);
+    CHECK_THROWS(runSpec("cores=1 mem=ha ha.compression_en=1", kShared));
+
+    const std::string wl = std::string(kShared) + " out=atomic_f32";
+    auto a = runSpec("cores=4 mem=ha perha=1", wl);
+    auto b = runSpec("cores=4 mem=ha perha=1", wl);
+    CHECK(a.drained);
+    CHECK_EQ(text(a.stats), text(b.stats));
+    CHECK_EQ(a.stats.get("haNodes"), 96.0);
+    CHECK_EQ(a.stats.get("memoryBandwidthModelled"), 1.0);
+    CHECK_EQ(a.stats.get("inFlightAtEnd"), 0.0);
+    CHECK_EQ(a.stats.get("bytesRead"), a.stats.get("bytesReadExpected"));
+    CHECK_EQ(a.stats.get("haReadBytes"), a.stats.get("bytesReadExpected"));
+    CHECK(a.stats.get("haTagMiss") > 0);
+    CHECK(a.stats.has("ha0_ReadsIn"));
+
+    auto coc = runSpec("cores=4 mem=ha coc=on", wl);
+    CHECK(coc.drained);
+    CHECK_EQ(coc.stats.get("bytesRead"), coc.stats.get("bytesReadExpected"));
+    CHECK_EQ(coc.stats.get("haReadBytes"), coc.stats.get("cocReadBytesOut"));
+}
+
+TEST(ha_protocol_shipped_file) {
+    const std::string mem = MEMSIM_DATA_DIR;
+    auto r = runSpec("cores=4 mem=ha hacfg=" + mem + "/dv200_hha.cfg", kShared);
+    CHECK(r.drained);
+    CHECK_EQ(r.stats.get("bytesRead"), r.stats.get("bytesReadExpected"));
+}

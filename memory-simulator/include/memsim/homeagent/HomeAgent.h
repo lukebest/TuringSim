@@ -1,16 +1,137 @@
 #ifndef MEMSIM_HOMEAGENT_HOME_AGENT_H
 #define MEMSIM_HOMEAGENT_HOME_AGENT_H
 
-// Placeholder: Home Agent / HHA (docs/external_impl/02_ha_node.md).
+// TLM Home Agent / HHA (docs/external_impl/02_ha_node.md).
 //
-// The memory-side CHI home node on AI_BOTTOM_DIE: protocol handling of
-// REQ/RSP/SNP/DAT, L2 tag / directory, snoop decisions, lock table, merge
-// buffer and memory command management towards the DDR interface (HBM).
-// Data lives in the L2Buffer, DRAM timing in the HBM model.
+// The memory-side CHI home node on AI_BOTTOM_DIE, bound to one HA ring port.
 //
-// Not implemented yet. Until then the HA ports are served by the reference
-// memories of noc-simulator (endpoints::FixedLatencyMemory / CycleMemory).
-// The future model will be a fabric::Endpoint created through a factory in
-// memsim/api/, like the COC (memsim/api/CocNodeIf.h).
+//   ring port ─▶ rx REQ buffer (p_rx_req_buffer_depth, full: NoC back-pressure)
+//     ─▶ ProtocolQueue (p_protocol_que_depth, shared, p_ingress_queue_num per cycle)
+//     ─▶ pipeline[hash(line) % p_pipelineCnt], one request per HHA cycle:
+//          LockTable (p_lock_table_capacity; locked line: park on the owner)
+//          TagDir lookup (tag_latency) over p_l2_cnt_per_hha x sets x ways
+//     read : hit  ─▶ IL2Buffer read
+//            miss ─▶ IDmc read (missing sectors) ─▶ L2 fill (victim: dirty writeback)
+//            ─▶ p_hha_data_delay ─▶ TX DAT CompData
+//     write/atomic: MergeBuffer entry (p_merge_buffer_capacity) ─▶ DBIDResp
+//            NCBWrData ─▶ [atomic: fetch missing sectors] ─▶ IL2Buffer write ─▶ Comp
+//            (AtomicLoad: CompData after p_hha_data_delay)
+//   TX: REQ/RSP/SNP and DAT slots run at the slower of the NoC and HHA clocks
+//   (hha_core.cpp:969-980), DAT also through the byte limiter
+//   p_txdat_limit_* (accumulator decay per DAT period).
+//
+// The L2 data store and the DMCs are stubs behind IL2Buffer / IDmc until the
+// L2Buffer and HBM models exist.
+#include "endpoints/Protocol.h"
+#include "memsim/api/HaNodeIf.h"
+#include "memsim/coc/coalesce/RateLimiter.h"
+#include "memsim/homeagent/DmcIf.h"
+#include "memsim/homeagent/HaConfig.h"
+#include "memsim/homeagent/L2BufferIf.h"
+#include "memsim/homeagent/ha/LockTable.h"
+#include "memsim/homeagent/ha/MergeBuffer.h"
+#include "memsim/homeagent/ha/ProtocolQueue.h"
+#include "memsim/homeagent/ha/TagDir.h"
+#include <deque>
+#include <map>
+#include <set>
+#include <unordered_map>
+#include <vector>
+
+namespace memsim {
+
+class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
+  public:
+    HomeAgent(std::string name, const HaConfig &cfg, std::uint32_t id);
+
+    // fabric::Endpoint
+    void start() override;
+    bool busy() const override;
+    bool canAccept(const fabric::Transaction &t) override;
+    void onReceive(fabric::TxnPtr t, fabric::Tick now) override;
+
+    // IHaNode
+    std::uint32_t haId() const override { return id_; }
+    const HaCounters &counters() const override { return ctr_; }
+
+    const HaConfig &config() const { return cfg_; }
+    // Period of the TX flit / credit slots (slower of NoC and HHA clocks).
+    fabric::Tick txPeriod() const { return txPeriod_; }
+
+  private:
+    enum class Kind : std::uint8_t { Read, Write, AtomicStore, AtomicLoad };
+    struct Req {
+        std::uint64_t id = 0;
+        Kind kind = Kind::Read;
+        std::uint64_t addr = 0;
+        std::uint32_t size = 64;
+        fabric::GlobalPortId src;
+        std::uint64_t tag = 0;
+        int datSlot = -1;
+        int pipe = 0;
+        std::uint64_t lineB = 0, lineE = 0; // locked lines [lineB, lineE)
+        fabric::Tick arrived = 0;
+        int pending = 0;                    // outstanding L2 / DMC accesses
+        fabric::Tick ready = 0;             // latest completion of those accesses
+    };
+    struct Refusal {
+        int count = 0;
+        fabric::Tick first = 0;
+        bool flagged = false;
+    };
+
+    HaConfig cfg_;
+    std::uint32_t id_;
+    fabric::Tick period_, txPeriod_ = 0;
+    HaCounters ctr_;
+    ha::ProtocolQueue pq_;
+    ha::LockTable lock_;
+    ha::MergeBuffer merge_;
+    ha::TagDir tags_;
+    std::unique_ptr<IL2Buffer> l2_;
+    std::vector<std::unique_ptr<IDmc>> dmc_;
+    std::vector<RateLimiter> datLimiter_;         // per DAT sub-channel, in TX periods
+    std::unordered_map<std::uint64_t, Req> reqs_;
+    std::deque<std::uint64_t> rx_;                // rx REQ buffer
+    std::deque<std::uint64_t> mergeWait_;         // writes holding a lock, waiting for a merge entry
+    std::map<std::pair<fabric::GlobalPortId, std::uint64_t>, std::uint64_t> waitData_; // (src, tag) -> req
+    std::map<fabric::GlobalPortId, Refusal> refused_;
+    std::vector<fabric::Cycle> pipeFree_;         // next HHA cycle each pipeline can start a request
+    std::vector<fabric::Tick> rspFree_, datFree_; // TX slots per sub-channel
+    std::uint64_t nextId_ = 0;
+    std::set<fabric::Cycle> wakeups_;             // scheduled pump cycles
+    fabric::Cycle lastPump_ = -1;
+    int writebacks_ = 0;                          // victim writebacks in flight
+
+    fabric::Cycle cycleOf(fabric::Tick t) const { return (t + period_ - 1) / period_; }
+    fabric::Tick edge(fabric::Tick t) const { return cycleOf(t) * period_; }
+    std::uint32_t lineBytes() const { return cfg_.cachelineBytes; }
+    std::uint32_t sectorMask(std::uint64_t line, std::uint64_t addr, std::uint32_t size) const;
+    int pipeOf(std::uint64_t addr) const;
+    IDmc &dmcOf(std::uint64_t line);
+
+    void requestIn(const fabric::TxnPtr &t, fabric::Tick now);
+    void writeDataIn(const fabric::TxnPtr &t, fabric::Tick now);
+    void kick(fabric::Tick now);
+    void pump(fabric::Cycle c);
+    void dispatch(Req &r, fabric::Cycle c);
+    void grantMerge(Req &r, fabric::Tick when);
+    // Missing sectors of `r` from the DMC (filling the L2 when `fill`), plus
+    // the present bytes from the L2 when `readHits`; then calls `next`.
+    using Next = void (HomeAgent::*)(std::uint64_t);
+    void fetch(std::uint64_t id, fabric::Tick when, bool fill, bool readHits, Next next);
+    void accessDone(std::uint64_t id, fabric::Tick at, Next next);
+    void fillLine(std::uint64_t line, std::uint32_t mask, bool dirty, fabric::Tick when);
+    void readReady(std::uint64_t id);
+    void writeL2(std::uint64_t id);
+    void writeDone(std::uint64_t id);
+    void finish(std::uint64_t id);
+
+    // TX: returns the send time.
+    fabric::Tick sendRsp(const Req &r, endpoints::Opcode op, fabric::Tick base);
+    fabric::Tick sendData(const Req &r, fabric::Tick base);
+};
+
+} // namespace memsim
 
 #endif

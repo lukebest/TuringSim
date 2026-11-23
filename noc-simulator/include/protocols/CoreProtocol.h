@@ -19,8 +19,14 @@
 //   corecfg []         core parameter file (key=value), optional
 //   core.<key>=<v>     override one core parameter (e.g. core.l1_buffers=1)
 //   cores [0]          use the first N cores (0 = all); other AIC ports get sinks
-//   mem [tlm]          memory model: tlm | cycle
-//   memNs [50]         memory latency (no memory bandwidth limit is modelled)
+//   mem [tlm]          memory model: tlm | cycle | ha
+//                      tlm / cycle: fixed latency, no bandwidth limit
+//                      ha: Home Agent model (memsim/api/HaNodeIf.h) on every
+//                      HA port, queues / lock table / L2 tag / DMC bandwidth (ha* stats)
+//   memNs [50]         latency of the tlm / cycle memories (unused with mem=ha)
+//   hacfg []           HA parameter file (key=value), optional (mem=ha)
+//   ha.<key>=<v>       override one HA parameter (e.g. ha.p_lock_table_capacity=96)
+//   perha [0]          1 = also write per-HA counters (ha<id>_...)
 //   maxNs [1e7]        simulated-time limit
 //   mechanisms []      mechanism override
 //   gateway [interleave] interleave | nearest
@@ -42,6 +48,9 @@ struct CoreWorkloadSpec {
     bool cocEnabled() const;
     // COC parameters: coccfg file (if any) plus coc.<key> overrides.
     memsim::MemParams cocParams() const;
+    bool haEnabled() const;
+    // HA parameters: hacfg file (if any) plus ha.<key> overrides.
+    memsim::MemParams haParams() const;
     std::string tag() const;
 };
 
