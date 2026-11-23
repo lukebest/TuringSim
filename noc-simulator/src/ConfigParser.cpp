@@ -5,6 +5,7 @@
 #include "BestEffortXYRouting.h"
 #include "BitReversalGenerator.h"
 #include "CHIProtocol.h"
+#include "CollectiveProtocol.h"
 #include "CoreProtocol.h"
 #include "CoreToMcPermutationGenerator.h"
 #include "DijkstraRouting.h"
@@ -100,6 +101,23 @@ SimulationConfig::SimulationConfig(
                     const std::string &resultsDirectory) {
                     return std::make_unique<ReqRepProtocol>(
                         nSims, targetSims, g, algoc, arbc, gen, repeat,
+                        resultsDirectory);
+                });
+        } else if (token == "CollectiveProtocol") {
+            std::string file;
+            utils::Cycle addCycles = -1;
+            if (!(stream >> file >> addCycles) || addCycles < 0)
+                throw std::runtime_error(
+                    "CollectiveProtocol needs <file> <addCycles >= 0>: " + line);
+            file = resolve(file);
+            protocolCreators.push_back(
+                [file, addCycles](const Graph &g,
+                                  const RoutingAlgorithmCreator &algoc,
+                                  const ArbiterCreator &arbc, Generator &gen,
+                                  int repeat,
+                                  const std::string &resultsDirectory) {
+                    return std::make_unique<CollectiveProtocol>(
+                        file, addCycles, g, algoc, arbc, gen, repeat,
                         resultsDirectory);
                 });
         } else if (token == "TraceProtocol") {
