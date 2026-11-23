@@ -22,10 +22,12 @@
 //   p_txdat_limit_* (accumulator decay per DAT period).
 //
 // The L2 data store is the L2Buffer model (memsim/l2buffer, direct link) or a
-// stub (l2_model=stub); the DMCs are stubs behind IDmc until the HBM model exists.
+// stub (l2_model=stub); the DMCs are channels of the HBM model (memsim/hbm) or
+// stubs (dmc_model=stub).
 #include "endpoints/Protocol.h"
 #include "memsim/api/HaNodeIf.h"
 #include "memsim/coc/coalesce/RateLimiter.h"
+#include "memsim/hbm/Hbm.h"
 #include "memsim/homeagent/DmcIf.h"
 #include "memsim/homeagent/HaConfig.h"
 #include "memsim/homeagent/L2BufferIf.h"
@@ -90,7 +92,9 @@ class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
     ha::MergeBuffer merge_;
     ha::TagDir tags_;
     std::unique_ptr<IL2Buffer> l2_;
-    std::vector<std::unique_ptr<IDmc>> dmc_;
+    std::unique_ptr<Hbm> hbm_;
+    std::vector<std::unique_ptr<IDmc>> dmcStubs_;
+    std::vector<IDmc *> dmc_;
     std::vector<RateLimiter> datLimiter_;         // per DAT sub-channel, in TX periods
     std::unordered_map<std::uint64_t, Req> reqs_;
     std::deque<std::uint64_t> rx_;                // rx REQ buffer
@@ -123,6 +127,7 @@ class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
     void fetch(std::uint64_t id, fabric::Tick when, bool fill, bool readHits, Next next);
     void accessDone(std::uint64_t id, fabric::Tick at, Next next);
     void fillLine(std::uint64_t line, std::uint32_t mask, bool dirty, fabric::Tick when);
+    void dmcIssue(IDmc::Op op, std::uint64_t addr, std::uint32_t bytes, fabric::Tick when, IDmc::Done done);
     void l2Read(std::uint64_t addr, std::uint32_t bytes, fabric::Tick when, IL2Buffer::Done done);
     void l2Write(std::uint64_t addr, std::uint32_t bytes, fabric::Tick when, IL2Buffer::Done done);
     void readReady(std::uint64_t id);

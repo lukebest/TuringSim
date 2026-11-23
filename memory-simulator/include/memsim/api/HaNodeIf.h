@@ -14,6 +14,7 @@
 // replace this one through the same factory.
 #include "fabric/Endpoint.h"
 #include "fabric/Stats.h"
+#include "memsim/api/HbmIf.h"
 #include "memsim/api/L2BufferIf.h"
 #include "memsim/api/MemParams.h"
 #include <array>
@@ -46,8 +47,9 @@ struct HaCounters {
     std::int64_t txDatLimitStallCycles = 0, retryManyTimeout = 0;
     // Request arrival to its last response leaving the HA.
     fabric::Accum readLatencyNs, writeLatencyNs;
-    // The HHA's L2Buffer (l2_model=l2buffer).
+    // The HHA's L2Buffer (l2_model=l2buffer) and HBM channels (dmc_model=hbm).
     L2BufferCounters l2b;
+    HbmCounters hbm;
 
     void merge(const HaCounters &o) {
         auto acc = [](fabric::Accum &a, const fabric::Accum &b) {
@@ -91,6 +93,7 @@ struct HaCounters {
         acc(readLatencyNs, o.readLatencyNs);
         acc(writeLatencyNs, o.writeLatencyNs);
         l2b.merge(o.l2b);
+        hbm.merge(o.hbm);
     }
 
     void write(fabric::Stats &s, const std::string &p) const {
@@ -131,6 +134,7 @@ struct HaCounters {
         s.set(p + "AvgWriteLatencyNs", writeLatencyNs.avg());
         s.set(p + "MaxWriteLatencyNs", writeLatencyNs.n ? writeLatencyNs.max : 0.0);
         l2b.write(s, p + "L2b");
+        hbm.write(s, p + "Hbm");
     }
 };
 

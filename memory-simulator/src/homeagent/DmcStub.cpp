@@ -20,7 +20,6 @@ class DmcStub final : public IDmc {
         const Cycle start = std::max((now + period_ - 1) / period_, free_);
         free_ = start + xfer;
         ctr_.dmcBusyCycles += xfer;
-        (op == Op::Read ? ctr_.dmcRdBytes : ctr_.dmcWrBytes) += moved;
         const Tick at = (start + xfer) * period_ + (op == Op::Read ? lat_ : 0);
         outstanding_++;
         k_.scheduleAt(at, [this, at, done = std::move(done)] {

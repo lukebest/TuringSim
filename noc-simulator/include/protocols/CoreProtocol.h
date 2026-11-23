@@ -29,6 +29,8 @@
 //   perha [0]          1 = also write per-HA counters (ha<id>_...)
 //   l2cfg []           L2Buffer parameter file (L2Buf.csv keys), optional (mem=ha)
 //   l2b.<key>=<v>      override one L2Buffer parameter (e.g. l2b.bank_cnt=4)
+//   hbmcfg []          HBM parameter file (public.ini / hbm3_9600M.ini keys), optional (mem=ha)
+//   hbm.<key>=<v>      override one HBM parameter (e.g. hbm.TDM_BYP=1)
 //   maxNs [1e7]        simulated-time limit
 //   mechanisms []      mechanism override
 //   gateway [interleave] interleave | nearest
@@ -52,7 +54,8 @@ struct CoreWorkloadSpec {
     memsim::MemParams cocParams() const;
     bool haEnabled() const;
     // HA parameters: hacfg file (if any) plus ha.<key> overrides, with the
-    // L2Buffer ones (l2cfg file, l2b.<key>) as l2b.<key>.
+    // L2Buffer ones (l2cfg file, l2b.<key>) as l2b.<key> and the HBM ones
+    // (hbmcfg file, hbm.<key>) as hbm.<key>.
     memsim::MemParams haParams() const;
     std::string tag() const;
 };

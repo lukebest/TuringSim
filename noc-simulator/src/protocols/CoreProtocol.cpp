@@ -13,16 +13,17 @@
 
 namespace {
 const std::vector<std::string> kKeys = {"workload", "corecfg", "cores",  "mem",    "memNs", "maxNs",  "mechanisms",
-                                        "gateway",  "detail",  "percore", "coc",   "coccfg", "percoc", "hacfg", "perha", "l2cfg"};
+                                        "gateway",  "detail",  "percore", "coc",   "coccfg", "percoc", "hacfg", "perha", "l2cfg", "hbmcfg"};
 const std::string kCorePrefix = "core.";
 const std::string kCocPrefix = "coc.";
 const std::string kHaPrefix = "ha.";
 const std::string kL2bPrefix = "l2b.";
+const std::string kHbmPrefix = "hbm.";
 } // namespace
 
 CoreWorkloadSpec CoreWorkloadSpec::parse(const std::string &text) {
     CoreWorkloadSpec s;
-    s.kv = parseKv(text, kKeys, "CoreProtocol", {kCorePrefix, kCocPrefix, kHaPrefix, kL2bPrefix});
+    s.kv = parseKv(text, kKeys, "CoreProtocol", {kCorePrefix, kCocPrefix, kHaPrefix, kL2bPrefix, kHbmPrefix});
     if (!s.kv.count("workload")) throw std::runtime_error("CoreProtocol: missing key 'workload'");
     const std::string coc = s.str("coc", "off");
     if (coc != "on" && coc != "off") throw std::runtime_error("CoreProtocol: coc must be on or off");
@@ -30,8 +31,10 @@ CoreWorkloadSpec CoreWorkloadSpec::parse(const std::string &text) {
     if (mem != "tlm" && mem != "cycle" && mem != "ha") throw std::runtime_error("CoreProtocol: mem must be tlm, cycle or ha");
     if (!s.haEnabled())
         for (const auto &e : s.kv)
-            if (e.first == "hacfg" || e.first == "l2cfg" || e.first.compare(0, kHaPrefix.size(), kHaPrefix) == 0 ||
-                e.first.compare(0, kL2bPrefix.size(), kL2bPrefix) == 0)
+            if (e.first == "hacfg" || e.first == "l2cfg" || e.first == "hbmcfg" ||
+                e.first.compare(0, kHaPrefix.size(), kHaPrefix) == 0 ||
+                e.first.compare(0, kL2bPrefix.size(), kL2bPrefix) == 0 ||
+                e.first.compare(0, kHbmPrefix.size(), kHbmPrefix) == 0)
                 throw std::runtime_error("CoreProtocol: '" + e.first + "' needs mem=ha");
     return s;
 }
@@ -47,9 +50,14 @@ memsim::MemParams CoreWorkloadSpec::haParams() const {
         const memsim::MemParams l2 = memsim::MemParams::load(kv.at("l2cfg"));
         for (const auto &e : l2.values()) p.set(kL2bPrefix + e.first, e.second);
     }
+    if (kv.count("hbmcfg")) {
+        const memsim::MemParams hbm = memsim::MemParams::load(kv.at("hbmcfg"));
+        for (const auto &e : hbm.values()) p.set(kHbmPrefix + e.first, e.second);
+    }
     for (const auto &e : kv) {
         if (e.first.compare(0, kHaPrefix.size(), kHaPrefix) == 0) p.set(e.first.substr(kHaPrefix.size()), e.second);
         if (e.first.compare(0, kL2bPrefix.size(), kL2bPrefix) == 0) p.set(e.first, e.second);
+        if (e.first.compare(0, kHbmPrefix.size(), kHbmPrefix) == 0) p.set(e.first, e.second);
     }
     return p;
 }
@@ -99,6 +107,8 @@ std::string CoreWorkloadSpec::tag() const {
             os << "_" << e.first.substr(kHaPrefix.size()) << e.second;
     for (const auto &e : kv)
         if (e.first.compare(0, kL2bPrefix.size(), kL2bPrefix) == 0) os << "_l2b-" << e.first.substr(kL2bPrefix.size()) << e.second;
+    for (const auto &e : kv)
+        if (e.first.compare(0, kHbmPrefix.size(), kHbmPrefix) == 0) os << "_hbm-" << e.first.substr(kHbmPrefix.size()) << e.second;
     if (cocEnabled()) {
         os << "_coc";
         for (const auto &e : kv)

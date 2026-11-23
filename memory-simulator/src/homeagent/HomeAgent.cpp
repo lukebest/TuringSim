@@ -40,12 +40,20 @@ void HomeAgent::start() {
                        RateLimiter(cfg_.txDatLimit, cfg_.txDatLimitBytesPerCycle, cfg_.txDatLimitThreshold));
     l2_ = cfg_.l2Model == HaConfig::L2Model::Stub ? makeL2BufferStub(cfg_, *kernel_, ctr_)
                                                   : makeL2Buffer(cfg_.l2b, *kernel_, ctr_.l2b);
-    for (int i = 0; i < cfg_.dmcCount(); i++) dmc_.push_back(makeDmcStub(cfg_, *kernel_, ctr_));
+    if (cfg_.dmcModel == HaConfig::DmcModel::Hbm) {
+        hbm_ = makeHbm(cfg_.hbm, *kernel_, ctr_.hbm, cfg_.dmcCount());
+        for (int i = 0; i < hbm_->channels(); i++) dmc_.push_back(&hbm_->channel(i));
+    } else {
+        for (int i = 0; i < cfg_.dmcCount(); i++) {
+            dmcStubs_.push_back(makeDmcStub(cfg_, *kernel_, ctr_));
+            dmc_.push_back(dmcStubs_.back().get());
+        }
+    }
 }
 
 bool HomeAgent::busy() const {
     if (!reqs_.empty() || writebacks_ > 0 || pendingSends() > 0 || (l2_ && l2_->busy())) return true;
-    for (const auto &d : dmc_)
+    for (const IDmc *d : dmc_)
         if (d->busy()) return true;
     return false;
 }
@@ -265,7 +273,7 @@ void HomeAgent::fetch(std::uint64_t id, Tick when, bool fill, bool readHits, Nex
         anyMiss = true;
         r.pending++;
         const std::uint32_t bytes = static_cast<std::uint32_t>(popcount(miss)) * cfg_.sectorBytes();
-        dmcOf(line).issue(IDmc::Op::Read, line * lineBytes(), bytes, when,
+        dmcIssue(IDmc::Op::Read, line * lineBytes(), bytes, when,
                           [this, id, line, miss, bytes, fill, next](Tick at) {
                               if (fill) {
                                   // Refill through the HHA into its L2Buffer (doc 07 2.2),
@@ -301,8 +309,15 @@ void HomeAgent::fillLine(std::uint64_t line, std::uint32_t mask, bool dirty, Tic
     // The victim's data comes out of the L2Buffer before it goes to the DMC.
     const std::uint64_t addr = v.line * lineBytes(), vline = v.line;
     l2Read(addr, bytes, when, [this, addr, bytes, vline](Tick at) {
-        dmcOf(vline).issue(IDmc::Op::Write, addr, bytes, at, [this](Tick) { writebacks_--; });
+        dmcIssue(IDmc::Op::Write, addr, bytes, at, [this](Tick) { writebacks_--; });
     });
+}
+
+void HomeAgent::dmcIssue(IDmc::Op op, std::uint64_t addr, std::uint32_t bytes, Tick when, IDmc::Done done) {
+    const std::uint32_t burst = cfg_.dmcBurstBytes;
+    const std::int64_t moved = static_cast<std::int64_t>((bytes + burst - 1) / burst * burst);
+    (op == IDmc::Op::Read ? ctr_.dmcRdBytes : ctr_.dmcWrBytes) += moved;
+    dmcOf(addr / lineBytes()).issue(op, addr, bytes, when, std::move(done));
 }
 
 void HomeAgent::l2Read(std::uint64_t addr, std::uint32_t bytes, Tick when, IL2Buffer::Done done) {

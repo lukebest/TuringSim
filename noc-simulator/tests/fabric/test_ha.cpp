@@ -208,14 +208,28 @@ TEST(ha_zero_load_latency_miss_and_hit) {
         return std::make_pair(ticksToNs(r.reqs[0]->got[0]->delivered),
                               ticksToNs(r.reqs[0]->got[1]->delivered) - 1000.0);
     };
-    const auto ref = lat(false), ha = lat(true), slow = lat(true, "dmc_latency_ns=160"),
-               stub = lat(true, "l2_model=stub");
+    // HBM deterministic: TDM wake-up and refresh off.
+    const std::string det = "hbm.TDM_BYP=1 hbm.AREF_EN=0";
+    const auto ref = lat(false), ha = lat(true, det), dflt = lat(true), stub = lat(true, det + " l2_model=stub"),
+               dstub = lat(true, "dmc_model=stub"), dslow = lat(true, "dmc_model=stub dmc_latency_ns=160");
     const double miss = ha.first - ref.first, hit = ha.second - ref.second;
-    std::cout << "   HA zero-load read 256B: miss +" << miss << " ns, hit +" << hit << " ns over a 0-ns memory"
+    std::cout << "   HA zero-load read 256B: miss +" << miss << " ns (with TDM +" << dflt.first - ref.first
+              << ", DMC stub +" << dstub.first - ref.first << "), hit +" << hit << " ns over a 0-ns memory"
               << std::endl;
-    // miss: ingress 1 + tag 2 cycles, DMC 8 x 1.6 GHz cycles + 60 ns, data delay 2 cycles, tx edge
-    const double cyc = 1 / 1.8, expMiss = 3 * cyc + 8 / 1.6 + 60 + 2 * cyc;
+    // miss: HA ingress 1 + tag 2 + data delay 2 HHA cycles; HBM: AR 1 + ctrl 4
+    // DMC cycles, closed bank: tRCD, the 8 bursts of the line share one bank
+    // (512B interleave block) -> 7 x tCCD_L, RL, last beat, R 1 DMC cycle.
+    const memsim::HbmConfig hc;
+    const double cyc = 1 / 1.8, dmc = 1 / hc.dmcGhz,
+                 expMiss = 5 * cyc + 5 * dmc + (hc.tRCD + 7 * hc.tCCD_L + hc.rl + 1) * hc.tDfiNs + dmc;
     CHECK(miss >= expMiss - 1 && miss <= expMiss + 3);
+    // TDM may only add its wake-up wait (at most one 160-cycle frame)
+    CHECK(dflt.first - ha.first > -1e-6 && dflt.first - ha.first <= 160 * dmc + 1);
+    // stub DMC: 8 x 1.6 GHz cycles + 60 ns
+    const double expStub = 5 * cyc + 8 / 1.6 + 60;
+    CHECK(std::abs((dstub.first - ref.first) - expStub) <= 3);
+    CHECK(std::abs((dslow.first - dstub.first) - 100.0) < 1.0);
+    CHECK(std::abs(dslow.second - dstub.second) < 1e-6);
     // hit: ingress 1 + tag 2, L2Buffer 256B read 21 L2 cycles (same 1.8 GHz,
     // test_l2buffer.cpp), data delay 2
     const double expHit = (3 + 21 + 2) * cyc;
@@ -224,8 +238,6 @@ TEST(ha_zero_load_latency_miss_and_hit) {
     const double stubHit = stub.second - ref.second;
     CHECK(std::abs(stubHit - (3 + 2 + 16 + 2) * cyc) <= 3);
     CHECK(std::abs((stub.first - ref.first) - miss) < 1e-6);
-    CHECK(std::abs((slow.first - ha.first) - 100.0) < 1.0);
-    CHECK(std::abs(slow.second - ha.second) < 1e-6);
 }
 
 TEST(ha_read_bandwidth_dmc_and_tx_limit) {
@@ -248,22 +260,27 @@ TEST(ha_read_bandwidth_dmc_and_tx_limit) {
         const double gbps = 256.0 * static_cast<double>(r.received() - 1) / ticksToNs(last - first);
         return std::make_pair(gbps, r.total());
     };
-    // The limiter is per DAT sub-channel (doc 4.3: 44 x 2 x 1.8G per HA), so
-    // at the default 2 x 79.2 GB/s it does not bind behind 2 x 51.2 GB/s of
-    // DMC; 20 B/cycle (2 x 36 GB/s) does.
-    const auto def = bw(""), lim = bw("p_txdat_limit_byte_per_cycle=20"), open = bw("p_txdat_limit_en=0"),
+    // HBM: one channel per DMC, 38.4 GB/s each (2 x 38.4 = 76.8 per HA). The
+    // TX DAT limiter is per DAT sub-channel (doc 4.3: 44 x 2 x 1.8G = 158 GB/s
+    // per HA), so by default it does not bind; 10 B/cycle (2 x 18 GB/s) does.
+    const auto def = bw(""), lim = bw("p_txdat_limit_byte_per_cycle=10"), open = bw("p_txdat_limit_en=0"),
                oneDmc = bw("p_txdat_limit_en=0 p_dmc_cnt_per_pipe=0.5");
-    std::cout << "   HA read bandwidth: " << def.first << " GB/s (default), " << lim.first << " GB/s (tx limit 20 B), "
-              << open.first << " GB/s (no limit, 2 DMC), " << oneDmc.first << " GB/s (1 DMC)" << std::endl;
-    CHECK(lim.first <= 72.0 * 1.02);
-    CHECK(lim.first >= 72.0 * 0.85);
-    CHECK(lim.second.txDatLimitStallCycles > 0);
-    CHECK(open.first <= 102.4 * 1.02);
-    CHECK(open.first >= 102.4 * 0.9);
+    const auto stub = bw("dmc_model=stub p_txdat_limit_en=0"),
+               stubLim = bw("dmc_model=stub p_txdat_limit_byte_per_cycle=20");
+    std::cout << "   HA read bandwidth (HBM): " << def.first << " GB/s (default), " << lim.first << " GB/s (tx limit 10 B), "
+              << oneDmc.first << " GB/s (1 channel); DMC stub: " << stub.first << " GB/s (2 DMC), " << stubLim.first
+              << " GB/s (tx limit 20 B)" << std::endl;
+    CHECK(def.first <= 76.8 * 1.02 && def.first >= 76.8 * 0.85);
     CHECK(std::abs(def.first - open.first) < 1.0);
-    CHECK(oneDmc.first <= 51.2 * 1.02);
-    CHECK(oneDmc.first >= 51.2 * 0.85);
     CHECK_EQ(open.second.txDatLimitStallCycles, 0);
+    CHECK(lim.first <= 36.0 * 1.02 && lim.first >= 36.0 * 0.85);
+    CHECK(lim.second.txDatLimitStallCycles > 0);
+    CHECK(oneDmc.first <= 38.4 * 1.02 && oneDmc.first >= 38.4 * 0.85);
+    CHECK(def.second.hbm.rdBytes == def.second.dmcRdBytes);
+    // the stub keeps its 2 x 51.2 GB/s DMC bus
+    CHECK(stub.first <= 102.4 * 1.02 && stub.first >= 102.4 * 0.9);
+    CHECK(stubLim.first <= 72.0 * 1.02 && stubLim.first >= 72.0 * 0.85);
+    CHECK_EQ(stub.second.hbm.rdReqs, 0);
 }
 
 TEST(ha_capacity_back_pressure_and_drain) {
@@ -320,6 +337,8 @@ TEST(ha_dirty_eviction_writes_back) {
     CHECK_EQ(c.evictions, 1);
     CHECK_EQ(c.dirtyWritebacks, 1);
     CHECK_EQ(c.dmcWrBytes, 256);
+    CHECK_EQ(c.hbm.wrBytes, 256); // the writeback reaches the HBM
+    CHECK_EQ(c.hbm.wrReqs, 1);
     // the victim is read out of the L2Buffer before the DMC write
     CHECK_EQ(c.l2RdBytes, 256);
     CHECK_EQ(c.l2b.rdBytes, 256);
@@ -356,6 +375,20 @@ TEST(ha_protocol_spec_and_loop) {
     CHECK(a.stats.get("haL2bRdBankSucc") > 0);
     CHECK(a.stats.get("haL2bWrBankSucc") > 0);
     CHECK_EQ(a.stats.get("haL2bReadLatencyCount") + a.stats.get("haL2bWriteLatencyCount") > 0, true);
+    // HBM behind the HAs: every DMC byte the HAs move reaches it.
+    CHECK_EQ(a.stats.get("haHbmRdBytes"), a.stats.get("haDmcRdBytes"));
+    CHECK_EQ(a.stats.get("haHbmWrBytes"), a.stats.get("haDmcWrBytes"));
+    CHECK(a.stats.get("haHbmRd") > 0);
+    CHECK(a.stats.get("haHbmEfficiency") > 0);
+    CHECK_THROWS(runSpec("cores=1 mem=ha hbm.ECC_MERGE_ENABLE=1", kShared));
+    CHECK_THROWS(runSpec("cores=1 hbm.TDM_BYP=1", kShared)); // needs mem=ha
+    auto sh = CoreWorkloadSpec::parse("workload=a/b/gemm.cfg mem=ha hbm.TDM_BYP=1");
+    CHECK_EQ(sh.haParams().str("hbm.TDM_BYP", ""), std::string("1"));
+    CHECK(sh.tag().find("_hbm-TDM_BYP1") != std::string::npos);
+    auto dstub = runSpec("cores=4 mem=ha ha.dmc_model=stub", wl);
+    CHECK(dstub.drained);
+    CHECK_EQ(dstub.stats.get("haHbmRdReqs"), 0.0);
+    CHECK_EQ(dstub.stats.get("bytesRead"), dstub.stats.get("bytesReadExpected"));
     auto stub = runSpec("cores=4 mem=ha ha.l2_model=stub", wl);
     CHECK(stub.drained);
     CHECK_EQ(stub.stats.get("haL2bRdBankSucc"), 0.0);
@@ -374,8 +407,11 @@ TEST(ha_protocol_spec_and_loop) {
 
 TEST(ha_protocol_shipped_file) {
     const std::string mem = MEMSIM_DATA_DIR;
-    auto r = runSpec("cores=4 mem=ha hacfg=" + mem + "/dv200_hha.cfg l2cfg=" + mem + "/dv200_l2buffer.cfg", kShared);
+    auto r = runSpec("cores=4 mem=ha hacfg=" + mem + "/dv200_hha.cfg l2cfg=" + mem + "/dv200_l2buffer.cfg hbmcfg=" + mem +
+                         "/dv200_hbm.cfg",
+                     kShared);
     CHECK(r.drained);
     CHECK_EQ(r.stats.get("bytesRead"), r.stats.get("bytesReadExpected"));
     CHECK(r.stats.get("haL2bRdBankSucc") > 0);
+    CHECK(r.stats.get("haHbmRd") > 0);
 }

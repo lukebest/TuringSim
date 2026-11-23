@@ -2,6 +2,7 @@
 #define MEMSIM_HOMEAGENT_HA_CONFIG_H
 
 #include "memsim/api/MemParams.h"
+#include "memsim/hbm/HbmConfig.h"
 #include "memsim/l2buffer/L2BufferConfig.h"
 #include <array>
 #include <cstdint>
@@ -55,7 +56,14 @@ struct HaConfig {
     L2BufferConfig l2b;                // l2b.<key>
     int l2Latency = 16;                // l2_latency: stub access (~ l2_pipe_depth 12 + rx/correlation)
     std::uint32_t l2BusBytes = 128;    // l2_bus_bytes: stub bytes per HHA cycle per direction
-    double dmcLatencyNs = 60;          // dmc_latency_ns: DMC stub read latency (HBM RL + DMC queue)
+    // DRAM behind the DMCs: the HBM model, configured by the hbm.<key> params
+    // (public.ini / pi_tdm.ini / hbmsystem.ini / hbm3_9600M.ini names), one
+    // channel per DMC; or the stub (p_dmcDatBusWidthInBit at dmc_frequency +
+    // dmc_latency_ns).
+    enum class DmcModel { Hbm, Stub };
+    DmcModel dmcModel = DmcModel::Hbm; // dmc_model: hbm | stub
+    HbmConfig hbm;                     // hbm.<key>
+    double dmcLatencyNs = 60;          // dmc_latency_ns: stub read latency
     bool l2AllocOnReadMiss = true;     // l2_alloc_on_read_miss
 
     std::uint32_t sectorBytes() const { return cachelineBytes / static_cast<std::uint32_t>(sectors); }

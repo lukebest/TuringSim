@@ -45,9 +45,11 @@ const std::set<std::string> kKeys = {
     "dmc_latency_ns",
     "l2_alloc_on_read_miss",
     "l2_model",
+    "dmc_model",
 };
 
 const std::string kL2bPrefix = "l2b.";
+const std::string kHbmPrefix = "hbm.";
 
 // Features the model does not implement: accepted only with the value that
 // switches them off.
@@ -107,8 +109,12 @@ int HaConfig::dmcCount() const {
 }
 
 HaConfig HaConfig::from(const MemParams &p) {
-    MemParams l2p;
+    MemParams l2p, hbmp;
     for (const auto &kv : p.values()) {
+        if (kv.first.compare(0, kHbmPrefix.size(), kHbmPrefix) == 0) {
+            hbmp.set(kv.first.substr(kHbmPrefix.size()), kv.second);
+            continue;
+        }
         if (kv.first.compare(0, kL2bPrefix.size(), kL2bPrefix) == 0) {
             l2p.set(kv.first.substr(kL2bPrefix.size()), kv.second);
             continue;
@@ -160,6 +166,11 @@ HaConfig HaConfig::from(const MemParams &p) {
     else if (model == "stub") c.l2Model = L2Model::Stub;
     else throw std::runtime_error("ha param 'l2_model' must be l2buffer or stub");
     c.l2b = L2BufferConfig::from(l2p);
+    const std::string dmc = p.str("dmc_model", "hbm");
+    if (dmc == "hbm") c.dmcModel = DmcModel::Hbm;
+    else if (dmc == "stub") c.dmcModel = DmcModel::Stub;
+    else throw std::runtime_error("ha param 'dmc_model' must be hbm or stub");
+    c.hbm = HbmConfig::from(hbmp);
 
     if (!powerOfTwo(c.cachelineBytes)) throw std::runtime_error("ha param 'cacheline_size' must be a power of two");
     if (c.sectors > 32 || c.cachelineBytes % static_cast<std::uint32_t>(c.sectors) != 0 || !powerOfTwo(c.sectorBytes()))
