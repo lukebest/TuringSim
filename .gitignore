@@ -60,6 +60,5 @@ wrapper/tests/memory_report.md
 
 # Wrapper example configs — kept local
 wrapper/examples/
-docs/external_impl
 .baseline
 docs/slides/
