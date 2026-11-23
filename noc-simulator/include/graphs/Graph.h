@@ -37,12 +37,6 @@ class Graph {
     int n;
     int maxX, maxY;
 
-    // Whether the coordinate space wraps around on each axis (true only for a
-    // Torus). Lets geometric routers (e.g. BestEffortXYRouting) pick the
-    // shorter of the two directions along a wrapped axis. Default: no wrap.
-    bool wrapsAroundX = false;
-    bool wrapsAroundY = false;
-
     std::vector<std::pair<int, int>> coordinates;
     std::vector<utils::NodeType> nodeType;
     std::vector<int> ejectionLatency;

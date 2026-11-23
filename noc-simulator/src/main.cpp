@@ -118,7 +118,7 @@ static int run(int argc, char **argv) {
     if (!config.fabricTrafficSpecs.empty() && !config.graphCreators.empty() &&
         config.generatorCreators.empty())
         throw std::runtime_error(
-            "FabricProtocol on Mesh/Torus/TileGraph/Graph needs a generator line; add NoOpGenerator");
+            "FabricProtocol on Mesh/StripedMesh/TileGraph/Graph needs a generator line; add NoOpGenerator");
 
     for (const auto &graphCreator : config.graphCreators) {
         const auto g = graphCreator();

@@ -5,11 +5,11 @@
 #include <iomanip>
 #include <sstream>
 
-// Bit-reversal traffic, defined only for a Mesh / Torus: the PE with id i sends
+// Bit-reversal traffic, defined only for a Mesh: the PE with id i sends
 // to the PE whose id is i with its ceil(log2(N)) address bits reversed.
 // Palindromic ids map to themselves; when N is not a power of two, ids whose
 // reversal lands outside [0, N) also have no partner. Both carry no traffic.
-// Aborts (ASSERT) on any non-Mesh/Torus topology. READ requests only.
+// Aborts (ASSERT) on any non-Mesh topology. READ requests only.
 class BitReversalGenerator : public Generator {
   public:
     int packets;

@@ -13,7 +13,7 @@
 #include <vector>
 
 // fabric::Fabric adapter for the existing grid topologies (Graph, Mesh,
-// Torus, TileGraph) on the existing bufferless deflection engine. The engine
+// StripedMesh, TileGraph) on the existing bufferless deflection engine. The engine
 // (Simulator / RoutingAlgorithm / Arbiter) is used unmodified: one Simulator
 // instance per (channel, sub-channel), stepped once per fabric cycle.
 //

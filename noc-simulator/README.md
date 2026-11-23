@@ -52,7 +52,7 @@ each graph.
 | Category | Tokens |
 |----------|--------|
 | Protocols | `RequestProtocol` · `ReqRepProtocol <nSims> <t0> <t1> <t2> <t3>` · `CHIProtocol` · `TraceProtocol <dagFile> [<mappingFile>]` · `CollectiveProtocol <file> <addCycles>` (transactions `id, opid, nodes, flit, tags, dependencies`, ids `0..n-1`: `send a b` is a packet from `a` to `b`; `add n` takes `addCycles` at `n`, one at a time per node, or no time with 0; use with `NoOpGenerator`) · `FabricProtocol key=value...` |
-| Graphs | `Mesh <X> <Y>` · `StripedMesh <X> <Y>` · `Torus <X> <Y>` · `Graph <file>` · `TileGraph <file> <n> <m>` · `MultiRing <system.cfg>` |
+| Graphs | `Mesh <X> <Y>` · `StripedMesh <X> <Y>` · `Graph <file>` · `TileGraph <file> <n> <m>` · `MultiRing <system.cfg>` |
 | Routing | `DijkstraRouting` · `BestEffortXYRouting [XY\|YX]` · `DijkstraRoutingPropagateQueueSize <maxDepth>` · `DijkstraRoutingPropagateDeflectionValues <maxDepth>` · `DijkstraRoutingThresholdPropagation <ints...>` |
 | Arbiters | `MinimumAverageArbiter` · `DirectionalArbiter <order>` |
 | Generators (core→MC) | `RateWithFixedCyclesGenerator <cycles> <rate>` · `RateWithFixedPacketsGenerator <packets> <rate>` · `RateWithFixedPacketsReadProbabilityGenerator <packets> <rate> <readProb>` · `CoreToMcPermutationGenerator <packets> <rate>` |
@@ -87,7 +87,7 @@ Node parameters: `role` (`MeshCore`, `MeshMC`, `Core`, `MemoryController`, `UTur
 
 Link parameters: `latency` (cycles to cross the link, at least 1; default 1). A link carries one packet per cycle; packets cross it in `latency` cycles. `TileGraph` gives the links between tiles the file's default.
 
-The node count and grid size are derived from the nodes. In `Mesh`/`StripedMesh`/`Torus`, `east`/`west` run along y and `north`/`south` along x.
+The node count and grid size are derived from the nodes. In `Mesh`/`StripedMesh`, `east`/`west` run along y and `north`/`south` along x.
 
 Convert files in the old `HeadLine`/`NodeLine`/`EdgeLine` format with `scripts/convert_topology.py OLD NEW`.
 

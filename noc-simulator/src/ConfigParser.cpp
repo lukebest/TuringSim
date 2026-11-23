@@ -27,7 +27,6 @@
 #include "StripedMesh.h"
 #include "TileGraph.h"
 #include "TornadoGenerator.h"
-#include "Torus.h"
 #include "TraceProtocol.h"
 #include "TransposeGenerator.h"
 #include <iostream>
@@ -183,12 +182,6 @@ SimulationConfig::SimulationConfig(
             graphCreators.push_back([maxX, maxY]() {
                 return std::make_unique<StripedMesh>(maxX, maxY);
             });
-        } else if (token == "Torus") {
-            int maxX, maxY;
-            stream >> maxX >> maxY;
-            graphCreators.push_back(
-                [maxX, maxY]() { return std::make_unique<Torus>(maxX, maxY); });
-
         } else if (token == "DijkstraRouting") {
             routingAlgorithmCreators.push_back([](const Graph &g) {
                 return std::make_unique<DijkstraRouting>(g);

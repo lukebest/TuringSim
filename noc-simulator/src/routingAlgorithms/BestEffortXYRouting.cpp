@@ -2,17 +2,14 @@
 #include "Utils.h"
 
 // Minimal-hop direction along one axis: `forward` increases the coordinate,
-// `backward` decreases it. On a wrapped axis (torus) we take whichever way round
-// is shorter. Returns utils::None when the coordinate is already matched.
-static utils::Direction axisDirection(int from, int to, int size, bool wrap,
+// `backward` decreases it. Returns utils::None when the coordinate is already
+// matched.
+static utils::Direction axisDirection(int from, int to,
                                       utils::Direction forward,
                                       utils::Direction backward) {
     if (from == to)
         return utils::None;
-    if (!wrap)
-        return to > from ? forward : backward;
-    int fwd = ((to - from) % size + size) % size; // hops going forward
-    return fwd <= size - fwd ? forward : backward;
+    return to > from ? forward : backward;
 }
 
 utils::Direction
@@ -21,11 +18,9 @@ BestEffortXYRouting::preferredDirection(const Packet &packet, int node) const {
     auto [tx, ty] = g.coordinates[packet.destination];
 
     // Minimal direction on each axis (South = +x / North = -x, East = +y /
-    // West = -y), wrap-aware where the topology wraps.
-    utils::Direction xDir = axisDirection(cx, tx, g.maxX + 1, g.wrapsAroundX,
-                                          utils::South, utils::North);
-    utils::Direction yDir = axisDirection(cy, ty, g.maxY + 1, g.wrapsAroundY,
-                                          utils::East, utils::West);
+    // West = -y).
+    utils::Direction xDir = axisDirection(cx, tx, utils::South, utils::North);
+    utils::Direction yDir = axisDirection(cy, ty, utils::East, utils::West);
 
     // Dimension order: resolve the primary axis first, then the secondary.
     utils::Direction primary = (order == Order::XY) ? xDir : yDir;
@@ -34,7 +29,7 @@ BestEffortXYRouting::preferredDirection(const Packet &packet, int node) const {
 
     // Asymmetric-topology workaround: if that direction would U-turn back out
     // the entry port at a router that cannot U-turn, take the other dimension
-    // instead. Mesh / torus nodes can U-turn, so this never triggers there.
+    // instead. Mesh nodes can U-turn, so this never triggers there.
     if (dir == utils::opposite(packet.previousDirection) && !g.canUTurn(node))
         dir = secondary;
 

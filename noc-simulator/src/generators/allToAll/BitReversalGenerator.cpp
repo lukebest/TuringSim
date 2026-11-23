@@ -7,12 +7,12 @@ BitReversalGenerator::BitReversalGenerator(int packets, float rate,
                                            const Graph &g, int seed)
     : packets(packets), rate(rate) {
 
-    // Only meaningful on a regular grid of PEs, i.e. a Mesh or Torus (every node
+    // Only meaningful on a regular grid of PEs, i.e. a Mesh (every node
     // is a MeshCore/MeshMC). This deliberately aborts on the other topologies.
     for (int i = 0; i < g.n; i++)
         ASSERT(g.nodeType[i] == utils::MeshCore ||
                    g.nodeType[i] == utils::MeshMC,
-               "Bit-reversal traffic is only defined for Mesh / Torus "
+               "Bit-reversal traffic is only defined for Mesh "
                "topologies");
 
     int bits = 0;

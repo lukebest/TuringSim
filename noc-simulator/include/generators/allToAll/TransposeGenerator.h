@@ -5,9 +5,9 @@
 #include <iomanip>
 #include <sstream>
 
-// Transpose traffic, defined only for a square Mesh / Torus: the PE at (x, y)
+// Transpose traffic, defined only for a square Mesh: the PE at (x, y)
 // sends to the PE at (y, x). Diagonal PEs (x == y) map to themselves and so
-// have no traffic. Aborts (ASSERT) on any non-Mesh/Torus topology or a
+// have no traffic. Aborts (ASSERT) on any non-Mesh topology or a
 // non-square grid. READ requests only.
 class TransposeGenerator : public Generator {
   public:

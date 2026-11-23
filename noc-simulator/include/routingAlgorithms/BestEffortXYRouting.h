@@ -26,14 +26,11 @@
 // and is pushed onto some other (arbitrary) legal direction only when contention
 // forces it.
 //
-// Torus: on an axis that wraps (Graph::wrapsAroundX/Y) the productive direction
-// is whichever way round closes the coordinate gap in fewer hops.
-//
 // Non-mesh U-turn trick: on a router that cannot U-turn, if the dimension-
 // ordered direction would send the packet straight back out its entry port (a
 // U-turn, e.g. after it was deflected past its destination row/column), prefer
-// the other dimension instead. On the mesh/torus every node can U-turn, so this
-// never triggers there.
+// the other dimension instead. On the mesh every node can U-turn, so this never
+// triggers there.
 class BestEffortXYRouting : public RoutingAlgorithm {
   public:
     enum class Order { XY, YX };

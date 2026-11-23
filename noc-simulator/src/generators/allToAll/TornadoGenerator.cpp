@@ -7,12 +7,12 @@ TornadoGenerator::TornadoGenerator(int packets, float rate, const Graph &g,
                                    int seed)
     : packets(packets), rate(rate) {
 
-    // Only meaningful on a regular grid of PEs, i.e. a Mesh or Torus (every node
+    // Only meaningful on a regular grid of PEs, i.e. a Mesh (every node
     // is a MeshCore/MeshMC). This deliberately aborts on the other topologies.
     for (int i = 0; i < g.n; i++)
         ASSERT(g.nodeType[i] == utils::MeshCore ||
                    g.nodeType[i] == utils::MeshMC,
-               "Tornado traffic is only defined for Mesh / Torus topologies");
+               "Tornado traffic is only defined for Mesh topologies");
 
     int sizeX = g.maxX + 1, sizeY = g.maxY + 1;
     int shiftX = (sizeX + 1) / 2 - 1, shiftY = (sizeY + 1) / 2 - 1;

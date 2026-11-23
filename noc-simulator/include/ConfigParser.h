@@ -20,7 +20,7 @@ class SimulationConfig {
     std::vector<ProtocolCreator> protocolCreators;
 
     // Composable-fabric extensions. `MultiRing <system.cfg>` is a topology of
-    // the same kind as Mesh/Torus/TileGraph/Graph; it only runs with
+    // the same kind as Mesh/StripedMesh/TileGraph/Graph; it only runs with
     // FabricProtocol (the other protocols need a 4-direction Graph).
     std::vector<std::string> multiRingSystems;
     std::vector<std::string> fabricTrafficSpecs;
