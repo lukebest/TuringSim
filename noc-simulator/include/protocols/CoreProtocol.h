@@ -27,6 +27,8 @@
 //   hacfg []           HA parameter file (key=value), optional (mem=ha)
 //   ha.<key>=<v>       override one HA parameter (e.g. ha.p_lock_table_capacity=96)
 //   perha [0]          1 = also write per-HA counters (ha<id>_...)
+//   l2cfg []           L2Buffer parameter file (L2Buf.csv keys), optional (mem=ha)
+//   l2b.<key>=<v>      override one L2Buffer parameter (e.g. l2b.bank_cnt=4)
 //   maxNs [1e7]        simulated-time limit
 //   mechanisms []      mechanism override
 //   gateway [interleave] interleave | nearest
@@ -49,7 +51,8 @@ struct CoreWorkloadSpec {
     // COC parameters: coccfg file (if any) plus coc.<key> overrides.
     memsim::MemParams cocParams() const;
     bool haEnabled() const;
-    // HA parameters: hacfg file (if any) plus ha.<key> overrides.
+    // HA parameters: hacfg file (if any) plus ha.<key> overrides, with the
+    // L2Buffer ones (l2cfg file, l2b.<key>) as l2b.<key>.
     memsim::MemParams haParams() const;
     std::string tag() const;
 };

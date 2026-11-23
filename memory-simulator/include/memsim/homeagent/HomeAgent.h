@@ -11,7 +11,8 @@
 //          LockTable (p_lock_table_capacity; locked line: park on the owner)
 //          TagDir lookup (tag_latency) over p_l2_cnt_per_hha x sets x ways
 //     read : hit  ─▶ IL2Buffer read
-//            miss ─▶ IDmc read (missing sectors) ─▶ L2 fill (victim: dirty writeback)
+//            miss ─▶ IDmc read (missing sectors) ─▶ L2 fill write
+//                   (dirty victim: IL2Buffer read ─▶ IDmc write)
 //            ─▶ p_hha_data_delay ─▶ TX DAT CompData
 //     write/atomic: MergeBuffer entry (p_merge_buffer_capacity) ─▶ DBIDResp
 //            NCBWrData ─▶ [atomic: fetch missing sectors] ─▶ IL2Buffer write ─▶ Comp
@@ -20,8 +21,8 @@
 //   (hha_core.cpp:969-980), DAT also through the byte limiter
 //   p_txdat_limit_* (accumulator decay per DAT period).
 //
-// The L2 data store and the DMCs are stubs behind IL2Buffer / IDmc until the
-// L2Buffer and HBM models exist.
+// The L2 data store is the L2Buffer model (memsim/l2buffer, direct link) or a
+// stub (l2_model=stub); the DMCs are stubs behind IDmc until the HBM model exists.
 #include "endpoints/Protocol.h"
 #include "memsim/api/HaNodeIf.h"
 #include "memsim/coc/coalesce/RateLimiter.h"
@@ -122,6 +123,8 @@ class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
     void fetch(std::uint64_t id, fabric::Tick when, bool fill, bool readHits, Next next);
     void accessDone(std::uint64_t id, fabric::Tick at, Next next);
     void fillLine(std::uint64_t line, std::uint32_t mask, bool dirty, fabric::Tick when);
+    void l2Read(std::uint64_t addr, std::uint32_t bytes, fabric::Tick when, IL2Buffer::Done done);
+    void l2Write(std::uint64_t addr, std::uint32_t bytes, fabric::Tick when, IL2Buffer::Done done);
     void readReady(std::uint64_t id);
     void writeL2(std::uint64_t id);
     void writeDone(std::uint64_t id);

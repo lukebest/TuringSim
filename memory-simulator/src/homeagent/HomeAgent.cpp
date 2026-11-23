@@ -3,6 +3,7 @@
 // which something can make progress (same scheme as the COC buffer).
 #include "memsim/homeagent/HomeAgent.h"
 #include "Utils.h"
+#include "memsim/l2buffer/L2Buffer.h"
 #include <algorithm>
 #include <bitset>
 
@@ -37,7 +38,8 @@ void HomeAgent::start() {
     datFree_.assign(static_cast<std::size_t>(datSubs), 0);
     datLimiter_.assign(static_cast<std::size_t>(datSubs),
                        RateLimiter(cfg_.txDatLimit, cfg_.txDatLimitBytesPerCycle, cfg_.txDatLimitThreshold));
-    l2_ = makeL2BufferStub(cfg_, *kernel_, ctr_);
+    l2_ = cfg_.l2Model == HaConfig::L2Model::Stub ? makeL2BufferStub(cfg_, *kernel_, ctr_)
+                                                  : makeL2Buffer(cfg_.l2b, *kernel_, ctr_.l2b);
     for (int i = 0; i < cfg_.dmcCount(); i++) dmc_.push_back(makeDmcStub(cfg_, *kernel_, ctr_));
 }
 
@@ -264,15 +266,20 @@ void HomeAgent::fetch(std::uint64_t id, Tick when, bool fill, bool readHits, Nex
         r.pending++;
         const std::uint32_t bytes = static_cast<std::uint32_t>(popcount(miss)) * cfg_.sectorBytes();
         dmcOf(line).issue(IDmc::Op::Read, line * lineBytes(), bytes, when,
-                          [this, id, line, miss, fill, next](Tick at) {
-                              if (fill) fillLine(line, miss, false, at);
+                          [this, id, line, miss, bytes, fill, next](Tick at) {
+                              if (fill) {
+                                  // Refill through the HHA into its L2Buffer (doc 07 2.2),
+                                  // off the critical path of the response.
+                                  fillLine(line, miss, false, at);
+                                  l2Write(line * lineBytes(), bytes, at, nullptr);
+                              }
                               accessDone(id, at, next);
                           });
     }
     (anyMiss ? ctr_.tagMiss : ctr_.tagHit)++;
     if (readHits && hitBytes) {
         r.pending++;
-        l2_->read(r.addr, hitBytes, when, [this, id, next](Tick at) { accessDone(id, at, next); });
+        l2Read(r.addr, hitBytes, when, [this, id, next](Tick at) { accessDone(id, at, next); });
     }
     kernel_->scheduleAt(std::max(when, kernel_->now()), [this, id, when, next] { accessDone(id, when, next); });
 }
@@ -291,7 +298,21 @@ void HomeAgent::fillLine(std::uint64_t line, std::uint32_t mask, bool dirty, Tic
     ctr_.dirtyWritebacks++;
     writebacks_++;
     const std::uint32_t bytes = static_cast<std::uint32_t>(popcount(v.dirtyMask)) * cfg_.sectorBytes();
-    dmcOf(v.line).issue(IDmc::Op::Write, v.line * lineBytes(), bytes, when, [this](Tick) { writebacks_--; });
+    // The victim's data comes out of the L2Buffer before it goes to the DMC.
+    const std::uint64_t addr = v.line * lineBytes(), vline = v.line;
+    l2Read(addr, bytes, when, [this, addr, bytes, vline](Tick at) {
+        dmcOf(vline).issue(IDmc::Op::Write, addr, bytes, at, [this](Tick) { writebacks_--; });
+    });
+}
+
+void HomeAgent::l2Read(std::uint64_t addr, std::uint32_t bytes, Tick when, IL2Buffer::Done done) {
+    ctr_.l2RdBytes += bytes;
+    l2_->read(addr, bytes, when, std::move(done));
+}
+
+void HomeAgent::l2Write(std::uint64_t addr, std::uint32_t bytes, Tick when, IL2Buffer::Done done) {
+    ctr_.l2WrBytes += bytes;
+    l2_->write(addr, bytes, when, std::move(done));
 }
 
 void HomeAgent::readReady(std::uint64_t id) {
@@ -312,7 +333,7 @@ void HomeAgent::writeL2(std::uint64_t id) {
     for (std::uint64_t line = r.lineB; line < r.lineE; line++)
         fillLine(line, sectorMask(line, r.addr, r.size), true, r.ready);
     r.pending = 1;
-    l2_->write(r.addr, r.size, r.ready, [this, id](Tick at) { accessDone(id, at, &HomeAgent::writeDone); });
+    l2Write(r.addr, r.size, r.ready, [this, id](Tick at) { accessDone(id, at, &HomeAgent::writeDone); });
 }
 
 void HomeAgent::writeDone(std::uint64_t id) {

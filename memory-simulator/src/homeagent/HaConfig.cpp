@@ -44,7 +44,10 @@ const std::set<std::string> kKeys = {
     "l2_bus_bytes",
     "dmc_latency_ns",
     "l2_alloc_on_read_miss",
+    "l2_model",
 };
+
+const std::string kL2bPrefix = "l2b.";
 
 // Features the model does not implement: accepted only with the value that
 // switches them off.
@@ -104,7 +107,12 @@ int HaConfig::dmcCount() const {
 }
 
 HaConfig HaConfig::from(const MemParams &p) {
+    MemParams l2p;
     for (const auto &kv : p.values()) {
+        if (kv.first.compare(0, kL2bPrefix.size(), kL2bPrefix) == 0) {
+            l2p.set(kv.first.substr(kL2bPrefix.size()), kv.second);
+            continue;
+        }
         auto nm = kNotModelled.find(kv.first);
         if (nm != kNotModelled.end()) {
             if (kv.second != "0" && kv.second != "false")
@@ -147,6 +155,11 @@ HaConfig HaConfig::from(const MemParams &p) {
     c.dmcLatencyNs = p.num("dmc_latency_ns", c.dmcLatencyNs);
     if (c.dmcLatencyNs < 0) throw std::runtime_error("ha param 'dmc_latency_ns' must not be negative");
     c.l2AllocOnReadMiss = p.flag("l2_alloc_on_read_miss", c.l2AllocOnReadMiss);
+    const std::string model = p.str("l2_model", "l2buffer");
+    if (model == "l2buffer") c.l2Model = L2Model::L2Buffer;
+    else if (model == "stub") c.l2Model = L2Model::Stub;
+    else throw std::runtime_error("ha param 'l2_model' must be l2buffer or stub");
+    c.l2b = L2BufferConfig::from(l2p);
 
     if (!powerOfTwo(c.cachelineBytes)) throw std::runtime_error("ha param 'cacheline_size' must be a power of two");
     if (c.sectors > 32 || c.cachelineBytes % static_cast<std::uint32_t>(c.sectors) != 0 || !powerOfTwo(c.sectorBytes()))

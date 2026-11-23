@@ -208,16 +208,22 @@ TEST(ha_zero_load_latency_miss_and_hit) {
         return std::make_pair(ticksToNs(r.reqs[0]->got[0]->delivered),
                               ticksToNs(r.reqs[0]->got[1]->delivered) - 1000.0);
     };
-    const auto ref = lat(false), ha = lat(true), slow = lat(true, "dmc_latency_ns=160");
+    const auto ref = lat(false), ha = lat(true), slow = lat(true, "dmc_latency_ns=160"),
+               stub = lat(true, "l2_model=stub");
     const double miss = ha.first - ref.first, hit = ha.second - ref.second;
     std::cout << "   HA zero-load read 256B: miss +" << miss << " ns, hit +" << hit << " ns over a 0-ns memory"
               << std::endl;
     // miss: ingress 1 + tag 2 cycles, DMC 8 x 1.6 GHz cycles + 60 ns, data delay 2 cycles, tx edge
     const double cyc = 1 / 1.8, expMiss = 3 * cyc + 8 / 1.6 + 60 + 2 * cyc;
     CHECK(miss >= expMiss - 1 && miss <= expMiss + 3);
-    // hit: ingress 1 + tag 2 + L2 stub 2 transfer + 16 cycles + data delay 2
-    const double expHit = (3 + 2 + 16 + 2) * cyc;
+    // hit: ingress 1 + tag 2, L2Buffer 256B read 21 L2 cycles (same 1.8 GHz,
+    // test_l2buffer.cpp), data delay 2
+    const double expHit = (3 + 21 + 2) * cyc;
     CHECK(hit >= expHit - 1 && hit <= expHit + 3);
+    // stub: 2 transfer + 16 latency cycles instead of the L2Buffer
+    const double stubHit = stub.second - ref.second;
+    CHECK(std::abs(stubHit - (3 + 2 + 16 + 2) * cyc) <= 3);
+    CHECK(std::abs((stub.first - ref.first) - miss) < 1e-6);
     CHECK(std::abs((slow.first - ha.first) - 100.0) < 1.0);
     CHECK(std::abs(slow.second - ha.second) < 1e-6);
 }
@@ -314,6 +320,10 @@ TEST(ha_dirty_eviction_writes_back) {
     CHECK_EQ(c.evictions, 1);
     CHECK_EQ(c.dirtyWritebacks, 1);
     CHECK_EQ(c.dmcWrBytes, 256);
+    // the victim is read out of the L2Buffer before the DMC write
+    CHECK_EQ(c.l2RdBytes, 256);
+    CHECK_EQ(c.l2b.rdBytes, 256);
+    CHECK_EQ(c.l2b.wrBytes, 3 * 256);
 }
 
 // ---------------------------------------------------------------- closed loop
@@ -339,6 +349,22 @@ TEST(ha_protocol_spec_and_loop) {
     CHECK_EQ(a.stats.get("haReadBytes"), a.stats.get("bytesReadExpected"));
     CHECK(a.stats.get("haTagMiss") > 0);
     CHECK(a.stats.has("ha0_ReadsIn"));
+    // The L2Buffers see exactly what the HAs send them (hits, fills, writes,
+    // eviction reads), and drain.
+    CHECK_EQ(a.stats.get("haL2bRdBytes"), a.stats.get("haL2RdBytes"));
+    CHECK_EQ(a.stats.get("haL2bWrBytes"), a.stats.get("haL2WrBytes"));
+    CHECK(a.stats.get("haL2bRdBankSucc") > 0);
+    CHECK(a.stats.get("haL2bWrBankSucc") > 0);
+    CHECK_EQ(a.stats.get("haL2bReadLatencyCount") + a.stats.get("haL2bWriteLatencyCount") > 0, true);
+    auto stub = runSpec("cores=4 mem=ha ha.l2_model=stub", wl);
+    CHECK(stub.drained);
+    CHECK_EQ(stub.stats.get("haL2bRdBankSucc"), 0.0);
+    CHECK_EQ(stub.stats.get("bytesRead"), stub.stats.get("bytesReadExpected"));
+    CHECK_THROWS(runSpec("cores=1 mem=ha l2b.bank_schd_strategy=5", kShared));
+    CHECK_THROWS(runSpec("cores=1 l2b.bank_cnt=4", kShared)); // needs mem=ha
+    auto sm = CoreWorkloadSpec::parse("workload=a/b/gemm.cfg mem=ha l2b.bank_cnt=4");
+    CHECK_EQ(sm.haParams().str("l2b.bank_cnt", ""), std::string("4"));
+    CHECK(sm.tag().find("_l2b-bank_cnt4") != std::string::npos);
 
     auto coc = runSpec("cores=4 mem=ha coc=on", wl);
     CHECK(coc.drained);
@@ -348,7 +374,8 @@ TEST(ha_protocol_spec_and_loop) {
 
 TEST(ha_protocol_shipped_file) {
     const std::string mem = MEMSIM_DATA_DIR;
-    auto r = runSpec("cores=4 mem=ha hacfg=" + mem + "/dv200_hha.cfg", kShared);
+    auto r = runSpec("cores=4 mem=ha hacfg=" + mem + "/dv200_hha.cfg l2cfg=" + mem + "/dv200_l2buffer.cfg", kShared);
     CHECK(r.drained);
     CHECK_EQ(r.stats.get("bytesRead"), r.stats.get("bytesReadExpected"));
+    CHECK(r.stats.get("haL2bRdBankSucc") > 0);
 }

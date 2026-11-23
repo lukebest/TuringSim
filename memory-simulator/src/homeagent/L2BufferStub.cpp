@@ -10,22 +10,19 @@ using fabric::Tick;
 
 class L2BufferStub final : public IL2Buffer {
   public:
-    L2BufferStub(const HaConfig &cfg, fabric::SimKernel &k, HaCounters &ctr)
-        : k_(k), ctr_(ctr), period_(fabric::periodFromGHz(cfg.ghz)), lat_(cfg.l2Latency), bus_(cfg.l2BusBytes) {}
+    L2BufferStub(const HaConfig &cfg, fabric::SimKernel &k, HaCounters &)
+        : k_(k), period_(fabric::periodFromGHz(cfg.ghz)), lat_(cfg.l2Latency), bus_(cfg.l2BusBytes) {}
 
     void read(std::uint64_t, std::uint32_t bytes, Tick now, Done done) override {
-        ctr_.l2RdBytes += bytes;
         access(rdFree_, bytes, now, std::move(done));
     }
     void write(std::uint64_t, std::uint32_t bytes, Tick now, Done done) override {
-        ctr_.l2WrBytes += bytes;
         access(wrFree_, bytes, now, std::move(done));
     }
     bool busy() const override { return outstanding_ > 0; }
 
   private:
     fabric::SimKernel &k_;
-    HaCounters &ctr_;
     Tick period_;
     int lat_;
     std::uint32_t bus_;

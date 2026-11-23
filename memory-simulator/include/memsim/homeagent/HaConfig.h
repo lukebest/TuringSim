@@ -2,6 +2,7 @@
 #define MEMSIM_HOMEAGENT_HA_CONFIG_H
 
 #include "memsim/api/MemParams.h"
+#include "memsim/l2buffer/L2BufferConfig.h"
 #include <array>
 #include <cstdint>
 
@@ -47,8 +48,13 @@ struct HaConfig {
     // Model parameters (not in hha.conf).
     std::uint32_t cachelineBytes = 256; // cacheline_size
     int tagLatency = 2;                // tag_latency: tag/dir lookup
-    int l2Latency = 16;                // l2_latency: L2Buffer stub access (~ l2_pipe_depth 12 + rx/correlation)
-    std::uint32_t l2BusBytes = 128;    // l2_bus_bytes: L2Buffer stub bytes per HHA cycle per direction
+    // L2 data store: the L2Buffer model, configured by the l2b.<key> params
+    // (L2Buf.csv names), or the simple stub (l2_latency / l2_bus_bytes).
+    enum class L2Model { L2Buffer, Stub };
+    L2Model l2Model = L2Model::L2Buffer; // l2_model: l2buffer | stub
+    L2BufferConfig l2b;                // l2b.<key>
+    int l2Latency = 16;                // l2_latency: stub access (~ l2_pipe_depth 12 + rx/correlation)
+    std::uint32_t l2BusBytes = 128;    // l2_bus_bytes: stub bytes per HHA cycle per direction
     double dmcLatencyNs = 60;          // dmc_latency_ns: DMC stub read latency (HBM RL + DMC queue)
     bool l2AllocOnReadMiss = true;     // l2_alloc_on_read_miss
 

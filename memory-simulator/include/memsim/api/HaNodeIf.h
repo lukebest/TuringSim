@@ -7,13 +7,14 @@
 // one HA ring port of AI_BOTTOM_DIE (role memory) and serves the CHI-lite
 // transactions of endpoints/Protocol.h (ReadNoSnp, WriteNoSnp, AtomicStore,
 // AtomicLoad + NCBWrData); requests must carry an endpoints::ReqInfo with
-// `addr`. The L2Buffer direct-link ports are not part of this version: the
-// L2 data store is a stub inside the model (memsim/homeagent/L2BufferIf.h).
+// `addr`. The HHA's L2Buffer is not a ring node: the HA owns it through its
+// direct link (IL2Buffer, memsim/api/L2BufferIf.h), so it binds no NoC port.
 //
 // The NoC side only uses the headers in memsim/api/, so another HA model can
 // replace this one through the same factory.
 #include "fabric/Endpoint.h"
 #include "fabric/Stats.h"
+#include "memsim/api/L2BufferIf.h"
 #include "memsim/api/MemParams.h"
 #include <array>
 #include <cstdint>
@@ -34,7 +35,8 @@ struct HaCounters {
     std::array<std::int64_t, 4> chiRx{}, chiTx{};
     // L2 tag (a request hits when all its sectors are valid).
     std::int64_t tagHit = 0, tagMiss = 0, evictions = 0, dirtyWritebacks = 0;
-    // L2 data store and DMC traffic; DMC busy time in DMC cycles.
+    // Bytes the HHA moved to / from its L2Buffer (hits, fills, writes,
+    // eviction reads) and DMC traffic; DMC busy time in DMC cycles.
     std::int64_t l2RdBytes = 0, l2WrBytes = 0;
     std::int64_t dmcRdBytes = 0, dmcWrBytes = 0, dmcBusyCycles = 0;
     // Resource pressure. *Full count the times a resource stopped progress;
@@ -44,6 +46,8 @@ struct HaCounters {
     std::int64_t txDatLimitStallCycles = 0, retryManyTimeout = 0;
     // Request arrival to its last response leaving the HA.
     fabric::Accum readLatencyNs, writeLatencyNs;
+    // The HHA's L2Buffer (l2_model=l2buffer).
+    L2BufferCounters l2b;
 
     void merge(const HaCounters &o) {
         auto acc = [](fabric::Accum &a, const fabric::Accum &b) {
@@ -86,6 +90,7 @@ struct HaCounters {
         retryManyTimeout += o.retryManyTimeout;
         acc(readLatencyNs, o.readLatencyNs);
         acc(writeLatencyNs, o.writeLatencyNs);
+        l2b.merge(o.l2b);
     }
 
     void write(fabric::Stats &s, const std::string &p) const {
@@ -125,6 +130,7 @@ struct HaCounters {
         s.set(p + "WriteLatencyCount", d(writeLatencyNs.n));
         s.set(p + "AvgWriteLatencyNs", writeLatencyNs.avg());
         s.set(p + "MaxWriteLatencyNs", writeLatencyNs.n ? writeLatencyNs.max : 0.0);
+        l2b.write(s, p + "L2b");
     }
 };
 
