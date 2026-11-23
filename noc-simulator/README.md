@@ -13,6 +13,16 @@ cmake --build build --config Release
 
 ## Run
 
+From a folder with a `config.txt` and a `data/` folder (such as `noc-simulator/`):
+
+```bash
+scripts/compile_and_run.sh
+```
+
+Builds the simulator, runs it, and writes the results to the next free `./output/results-N`.
+
+### In detail:
+
 ```bash
 ./build/simulator --config <file> --data <dir> --results-dir <dir>
 ```
