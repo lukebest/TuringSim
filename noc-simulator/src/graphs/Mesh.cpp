@@ -21,6 +21,9 @@ Mesh::Mesh(int maxX_, int maxY_, bool striped) : Graph() {
 
     auto getId = [&](int x, int y) { return y * (maxX + 1) + x; };
 
+    // Packets are delivered the cycle they reach their destination.
+    nodeDefaults.ejectionLatency = 0;
+
     for (int x = 0; x <= maxX; x++) {
         for (int y = 0; y <= maxY; y++) {
 

@@ -83,7 +83,7 @@ link from=1 to=0 direction=north
 | `node id=<id> x=<x> y=<y> [role=<role>] [ejectionLatency=<n>]` | A node; parameters override the defaults. Ids are `0..n-1`. |
 | `link from=<id> to=<id> direction=<dir> [latency=<n>]` | One direction of a connection; `direction` (`east`, `north`, `west`, `south`) is the output port at `from`; parameters override the defaults. |
 
-Node parameters: `role` (`MeshCore`, `MeshMC`, `Core`, `MemoryController`, `UTurnRouter`, `LargeRouter`, `LargeRouterLeft`, `LargeRouterRight`, `SmallRouter`, `UB`, `Dummy`) · `ejectionLatency` (cycles from a packet reaching this node, its destination, until it is delivered; default 1; latency = link latencies along the path + n).
+Node parameters: `role` (`MeshCore`, `MeshMC`, `Core`, `MemoryController`, `UTurnRouter`, `LargeRouter`, `LargeRouterLeft`, `LargeRouterRight`, `SmallRouter`, `UB`, `Dummy`) · `ejectionLatency` (cycles from a packet reaching this node, its destination, until it is delivered; default 1, 0 in `Mesh`/`StripedMesh`; latency = link latencies along the path + n).
 
 Link parameters: `latency` (cycles to cross the link, at least 1; default 1). A link carries one packet per cycle; packets cross it in `latency` cycles. `TileGraph` gives the links between tiles the file's default.
 
