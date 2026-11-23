@@ -94,6 +94,13 @@ Per run, in the results directory:
 | `trace_timing_<runName>` | `TraceProtocol` only: per op `uid type src dst fireCycle endCycle` |
 | `trace_validation_<runName>` | `TraceProtocol` only: `status PASS\|FAIL`, op counts, violation counters, makespan |
 
+When `TraceProtocol` receives a mapping file, its run name includes
+`_Map<16 hex digits>` before the optional repeat suffix. This is the FNV-1a
+64-bit fingerprint of the file's raw bytes, so different placements do not
+overwrite each other's results even when their files share the same basename.
+Names without a mapping file are unchanged. Identical mapping-file contents
+share a fingerprint; use `numRepeats` for repeated simulations of the same setup.
+
 ## Layout
 
 | Path | Content |

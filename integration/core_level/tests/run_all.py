@@ -25,6 +25,7 @@ SUITES = [
     ("protocol: synthetic exact-cycle", "protocol/test_synthetic.py"),
     ("protocol: error handling", "protocol/test_errors.py"),
     ("protocol: compact DAG loader", "protocol/test_loader.py"),
+    ("protocol: topology format, mapping and latency", "protocol/test_topology_mapping.py"),
     ("protocol: 64-bit cycle fields", "protocol/test_cycle_widths.py"),
 ]
 

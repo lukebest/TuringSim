@@ -3,6 +3,7 @@
 #include <charconv>
 #include <filesystem>
 #include <fstream>
+#include <iomanip>
 #include <iostream>
 #include <limits>
 #include <numeric>
@@ -36,7 +37,10 @@ std::string_view TraceProtocol::uidName(int id) const {
 }
 
 void TraceProtocol::loadMapping(const std::string &path) {
-    std::ifstream in(path);
+    // Binary mode makes the fingerprint independent of platform text conversion.
+    // Hash the original bytes while parsing, including CRLF and final-newline state.
+    // FNV-1a 64-bit is also used by the wrapper's result-file matcher.
+    std::ifstream in(path, std::ios::binary);
     if (!in.is_open())
         throw std::runtime_error("TraceProtocol: cannot open mapping file " +
                                  path);
@@ -51,10 +55,19 @@ void TraceProtocol::loadMapping(const std::string &path) {
     };
 
     std::vector<char> taken(sim.g.n, 0);
+    std::uint64_t fingerprint = UINT64_C(14695981039346656037);
+    auto hashByte = [&fingerprint](unsigned char byte) {
+        fingerprint ^= byte;
+        fingerprint *= UINT64_C(1099511628211);
+    };
     std::string line;
     int lineNumber = 0;
     bool header = false;
     while (std::getline(in, line)) {
+        for (unsigned char byte : line)
+            hashByte(byte);
+        if (!in.eof()) // getline consumed a newline; EOF means an unterminated last line
+            hashByte('\n');
         lineNumber++;
         line = utils::trim(line);
         if (line.empty())
@@ -91,6 +104,9 @@ void TraceProtocol::loadMapping(const std::string &path) {
                                  path);
     if (!header)
         fail(lineNumber, "expected the header logical,physical");
+    std::ostringstream tag;
+    tag << "_Map" << std::hex << std::setfill('0') << std::setw(16) << fingerprint;
+    mappingTag = tag.str();
 }
 
 void TraceProtocol::loadDag(const std::string &path) {

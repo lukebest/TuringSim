@@ -1245,12 +1245,25 @@ def _norm(s: str) -> str:
     return re.sub(r'[^a-z0-9]', '', s.lower())
 
 
+def _mapping_output_suffix(mapping_csv: Path | None) -> str:
+    """Match TraceProtocol's FNV-1a 64-bit fingerprint of the raw mapping bytes."""
+    if mapping_csv is None:
+        return ""
+    fingerprint = 14695981039346656037
+    with Path(mapping_csv).open("rb") as stream:
+        for block in iter(lambda: stream.read(8192), b""):
+            for byte in block:
+                fingerprint = ((fingerprint ^ byte) * 1099511628211) & 0xffffffffffffffff
+    return f"_Map{fingerprint:016x}"
+
+
 def _combo_file(p: dict, kind: str, r_entry: str, a_entry: str, rep: int) -> Path:
     prefix = f"{kind}_TraceProtocol_{p['dag_path'].stem}_{p['graph_name']}_"
     # exact match on the normalized full name: routing names can be prefixes of
     # each other (DijkstraRouting vs DijkstraRoutingPropagate*), so substring
     # matching is ambiguous. norm(entry-with-args) == norm(sim getName()).
-    want = _norm(prefix + r_entry + "_" + a_entry) + (f"repeat{rep}" if rep else "")
+    mapping_suffix = _mapping_output_suffix(p.get("mapping_csv"))
+    want = _norm(prefix + r_entry + "_" + a_entry + mapping_suffix) + (f"repeat{rep}" if rep else "")
     hits = [f for f in p["results_dir"].glob(prefix + "*") if _norm(f.name) == want]
     if len(hits) != 1:
         raise StageError(f"[validate] {r_entry} + {a_entry} (repeat {rep}): "

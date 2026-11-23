@@ -54,7 +54,8 @@ class TraceProtocol : public Protocol {
 
     std::string getName() const override {
         std::string name = "TraceProtocol_" + dagName + '_' + sim.g.getName() +
-                           '_' + sim.algo.getName() + '_' + sim.arb.getName();
+                           '_' + sim.algo.getName() + '_' + sim.arb.getName() +
+                           mappingTag;
         if (repeat > 0) // repeat 0 keeps the plain name (num_repeats=1 unchanged)
             name += "_Repeat" + std::to_string(repeat);
         return name;
@@ -68,6 +69,7 @@ class TraceProtocol : public Protocol {
     void completeOp(int id);
 
     std::string dagName;
+    std::string mappingTag; // empty for identity without a file; otherwise _Map<fingerprint>
     int repeat = 0;
     std::unique_ptr<RoutingAlgorithm> _algo;
     std::unique_ptr<Arbiter> _arb;

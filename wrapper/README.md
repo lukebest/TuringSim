@@ -31,11 +31,13 @@ be absent in a fresh clone. The optional profiling commands below require those
 local tools.
 
 The deterministic core integration suite runs with
-`python integration/core_level/tests/run_all.py`. Its 15 suites create their own
+`python integration/core_level/tests/run_all.py`. Its 16 suites create their own
 small traces, reference configs and graphs; they do not read generated workload
 outputs, ignored mini fixtures or the WG's editable `configs/system.json`. A
 built NoC simulator is required; the cycle-width compile probe skips when no C++
 compiler is available. Test simulations use private configs and working folders.
+Topology regressions cover invalid mappings and records, weighted and pipelined
+links, per-node latency, tiled graphs, and legacy topology conversion.
 
 Large-artifact checks are explicit local commands:
 `wrapper/profiling/profile_core_adapter.py` adapts existing traces, and
@@ -164,6 +166,11 @@ Results land in `run\<run>\<level>\noc_sim\out\`: `statistics_*` (headline metri
 `trace_timing_*` (per-op cycles), `trace_validation_*` (small dependency/timing
 audit), `heatmap_*`, the exact `config.txt` used, and `logs\` (generation /
 build / simulator output).
+
+Mapped NoC result filenames include `_Map<16 hex digits>` before any repeat
+suffix. The fingerprint identifies the mapping CSV's raw contents; the wrapper
+matches that fingerprint when validating results. This separates outputs from
+different placements of the same DAG.
 
 ## Where each stage reads/writes during a wrapper run
 
