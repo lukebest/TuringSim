@@ -213,12 +213,12 @@ TEST(intlv_distribution) {
 
 TEST(intlv_serial_levels) {
     // DAW then HHA (doc 2.2): the addresses one HA receives still spread over
-    // its 2 pipes / DMC channels, its L2Buffer's 16 banks and the 48 DRAM banks
-    // of each channel.
+    // its 2 pipes / DMC channels, its L2Buffer's 8 banks (2 groups x 4,
+    // answers 一.1) and the 48 DRAM banks of each channel.
     const Interleaver I = dv200();
-    const memsim::l2b::BankMap l2(2, 8, 6, true, 96, 9);
+    const memsim::l2b::BankMap l2(2, 4, 6, true, 96, 9);
     const memsim::hbm::AddressMap dram(48, 4, 9, 1024, 96 * 2);
-    std::vector<std::int64_t> pipe(2, 0), l2bank(16, 0), dbank(48, 0);
+    std::vector<std::int64_t> pipe(2, 0), l2bank(8, 0), dbank(48, 0);
     std::mt19937_64 rng(3);
     int n = 0;
     for (std::uint64_t i = 0; n < 40000; i++) {
@@ -240,9 +240,9 @@ TEST(intlv_serial_levels) {
     CHECK(bl.cv < 0.05);
     CHECK(bd.min > 0);
     CHECK(bd.cv < 0.15);
-    // The L2Buffer bank formula of doc 3.7: X ^ X / phyBanks
-    CHECK_EQ(Interleaver::l2Bank(64 * 17, 6, 16, true), (17 ^ 1) % 16);
-    CHECK_EQ(Interleaver::l2Bank(64 * 17, 6, 16, false), 17 % 16);
+    // The L2Buffer bank formula of doc 3.7: X ^ X / phyBanks (8 physical banks)
+    CHECK_EQ(Interleaver::l2Bank(64 * 17, 6, 8, true), (17 ^ (17 / 8)) % 8);
+    CHECK_EQ(Interleaver::l2Bank(64 * 17, 6, 8, false), 17 % 8);
     // De-interleave: block i of HA h maps to local block i / hhaNum
     CHECK_EQ(I.l2Ram(512 * 96 * 5 + 512 * 3 + 40), std::uint64_t(512 * 5 + 40));
 }

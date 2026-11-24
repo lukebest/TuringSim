@@ -117,8 +117,13 @@ L2BufferConfig L2BufferConfig::from(const MemParams &p) {
     if (p.has("sub_port_cnt_list")) c.subPorts = subPortList(p.str("sub_port_cnt_list", ""));
     c.bankBusyCycles = positiveInt(p, "bank_frequency_ratio", c.bankBusyCycles);
     c.bankLog = nonNegativeInt(p, "bank_log_size", c.bankLog);
-    c.banksPerGroup = positiveInt(p, "bank_cnt", c.banksPerGroup);
+    // bank_cnt is the physical total over both groups (answers 一.1):
+    // banksPerGroup = bank_cnt / bank_group_cnt.
     c.bankGroups = positiveInt(p, "bank_group_cnt", c.bankGroups);
+    const int banksTotal = positiveInt(p, "bank_cnt", c.banksPerGroup * c.bankGroups);
+    if (banksTotal % c.bankGroups != 0)
+        throw std::runtime_error("l2buffer param 'bank_cnt' (physical total) must be a multiple of 'bank_group_cnt'");
+    c.banksPerGroup = banksTotal / c.bankGroups;
     c.bankHash = p.flag("bank_intlv_correlate_pq_en", c.bankHash);
     c.bankConflict = p.flag("bank_conflict_en", c.bankConflict);
     c.bankStrategy = nonNegativeInt(p, "bank_schd_strategy", c.bankStrategy);

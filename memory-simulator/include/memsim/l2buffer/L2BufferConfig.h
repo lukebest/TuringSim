@@ -15,11 +15,13 @@ struct L2BufferConfig {
     std::uint32_t busBits = 512;        // bus_width: one DAT flit per L2 cycle per direction
     std::uint32_t maxReqBytes = 256;    // max_req_size (longer accesses are split; also the merge line)
     std::array<int, 4> subPorts{{1, 2, 1, 2}}; // sub_port_cnt_list (only sub-port 0 is used, doc 3.1)
-    // Banks. bank_cnt is per group (2 x 8 = 16 banks); bank_frequency_ratio
-    // is the number of L2 cycles one access keeps its bank busy (to be confirmed).
+    // Banks. bank_cnt is the physical total (2 groups x 4 = 8 banks, doc 08 3.7
+    // / answers 一.1); banksPerGroup = bank_cnt / bank_group_cnt. bank_frequency_ratio
+    // is the bank scheduling conflict window: the same physical bank is dispatched
+    // at least that many L2 cycles apart (answers 一.2), not an access latency.
     int bankBusyCycles = 3;             // bank_frequency_ratio
     int bankLog = 6;                    // bank_log_size: one bank command per 64B unit
-    int banksPerGroup = 8;              // bank_cnt
+    int banksPerGroup = 4;              // bank_cnt / bank_group_cnt
     int bankGroups = 2;                 // bank_group_cnt
     bool bankHash = true;               // bank_intlv_correlate_pq_en (false: fixed bit xor)
     bool bankConflict = true;           // bank_conflict_en

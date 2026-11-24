@@ -230,9 +230,9 @@ TEST(ha_zero_load_latency_miss_and_hit) {
     CHECK(std::abs((dstub.first - ref.first) - expStub) <= 3);
     CHECK(std::abs((dslow.first - dstub.first) - 100.0) < 1.0);
     CHECK(std::abs(dslow.second - dstub.second) < 1e-6);
-    // hit: ingress 1 + tag 2, L2Buffer 256B read 21 L2 cycles (same 1.8 GHz,
-    // test_l2buffer.cpp), data delay 2
-    const double expHit = (3 + 21 + 2) * cyc;
+    // hit: ingress 1 + tag 2, L2Buffer 256B read 18 L2 cycles (same 1.8 GHz,
+    // test_l2buffer.cpp, answers 一.2), data delay 2
+    const double expHit = (3 + 18 + 2) * cyc;
     CHECK(hit >= expHit - 1 && hit <= expHit + 3);
     // stub: 2 transfer + 16 latency cycles instead of the L2Buffer
     const double stubHit = stub.second - ref.second;

@@ -1,6 +1,7 @@
 // TLM L2Buffer: one tick per L2 cycle while busy. Order inside a cycle
-// follows TL2Bufless::work_phase (doc 4.3): send (DAT, write responses),
-// receive, then the internal queues, bank dispatch / schdSram and the pipes.
+// follows TL2Bufless::work_phase (doc 4.3, answers 二.5): receive (SNP, DAT),
+// send (DAT, write responses), then the internal queues, bank dispatch /
+// schdSram and the pipes.
 #include "memsim/l2buffer/L2Buffer.h"
 #include "Utils.h"
 #include <algorithm>
@@ -77,10 +78,10 @@ void L2Buffer::wake(Cycle c) {
 
 void L2Buffer::tick(Cycle c) {
     last_ = c;
-    txData(c);
-    txResponse(c);
     rxSnoops(c);
     rxData(c);
+    txData(c);
+    txResponse(c);
     bankWritesDone(c);
     writesToMerge(c);
     snoopsToTxns(c);
@@ -332,7 +333,10 @@ void L2Buffer::schedule(Cycle c) {
             Txn &t = txns_.at(cd.txn);
             const l2b::Unit u = t.pending[cd.unit];
             sched_.issue(u.bank, c);
-            pipes_[gi].issue(u.addr, cd.txn, u.bytes, c + sched_.busyCycles() + cfg_.pipeDepth);
+            // Read data leaves after l2_pipe_depth only; bank_frequency_ratio is
+            // the dispatch conflict window (sched_.issue), not an access latency
+            // (answers 一.2).
+            pipes_[gi].issue(u.addr, cd.txn, u.bytes, c + cfg_.pipeDepth);
             ctr_.rdBankSucc++;
             rdIssued.push_back({cd.txn, u.addr});
         }
