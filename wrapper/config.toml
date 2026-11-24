@@ -65,8 +65,6 @@ traffic_mode = "packet_weighted" # core: packet_weighted | equal_workload
 
 [noc]
 # Routing: DijkstraRouting | BestEffortXYRouting [XY|YX]
-# DijkstraRoutingPropagateQueueSize <d> | DijkstraRoutingPropagateDeflectionValues <d>
-# DijkstraRoutingThresholdPropagation <t1> [<t2> ...]
 routing = ["DijkstraRouting"]
 # Arbiters: MinimumAverageArbiter | DirectionalArbiter <ESWN permutation>
 arbiters = ["MinimumAverageArbiter"]

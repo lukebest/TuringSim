@@ -54,8 +54,6 @@ elem_rate = 64                # placeholder compute model: elements/cycle for Ad
 [noc]
 # list of routing algorithms, one per combo. Each entry:
 #   DijkstraRouting | BestEffortXYRouting [XY|YX]
-#   DijkstraRoutingPropagateQueueSize <d> | DijkstraRoutingPropagateDeflectionValues <d>
-#   DijkstraRoutingThresholdPropagation <t1> [<t2> ...]
 routing = ["DijkstraRouting"]
 # list of arbiters, one per combo. Each entry:
 #   MinimumAverageArbiter | DirectionalArbiter <permutation of ESWN, e.g. ESWN>

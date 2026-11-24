@@ -78,10 +78,6 @@ def _routing_ok(entry: str) -> bool:
         return not args
     if name == "BestEffortXYRouting":
         return len(args) <= 1 and (not args or args[0] in ("XY", "YX"))
-    if name in ("DijkstraRoutingPropagateQueueSize", "DijkstraRoutingPropagateDeflectionValues"):
-        return len(args) == 1 and args[0].lstrip("-").isdigit()
-    if name == "DijkstraRoutingThresholdPropagation":
-        return len(args) >= 1 and all(a.lstrip("-").isdigit() for a in args)
     return False
 
 
@@ -1259,9 +1255,9 @@ def _mapping_output_suffix(mapping_csv: Path | None) -> str:
 
 def _combo_file(p: dict, kind: str, r_entry: str, a_entry: str, rep: int) -> Path:
     prefix = f"{kind}_TraceProtocol_{p['dag_path'].stem}_{p['graph_name']}_"
-    # exact match on the normalized full name: routing names can be prefixes of
-    # each other (DijkstraRouting vs DijkstraRoutingPropagate*), so substring
-    # matching is ambiguous. norm(entry-with-args) == norm(sim getName()).
+    # exact match on the normalized full name: substring matching would be
+    # ambiguous if one routing name were a prefix of another.
+    # norm(entry-with-args) == norm(sim getName()).
     mapping_suffix = _mapping_output_suffix(p.get("mapping_csv"))
     want = _norm(prefix + r_entry + "_" + a_entry + mapping_suffix) + (f"repeat{rep}" if rep else "")
     hits = [f for f in p["results_dir"].glob(prefix + "*") if _norm(f.name) == want]
