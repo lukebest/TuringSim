@@ -27,7 +27,7 @@ class SimulationConfig {
     // `CoreProtocol key=value ...`: closed-loop AI core workloads, MultiRing only.
     std::vector<std::string> coreWorkloadSpecs;
 
-    int numRepeats = 0;
+    int numRepeats = 1;
 };
 
 #endif // CONFIG_PARSER_H

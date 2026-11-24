@@ -59,7 +59,7 @@ each graph.
 | Generators (core→MC) | `RateWithFixedCyclesGenerator <cycles> <rate>` · `RateWithFixedPacketsGenerator <packets> <rate>` · `RateWithFixedPacketsReadProbabilityGenerator <packets> <rate> <readProb>` · `CoreToMcPermutationGenerator <packets> <rate>` |
 | Generators (all-to-all) | `AllToAllReadProbabilityGenerator <packets> <rate> <readProb>` · `PermutationGenerator <packets> <rate>` · `TransposeGenerator <packets> <rate>` · `BitReversalGenerator <packets> <rate>` · `TornadoGenerator <packets> <rate>` |
 | Generators (none) | `NoOpGenerator` (no traffic; use with `TraceProtocol`, `CollectiveProtocol`, or `FabricProtocol` on a grid) |
-| Other | `numRepeats <k>` (default 0; seed = `42 + repeat`) |
+| Other | `numRepeats <k>` (default 1; seed = `42 + repeat`) |
 
 File paths (`Graph`, `TileGraph`, `TraceProtocol` and its optional mapping file, `CollectiveProtocol`) are relative to `--data`. `Graph`/`TileGraph` read topology files (see [Topology files](#topology-files)). `MultiRing` system files are paths as written.
 
@@ -118,7 +118,6 @@ Each folder in `tests/` holds a `config.txt` and, in `expected/`, the files the 
 
 ## Warnings
 
-- `numRepeats` defaults to 0: a config without it runs nothing.
 - `DijkstraRouting` and its variants assume every link has a link back in the opposite direction; a one-way link gives wrong distances.
 - `DijkstraRoutingThresholdPropagation` assumes an injection queue never crosses two thresholds in one cycle and aborts when it does; with wider thresholds it can livelock under high load.
 - `RateWithFixedCyclesGenerator` and `RateWithFixedPacketsGenerator` only generate READ requests.
