@@ -90,11 +90,13 @@ std::uint32_t HomeAgent::sectorMask(std::uint64_t line, std::uint64_t addr, std:
     return m;
 }
 
-// Shared Interleaver: protocol queue = (pa>>9) % p_pipelineCnt (doc 08 3.7).
+// Shared Interleaver: the pipeline / DMC channel follows the DAW symIdDMC
+// (DawResult::haPipId, answers 一.6), not the (pa>>9)%pipes bank-hash
+// intermediate that peekAddrBank uses internally.
 // Stand-alone: the addresses one HA sees are already interleaved over all
 // HAs, so the low line bits are not uniform; hash them.
 int HomeAgent::pipeOf(std::uint64_t addr) const {
-    if (intlv_) return intlv_->hhaPipe(addr, cfg_.pipelines);
+    if (intlv_) return intlv_->daw(addr).haPipId % cfg_.pipelines;
     const std::uint64_t line = addr / lineBytes();
     const std::uint64_t h = (line * 0x9E3779B97F4A7C15ULL) >> 32;
     return static_cast<int>(h % static_cast<std::uint64_t>(cfg_.pipelines));

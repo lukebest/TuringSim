@@ -17,7 +17,7 @@ struct BankId {
 //   ram  = PA de-interleaved over l2_buf_num L2Buffers (m_ramAddr)
 //   bank = (X ^ X / phyBankCnt) % phyBankCnt, X = ram >> bank_log_size
 //          (bank_intlv_correlate_pq_en; else the plain slice X % phyBankCnt)
-// over phyBankCnt = bank_cnt x bank_group_cnt physical banks; consecutive
+// over phyBankCnt = bank_cnt physical banks (groups x banksPerGroup); consecutive
 // banks alternate groups (group = bank % groups).
 class BankMap {
   public:

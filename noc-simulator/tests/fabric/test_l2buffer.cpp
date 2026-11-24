@@ -39,7 +39,10 @@ struct L2Bench {
     }
     void run(double maxNs = 1e6) {
         int steps = 0;
-        k.runUntil([&] { return ++steps % 16 == 0 && !l2->busy(); }, nsToTicks(maxNs));
+        // Wait for every issued request (some are scheduled for a later cycle,
+        // leaving idle gaps the sampler must not stop in).
+        k.runUntil([&] { return ++steps % 16 == 0 && !l2->busy() && done.size() == static_cast<std::size_t>(issued); },
+                   nsToTicks(maxNs));
     }
     Cycle cyclesOf(int i) const {
         for (const auto &d : done)
@@ -63,7 +66,7 @@ struct L2Bench {
 TEST(l2b_config_defaults_and_shipped_file) {
     const L2BufferConfig d;
     CHECK_EQ(d.busBytes(), 64u);
-    CHECK_EQ(d.banksPerGroup * d.bankGroups, 16);
+    CHECK_EQ(d.banksPerGroup * d.bankGroups, 8); // bank_cnt is the physical total (answers 一.1)
     CHECK_EQ(d.snpDatCredits(), 3);
     const auto f = L2BufferConfig::from(MemParams::load(std::string(MEMSIM_DATA_DIR) + "/dv200_l2buffer.cfg"));
     CHECK_EQ(f.mixQueue, 64);
@@ -91,9 +94,10 @@ TEST(l2b_config_errors) {
 }
 
 TEST(l2b_zero_load_latency) {
-    // Read: SNP sent in c0, rx stage -> txn and bank issue in c1, bank 3 +
-    // pipe 12 -> tx DAT buffer in c16, first flit in c17. 256B = 4 units over
-    // 2 groups (one bank read per group and cycle) and 4 flits.
+    // Read: SNP sent in c0, rx stage -> txn and bank issue in c1, pipe 12 ->
+    // tx DAT buffer in c13, first flit in c14. bank_frequency_ratio is the
+    // dispatch conflict window, not an access latency (answers 一.2). 256B =
+    // 4 units over 2 groups (one bank read per group and cycle) and 4 flits.
     L2Bench b;
     const int r = b.readAt(0, 0, 256);
     const int r64 = b.readAt(1000, 0x10000, 64);
@@ -103,10 +107,10 @@ TEST(l2b_zero_load_latency) {
     const Cycle rd = b.cyclesOf(r), rd64 = b.cyclesOf(r64) - 1000, wr = b.cyclesOf(w) - 2000, wr64 = b.cyclesOf(w64) - 3000;
     std::cout << "   L2Buffer zero-load: read 256B " << rd << ", read 64B " << rd64 << ", write 256B " << wr
               << ", write 64B " << wr64 << " L2 cycles" << std::endl;
-    // 64B read: rx 1 + bank 3 + pipe 12 + tx stage 1 + 1 flit
-    CHECK_EQ(rd64, 18);
+    // 64B read: rx 1 + pipe 12 + tx stage 1 + 1 flit
+    CHECK_EQ(rd64, 15);
     // 256B: 3 more flits, the 4 units issue over >= 2 cycles (2 groups)
-    CHECK(rd >= 18 + 3 && rd <= 18 + 6);
+    CHECK(rd >= 15 + 3 && rd <= 15 + 6);
     // write 64B: 1 flit + rx 1, wr buf 5, bank 3, rsp 1
     CHECK_EQ(wr64, 11);
     CHECK(wr >= 14 && wr <= 17);
