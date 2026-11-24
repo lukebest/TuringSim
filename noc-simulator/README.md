@@ -42,6 +42,7 @@ Scripts (Linux, from any folder):
 | `scripts/compile.sh [Release\|Debug] [build-dir]` | Builds the simulator |
 | `scripts/run_locally.py [--config F] [--data D] [--results-dir R]` | Runs it. Defaults: `./config.txt`, `./data`, next free `./output/results-N`. Creates the results folder. |
 | `scripts/compile_and_run.sh [args]` | Both; arguments go to `run_locally.py` |
+| `scripts/run_tests.py [--simulator S]` | Runs the tests (see [Tests](#tests)). Default simulator: `build/simulator`. |
 
 ## Configuration
 
@@ -103,6 +104,7 @@ Per run, in the results directory:
 | `heatmap_<runName>` | Node usage, edge usage per layer, per-source packet latency |
 | `trace_timing_<runName>` | `TraceProtocol` only: per op `uid type src dst fireCycle endCycle` |
 | `trace_validation_<runName>` | `TraceProtocol` only: `status PASS\|FAIL`, op counts, violation counters, makespan |
+| `collective_timing_<runName>` | `CollectiveProtocol` only: per transaction `id op nodes fireCycle endCycle` |
 
 When `TraceProtocol` receives a mapping file, its run name includes
 `_Map<16 hex digits>` before the optional repeat suffix. This is the FNV-1a
@@ -111,14 +113,24 @@ overwrite each other's results even when their files share the same basename.
 Names without a mapping file are unchanged. Identical mapping-file contents
 share a fingerprint; use `numRepeats` for repeated simulations of the same setup.
 
+## Tests
+
+```bash
+scripts/compile.sh
+scripts/run_tests.py
+```
+
+Each folder in `tests/` holds a `config.txt` and, in `expected/`, the files the simulator must output for it. The script runs every config and fails on any difference.
+
 ## Layout
 
 | Path | Content |
 |------|---------|
 | `include/`, `src/` | Engine: `Simulator`, `Graph`, `RoutingAlgorithm`, `Arbiter`, `Protocol`, `Generator`, `Metrics`. `fabric/` and `graphs/ring/` are the composable fabric and multi-ring topology |
-| `data/` | Topology files. DV200 multi-ring inputs are in `data/dv200/` |
-| `scripts/` | `compile.sh`, `compile_and_run.sh`, `run_locally.py`, `aggregate_sweep.py`, `convert_topology.py` |
+| `data/` | Topology files. `data/tests/` holds the regression inputs; DV200 multi-ring inputs are in `data/dv200/` |
+| `scripts/` | `compile.sh`, `compile_and_run.sh`, `run_locally.py`, `run_tests.py`, `aggregate_sweep.py`, `convert_topology.py` |
 | `experiments/` | `experiments/dv200/config.txt` is the multi-ring example |
+| `tests/` | Regression cases: `config.txt` and `expected/` outputs |
 | `tests/fabric/` | Fabric and multi-ring tests (`./build/fabric_tests`, on by default) |
 | `docs/DV200_IMPLEMENTATION.md` | Fabric and multi-ring design |
 | `visualization/` | marimo notebooks (`uv run marimo edit visualization/<file>.py`); `plot_multiring_topology.py` renders a `MultiRing` system to one interactive HTML (`dv200_topology.html`, top and bottom die views) |
