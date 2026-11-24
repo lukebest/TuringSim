@@ -19,6 +19,9 @@ struct NodeRecord {
     int id = -1, x = -1, y = -1;
     std::optional<utils::NodeType> role;
     int ejectionLatency = 1;
+    // Packets that can enter / leave the network here per cycle; 0: unlimited.
+    int injectionPorts = 0;
+    int ejectionPorts = 0;
 };
 
 struct LinkRecord {
@@ -40,6 +43,7 @@ class Graph {
     std::vector<std::pair<int, int>> coordinates;
     std::vector<utils::NodeType> nodeType;
     std::vector<int> ejectionLatency;
+    std::vector<int> injectionPorts, ejectionPorts;
     std::vector<std::array<int, 4>> adjacencyList;
     std::vector<std::array<int, 4>> linkLatency;
     std::vector<std::vector<int>> areConnected;

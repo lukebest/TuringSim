@@ -65,7 +65,7 @@ File paths (`Graph`, `TileGraph`, `TraceProtocol` and its optional mapping file,
 
 ## Topology files
 
-One record per line, every field `key=value`; lines starting with `#` are ignored.
+Format: [Topology format (version 2)](../docs/noc-simulator/topology-format.md).
 
 ```
 topology version=2 name=Wafer56
@@ -76,19 +76,13 @@ link from=0 to=1 direction=south
 link from=1 to=0 direction=north
 ```
 
-| Record | Meaning |
-|--------|---------|
-| `topology version=2 name=<name>` | First record. `name` names the graph in output files. |
-| `default node <key>=<value>` | Default for one node parameter (one line per parameter). |
-| `default link <key>=<value>` | Default for one link parameter (one line per parameter). |
-| `node id=<id> x=<x> y=<y> [role=<role>] [ejectionLatency=<n>]` | A node; parameters override the defaults. Ids are `0..n-1`. |
-| `link from=<id> to=<id> direction=<dir> [latency=<n>]` | One direction of a connection; `direction` (`east`, `north`, `west`, `south`) is the output port at `from`; parameters override the defaults. |
-
-Node parameters: `role` (`MeshCore`, `MeshMC`, `Core`, `MemoryController`, `UTurnRouter`, `LargeRouter`, `LargeRouterLeft`, `LargeRouterRight`, `SmallRouter`, `UB`, `Dummy`) · `ejectionLatency` (cycles from a packet reaching this node, its destination, until it is delivered; default 1, 0 in `Mesh`/`StripedMesh`; latency = link latencies along the path + n).
-
-Link parameters: `latency` (cycles to cross the link, at least 1; default 1). A link carries one packet per cycle; packets cross it in `latency` cycles. `TileGraph` gives the links between tiles the file's default.
-
-The node count and grid size are derived from the nodes. In `Mesh`/`StripedMesh`, `east`/`west` run along y and `north`/`south` along x.
+| Record | Fields |
+|--------|--------|
+| `topology` | `version`, `name` |
+| `default node` | one `node` parameter |
+| `default link` | one `link` parameter |
+| `node` | `id`, `x`, `y`, `role`, `ejectionLatency`, `injectionPorts`, `ejectionPorts` |
+| `link` | `from`, `to`, `direction`, `latency` |
 
 Convert files in the old `HeadLine`/`NodeLine`/`EdgeLine` format with `scripts/convert_topology.py OLD NEW`.
 
@@ -121,6 +115,17 @@ scripts/run_tests.py
 ```
 
 Each folder in `tests/` holds a `config.txt` and, in `expected/`, the files the simulator must output for it. The script runs every config and fails on any difference.
+
+## Warnings
+
+- `numRepeats` defaults to 0: a config without it runs nothing.
+- Exact results depend on the C++ standard library, which sets the order packets are processed in; the test outputs come from a Linux (libstdc++) build.
+- `DijkstraRouting` and its variants assume every link has a link back in the opposite direction; a one-way link gives wrong distances.
+- `DijkstraRoutingThresholdPropagation` assumes an injection queue never crosses two thresholds in one cycle and aborts when it does; with wider thresholds it can livelock under high load.
+- `RateWithFixedCyclesGenerator` and `RateWithFixedPacketsGenerator` only generate READ requests.
+- Ejection ports are not fair: the packets that leave are taken in the simulator's processing order, so a packet can be refused again and again.
+- Heatmap `nodeUsage` at sources assumes no missing links (`RequestProtocol`, `ReqRepProtocol`) or exactly two neighbors per source (`CHIProtocol`), so it is off on other nodes.
+- In the code, `utils::Direction` must keep opposite directions two values apart (`(dir + 2) % 4`).
 
 ## Layout
 

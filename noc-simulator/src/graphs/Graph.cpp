@@ -10,6 +10,7 @@
 //   default node <key>=<value>        (one parameter per line)
 //   default link <key>=<value>
 //   node id=<id> x=<x> y=<y> [role=<role>] [ejectionLatency=<cycles>]
+//        [injectionPorts=<n>] [ejectionPorts=<n>]
 //   link from=<id> to=<id> direction=<east|north|west|south> [latency=<cycles>]
 // The node count and grid size are derived from the nodes.
 namespace {
@@ -79,6 +80,10 @@ void fill(NodeRecord &node, const std::string &key, const std::string &value) {
         node.role = utils::nodeTypeFromString(value);
     else if (key == "ejectionLatency")
         node.ejectionLatency = std::stoi(value);
+    else if (key == "injectionPorts")
+        node.injectionPorts = std::stoi(value);
+    else if (key == "ejectionPorts")
+        node.ejectionPorts = std::stoi(value);
 }
 
 void fill(LinkRecord &link, const std::string &key, const std::string &value) {
@@ -190,7 +195,9 @@ Graph::Graph(const std::string &filepath) {
             } else if (isNode && key == "role") {
                 expected = "a known role";
                 valid = isRole(value);
-            } else if (isNode && key == "ejectionLatency") {
+            } else if (isNode && (key == "ejectionLatency" ||
+                                  key == "injectionPorts" ||
+                                  key == "ejectionPorts")) {
                 expected = "a non-negative integer";
                 valid = isInteger(value) && std::stoi(value) >= 0;
             } else if (!isNode && !isDefault && key == "direction") {
@@ -233,6 +240,8 @@ Graph::Graph(const std::string &filepath) {
     coordinates.resize(n, {-1, -1});
     nodeType.resize(n);
     ejectionLatency.resize(n);
+    injectionPorts.resize(n);
+    ejectionPorts.resize(n);
     adjacencyList.resize(n, {-1, -1, -1, -1});
     linkLatency.resize(n, {0, 0, 0, 0});
     areConnected.resize(n);
@@ -278,6 +287,8 @@ int Graph::addNode(const NodeRecord &node) {
     coordinates[node.id] = {node.x, node.y};
     nodeType[node.id] = *node.role;
     ejectionLatency[node.id] = node.ejectionLatency;
+    injectionPorts[node.id] = node.injectionPorts;
+    ejectionPorts[node.id] = node.ejectionPorts;
 
     if (*node.role == utils::NodeType::Core ||
         *node.role == utils::NodeType::MeshCore) {
@@ -320,11 +331,18 @@ void Graph::writeToFile(const std::string &resultsDirectory) {
             defaultCount = count;
         }
 
-    // Latency defaults are the declared ones; built-in ones are not written.
+    // Latency and port defaults are the declared ones; built-in ones are not
+    // written.
     out << "topology version=2 name=" << getName() << '\n';
     out << "default node role=" << defaultRole << '\n';
     if (nodeDefaults.ejectionLatency != NodeRecord{}.ejectionLatency)
         out << "default node ejectionLatency=" << nodeDefaults.ejectionLatency
+            << '\n';
+    if (nodeDefaults.injectionPorts != NodeRecord{}.injectionPorts)
+        out << "default node injectionPorts=" << nodeDefaults.injectionPorts
+            << '\n';
+    if (nodeDefaults.ejectionPorts != NodeRecord{}.ejectionPorts)
+        out << "default node ejectionPorts=" << nodeDefaults.ejectionPorts
             << '\n';
     if (linkDefaults.latency != LinkRecord{}.latency)
         out << "default link latency=" << linkDefaults.latency << '\n';
@@ -336,6 +354,10 @@ void Graph::writeToFile(const std::string &resultsDirectory) {
             out << " role=" << role;
         if (ejectionLatency[nid] != nodeDefaults.ejectionLatency)
             out << " ejectionLatency=" << ejectionLatency[nid];
+        if (injectionPorts[nid] != nodeDefaults.injectionPorts)
+            out << " injectionPorts=" << injectionPorts[nid];
+        if (ejectionPorts[nid] != nodeDefaults.ejectionPorts)
+            out << " ejectionPorts=" << ejectionPorts[nid];
         out << '\n';
     }
     for (int uid = 0; uid < n; uid++) {

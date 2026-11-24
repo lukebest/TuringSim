@@ -13,6 +13,8 @@ Simulator::Simulator(Arbiter &arb)
     injectionQueue.resize(g.n);
     injectionQueueIdx.resize(g.n);
 
+    ejectedAtNode.resize(g.n);
+
     // A packet is never delivered more than the largest latency ahead.
     ejecting.resize(*std::max_element(g.ejectionLatency.begin(),
                                       g.ejectionLatency.end()) +
@@ -65,10 +67,15 @@ void Simulator::step() {
     for (int node : activeQueues) {
         auto &iter = injectionQueueIdx[node];
         auto &queue = injectionQueue[node];
+        int injected = 0;
 
         while (iter < (int)queue.size()) {
 
             if (!canInject(node)) {
+                break;
+            }
+            if (g.injectionPorts[node] &&
+                injected == g.injectionPorts[node]) {
                 break;
             }
 
@@ -96,6 +103,7 @@ void Simulator::step() {
             }
 
             injectPacket(pid, node);
+            injected++;
 
             iter++;
             if (iter == (int)queue.size()) {
@@ -244,6 +252,14 @@ void Simulator::step() {
         if (node != packets[pid].destination)
             continue;
 
+        // No free ejection port: the packet stays and is routed out again.
+        if (g.ejectionPorts[node] &&
+            ejectedAtNode[node] == g.ejectionPorts[node]) {
+            deflections[pid]++;
+            continue;
+        }
+        ejectedAtNode[node]++;
+
         arrived.push_back(pid);
 
         tmpPackets_.clear();
@@ -257,6 +273,7 @@ void Simulator::step() {
 
     for (auto pid : arrived) {
         activePackets.erase(pid);
+        ejectedAtNode[packets[pid].destination] = 0;
     }
 
     // currentCycle is already the cycle after this step: the arrival cycle

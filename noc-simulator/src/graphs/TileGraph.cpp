@@ -20,6 +20,8 @@ TileGraph::TileGraph(const std::string &filepath, int tileN, int tileM)
     coordinates.resize(n, {-1, -1});
     nodeType.resize(n);
     ejectionLatency.resize(n);
+    injectionPorts.resize(n);
+    ejectionPorts.resize(n);
     adjacencyList.resize(n, {-1, -1, -1, -1});
     linkLatency.resize(n, {0, 0, 0, 0});
     areConnected.resize(n);
@@ -42,6 +44,8 @@ TileGraph::TileGraph(const std::string &filepath, int tileN, int tileM)
                 node.y = coordinates[nid].second + (originalMaxY + 1) * col;
                 node.role = nodeType[nid];
                 node.ejectionLatency = ejectionLatency[nid];
+                node.injectionPorts = injectionPorts[nid];
+                node.ejectionPorts = ejectionPorts[nid];
                 addNode(node);
             }
 

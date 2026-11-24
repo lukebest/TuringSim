@@ -12,6 +12,8 @@ Mesh::Mesh(int maxX_, int maxY_, bool striped) : Graph() {
     coordinates.resize(n, {-1, -1});
     nodeType.resize(n);
     ejectionLatency.resize(n);
+    injectionPorts.resize(n);
+    ejectionPorts.resize(n);
     adjacencyList.resize(n, {-1, -1, -1, -1});
     linkLatency.resize(n, {0, 0, 0, 0});
     areConnected.resize(n);
