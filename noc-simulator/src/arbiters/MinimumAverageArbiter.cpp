@@ -53,14 +53,18 @@ MinimumAverageArbiter::MinimumAverageArbiter(RoutingAlgorithm &algo)
         return -counter;
     };
 
-    std::sort(permutations.begin(), permutations.end(),
-              [&](std::array<int, 4> &p1, std::array<int, 4> p2) {
-                  return val(p1) < val(p2);
-              });
-    std::sort(derangements.begin(), derangements.end(),
-              [&](std::array<int, 4> &p1, std::array<int, 4> p2) {
-                  return val(p1) < val(p2);
-              });
+    // Stable: entries with the same value keep their generation order, the
+    // same on every standard library.
+    std::stable_sort(
+        permutations.begin(), permutations.end(),
+        [&](const std::array<int, 4> &p1, const std::array<int, 4> &p2) {
+            return val(p1) < val(p2);
+        });
+    std::stable_sort(
+        derangements.begin(), derangements.end(),
+        [&](const std::array<int, 4> &p1, const std::array<int, 4> &p2) {
+            return val(p1) < val(p2);
+        });
 };
 
 std::vector<int>

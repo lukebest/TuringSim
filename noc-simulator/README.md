@@ -119,11 +119,10 @@ Each folder in `tests/` holds a `config.txt` and, in `expected/`, the files the 
 ## Warnings
 
 - `numRepeats` defaults to 0: a config without it runs nothing.
-- Exact results depend on the C++ standard library, which sets the order packets are processed in; the test outputs come from a Linux (libstdc++) build.
 - `DijkstraRouting` and its variants assume every link has a link back in the opposite direction; a one-way link gives wrong distances.
 - `DijkstraRoutingThresholdPropagation` assumes an injection queue never crosses two thresholds in one cycle and aborts when it does; with wider thresholds it can livelock under high load.
 - `RateWithFixedCyclesGenerator` and `RateWithFixedPacketsGenerator` only generate READ requests.
-- Ejection ports are not fair: the packets that leave are taken in the simulator's processing order, so a packet can be refused again and again.
+- Ejection ports have a processing order that is not agnostic. Older packets go first.
 - Heatmap `nodeUsage` at sources assumes no missing links (`RequestProtocol`, `ReqRepProtocol`) or exactly two neighbors per source (`CHIProtocol`), so it is off on other nodes.
 - In the code, `utils::Direction` must keep opposite directions two values apart (`(dir + 2) % 4`).
 

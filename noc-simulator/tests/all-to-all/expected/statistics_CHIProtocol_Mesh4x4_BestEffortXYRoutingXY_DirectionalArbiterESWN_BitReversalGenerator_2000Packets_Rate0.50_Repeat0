@@ -8,7 +8,7 @@ averagePacketLatency 10.218
 minPacketLatency 4
 maxPacketLatency 48
 jainFairnessAveragePacketLatency 0.904594
-jainFairnessMaxPacketLatency 0.889208
+jainFairnessMaxPacketLatency 0.881677
 averageInjectionDelay 0.075
 minInjectionDelay 0
 maxInjectionDelay 2

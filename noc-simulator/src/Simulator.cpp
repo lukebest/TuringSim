@@ -45,7 +45,6 @@ int Simulator::generatePacket(int destination, int source) {
     metrics.totalPackets++;
 
     injectionQueue[source].push_back(pid);
-    activeQueues.insert(source);
 
     return pid;
 }
@@ -53,7 +52,7 @@ int Simulator::generatePacket(int destination, int source) {
 void Simulator::injectPacket(int pid, int node) {
 
     entering[node].push_back(pid);
-    activePackets.insert(pid);
+    activePackets.push_back(pid);
     currentNode[pid] = node;
 
     injectionCycle[pid] = currentCycle;
@@ -63,8 +62,7 @@ void Simulator::injectPacket(int pid, int node) {
 void Simulator::step() {
 
     // 1. Inject Packets
-    deactivatedQueues.clear();
-    for (int node : activeQueues) {
+    for (int node = 0; node < g.n; node++) {
         auto &iter = injectionQueueIdx[node];
         auto &queue = injectionQueue[node];
         int injected = 0;
@@ -106,15 +104,7 @@ void Simulator::step() {
             injected++;
 
             iter++;
-            if (iter == (int)queue.size()) {
-                deactivatedQueues.push_back(node);
-                break;
-            }
         }
-    }
-
-    for (auto x : deactivatedQueues) {
-        activeQueues.erase(x);
     }
 
     // Propagate queue weights
@@ -272,9 +262,18 @@ void Simulator::step() {
     }
 
     for (auto pid : arrived) {
-        activePackets.erase(pid);
         ejectedAtNode[packets[pid].destination] = 0;
     }
+
+    // arrived lists the packets that left, in activePackets order.
+    int kept = 0, next = 0;
+    for (int pid : activePackets) {
+        if (next < (int)arrived.size() && arrived[next] == pid)
+            next++;
+        else
+            activePackets[kept++] = pid;
+    }
+    activePackets.resize(kept);
 
     // currentCycle is already the cycle after this step: the arrival cycle
     auto slot = [this](utils::Cycle cycle) -> std::vector<int> & {

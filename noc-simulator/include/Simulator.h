@@ -7,7 +7,6 @@
 #include "Packet.h"
 #include "RoutingAlgorithm.h"
 #include "Utils.h"
-#include <unordered_set>
 
 class Simulator {
   public:
@@ -50,7 +49,7 @@ class Simulator {
     std::vector<Packet> packets;
 
     std::vector<int> currentNode;
-    std::unordered_set<int> activePackets;
+    std::vector<int> activePackets;
 
     std::vector<utils::Cycle> generationCycle;
     std::vector<utils::Cycle> injectionCycle;
@@ -61,9 +60,6 @@ class Simulator {
     std::vector<int> injectionQueueIdx;
     int injectedPackets = 0;
     int generatedPackets = 0;
-
-    std::unordered_set<int> activeQueues;
-    std::vector<int> deactivatedQueues;
 
     utils::Cycle currentCycle = 0;
 

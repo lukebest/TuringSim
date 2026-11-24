@@ -18,18 +18,15 @@ PermutationGenerator::PermutationGenerator(int packets, float rate,
     ASSERT(pes.size() >= 2, "Permutation traffic needs at least two PEs");
 
     std::mt19937 rng(seed);
-    std::shuffle(pes.begin(), pes.end(), rng);
+    utils::shuffle(pes, rng);
 
     int m = (int)pes.size();
     int generatedPackets = 0;
 
-    std::uniform_real_distribution<float> dist(0, 1);
-
     for (utils::Cycle cycle = 0;; cycle++) {
         for (int i = 0; i < m; i++) {
 
-            float random = dist(rng);
-            if (random <= rate) {
+            if (utils::uniformReal(rng) < rate) {
                 loadPacket(pes[(i + 1) % m], pes[i], RequestType::Read, cycle);
                 generatedPackets++;
             }

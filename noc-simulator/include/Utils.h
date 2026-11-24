@@ -5,6 +5,8 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <random>
+#include <utility>
 #include <vector>
 
 #define ASSERT(condition, message)                                             \
@@ -28,6 +30,25 @@ struct PropagationInfo {
 };
 
 const int INF = 1e9;
+
+// Random numbers straight from std::mt19937's output.
+// Why not the standard helpers:
+//   - std::mt19937 is fully specified: the same numbers on every compiler.
+//   - std::uniform_*_distribution and std::shuffle are not: each standard
+//     library has its own algorithm, so traffic would differ between compilers.
+
+// Uniform in [0, 1).
+inline double uniformReal(std::mt19937 &rng) {
+    return rng() / (std::mt19937::max() + 1.0);
+}
+
+// Uniform in [0, n).
+inline int uniformInt(std::mt19937 &rng, int n) { return rng() % n; }
+
+template <typename T> void shuffle(std::vector<T> &v, std::mt19937 &rng) {
+    for (int i = (int)v.size() - 1; i > 0; i--)
+        std::swap(v[i], v[uniformInt(rng, i + 1)]);
+}
 
 std::string trim(const std::string &s);
 

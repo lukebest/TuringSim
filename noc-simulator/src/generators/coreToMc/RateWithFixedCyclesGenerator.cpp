@@ -8,17 +8,13 @@ RateWithFixedCyclesGenerator::RateWithFixedCyclesGenerator(
 
     std::mt19937 rng(seed);
 
-    std::uniform_real_distribution<float> dist(0, 1);
     ASSERT(!g.memoryControllers.empty(),
            "RateWithFixedCyclesGenerator needs memory controllers; " + g.getName() + " has none");
-    std::uniform_int_distribution<int> random_mc(0, g.memoryControllers.size() -
-                                                        1);
 
     for (utils::Cycle cycle = 0; cycle < cycles; cycle++) {
         for (int core : g.cores) {
-            float random = dist(rng);
-            if (random <= rate) {
-                int mc = random_mc(rng);
+            if (utils::uniformReal(rng) < rate) {
+                int mc = utils::uniformInt(rng, g.memoryControllers.size());
 
                 loadPacket(g.memoryControllers[mc], core, RequestType::Read,
                            cycle);

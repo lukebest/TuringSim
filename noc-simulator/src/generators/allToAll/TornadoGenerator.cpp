@@ -41,15 +41,13 @@ TornadoGenerator::TornadoGenerator(int packets, float rate, const Graph &g,
 
     std::mt19937 rng(seed);
     int generatedPackets = 0;
-    std::uniform_real_distribution<float> dist(0, 1);
 
     for (utils::Cycle cycle = 0;; cycle++) {
         for (int i = 0; i < g.n; i++) {
             if (dst[i] == -1)
                 continue;
 
-            float random = dist(rng);
-            if (random <= rate) {
+            if (utils::uniformReal(rng) < rate) {
                 loadPacket(dst[i], i, RequestType::Read, cycle);
                 generatedPackets++;
             }

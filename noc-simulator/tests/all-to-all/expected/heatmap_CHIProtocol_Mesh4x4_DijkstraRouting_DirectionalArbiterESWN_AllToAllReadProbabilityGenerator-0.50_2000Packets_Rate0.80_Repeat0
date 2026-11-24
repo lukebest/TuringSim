@@ -1,181 +1,181 @@
 Value nodeUsage
-Node 0 498
-Node 1 533.5
-Node 2 521.833
-Node 3 514.5
-Node 4 515.667
-Node 5 557.5
-Node 6 549.25
-Node 7 539.5
-Node 8 523.167
-Node 9 552.75
-Node 10 572
-Node 11 552.167
-Node 12 505.5
-Node 13 532.167
-Node 14 534.833
-Node 15 532
+Node 0 534
+Node 1 549.833
+Node 2 521.667
+Node 3 506.5
+Node 4 541.667
+Node 5 563.5
+Node 6 556.5
+Node 7 536.5
+Node 8 547.667
+Node 9 579.75
+Node 10 563
+Node 11 544.333
+Node 12 515
+Node 13 526.333
+Node 14 531.667
+Node 15 513
 Value edgeUsage0
-Edge 0 4 0.776042
-Edge 0 1 0.776042
-Edge 1 5 0.854167
-Edge 1 0 0.78125
-Edge 1 2 0.796875
-Edge 2 6 0.854167
-Edge 2 1 0.875
-Edge 2 3 0.796875
-Edge 3 7 0.859375
-Edge 3 2 0.802083
-Edge 4 8 0.901042
-Edge 4 0 0.661458
-Edge 4 5 0.817708
-Edge 5 9 0.869792
-Edge 5 4 0.838542
-Edge 5 1 0.796875
-Edge 5 6 0.854167
-Edge 6 10 0.875
-Edge 6 5 0.822917
-Edge 6 2 0.791667
-Edge 6 7 0.84375
-Edge 7 11 0.895833
-Edge 7 6 0.838542
-Edge 7 3 0.796875
-Edge 8 12 0.90625
-Edge 8 4 0.8125
-Edge 8 9 0.880208
-Edge 9 13 0.880208
-Edge 9 8 0.911458
-Edge 9 5 0.828125
-Edge 9 10 0.864583
-Edge 10 14 0.854167
-Edge 10 9 0.895833
-Edge 10 6 0.828125
-Edge 10 11 0.864583
-Edge 11 15 0.864583
-Edge 11 10 0.828125
-Edge 11 7 0.828125
-Edge 12 8 0.885417
-Edge 12 13 0.875
-Edge 13 12 0.885417
-Edge 13 9 0.84375
-Edge 13 14 0.864583
-Edge 14 13 0.880208
-Edge 14 10 0.838542
-Edge 14 15 0.822917
-Edge 15 14 0.859375
-Edge 15 11 0.84375
-Value edgeUsage1
-Edge 0 4 0.765625
-Edge 0 1 0.791667
-Edge 1 5 0.770833
-Edge 1 0 0.755208
-Edge 1 2 0.78125
-Edge 2 6 0.875
-Edge 2 1 0.8125
-Edge 2 3 0.671875
-Edge 3 7 0.760417
-Edge 3 2 0.713542
-Edge 4 8 0.802083
-Edge 4 0 0.661458
-Edge 4 5 0.817708
-Edge 5 9 0.859375
-Edge 5 4 0.864583
-Edge 5 1 0.84375
-Edge 5 6 0.869792
-Edge 6 10 0.895833
-Edge 6 5 0.854167
-Edge 6 2 0.822917
-Edge 6 7 0.817708
-Edge 7 11 0.833333
+Edge 0 4 0.765
+Edge 0 1 0.78
+Edge 1 5 0.805
+Edge 1 0 0.745
+Edge 1 2 0.825
+Edge 2 6 0.88
+Edge 2 1 0.77
+Edge 2 3 0.815
+Edge 3 7 0.88
+Edge 3 2 0.79
+Edge 4 8 0.8
+Edge 4 0 0.71
+Edge 4 5 0.81
+Edge 5 9 0.855
+Edge 5 4 0.8
+Edge 5 1 0.795
+Edge 5 6 0.885
+Edge 6 10 0.89
+Edge 6 5 0.835
+Edge 6 2 0.82
+Edge 6 7 0.89
+Edge 7 11 0.89
 Edge 7 6 0.875
-Edge 7 3 0.755208
-Edge 8 12 0.760417
-Edge 8 4 0.822917
-Edge 8 9 0.880208
-Edge 9 13 0.822917
-Edge 9 8 0.838542
-Edge 9 5 0.854167
-Edge 9 10 0.895833
-Edge 10 14 0.890625
-Edge 10 9 0.880208
-Edge 10 6 0.885417
-Edge 10 11 0.84375
-Edge 11 15 0.802083
-Edge 11 10 0.916667
-Edge 11 7 0.864583
-Edge 12 8 0.796875
-Edge 12 13 0.822917
-Edge 13 12 0.723958
-Edge 13 9 0.859375
-Edge 13 14 0.880208
-Edge 14 13 0.828125
-Edge 14 10 0.932292
-Edge 14 15 0.78125
-Edge 15 14 0.869792
-Edge 15 11 0.822917
+Edge 7 3 0.795
+Edge 8 12 0.85
+Edge 8 4 0.76
+Edge 8 9 0.85
+Edge 9 13 0.805
+Edge 9 8 0.795
+Edge 9 5 0.85
+Edge 9 10 0.895
+Edge 10 14 0.86
+Edge 10 9 0.815
+Edge 10 6 0.875
+Edge 10 11 0.89
+Edge 11 15 0.905
+Edge 11 10 0.875
+Edge 11 7 0.875
+Edge 12 8 0.78
+Edge 12 13 0.835
+Edge 13 12 0.765
+Edge 13 9 0.81
+Edge 13 14 0.87
+Edge 14 13 0.795
+Edge 14 10 0.865
+Edge 14 15 0.85
+Edge 15 14 0.815
+Edge 15 11 0.85
+Value edgeUsage1
+Edge 0 4 0.885
+Edge 0 1 0.81
+Edge 1 5 0.77
+Edge 1 0 0.92
+Edge 1 2 0.695
+Edge 2 6 0.7
+Edge 2 1 0.89
+Edge 2 3 0.645
+Edge 3 7 0.695
+Edge 3 2 0.655
+Edge 4 8 0.835
+Edge 4 0 0.915
+Edge 4 5 0.79
+Edge 5 9 0.825
+Edge 5 4 0.94
+Edge 5 1 0.855
+Edge 5 6 0.795
+Edge 6 10 0.815
+Edge 6 5 0.915
+Edge 6 2 0.725
+Edge 6 7 0.735
+Edge 7 11 0.76
+Edge 7 6 0.795
+Edge 7 3 0.705
+Edge 8 12 0.82
+Edge 8 4 0.93
+Edge 8 9 0.82
+Edge 9 13 0.76
+Edge 9 8 0.85
+Edge 9 5 0.875
+Edge 9 10 0.86
+Edge 10 14 0.775
+Edge 10 9 0.89
+Edge 10 6 0.83
+Edge 10 11 0.755
+Edge 11 15 0.72
+Edge 11 10 0.8
+Edge 11 7 0.745
+Edge 12 8 0.82
+Edge 12 13 0.7
+Edge 13 12 0.8
+Edge 13 9 0.805
+Edge 13 14 0.76
+Edge 14 13 0.805
+Edge 14 10 0.8
+Edge 14 15 0.605
+Edge 15 14 0.79
+Edge 15 11 0.725
 Value edgeUsage2
-Edge 0 4 0.197917
-Edge 0 1 0.244792
-Edge 1 5 0.348958
-Edge 1 0 0.390625
-Edge 1 2 0.333333
-Edge 2 6 0.265625
-Edge 2 1 0.390625
-Edge 2 3 0.244792
-Edge 3 7 0.286458
-Edge 3 2 0.28125
-Edge 4 8 0.265625
-Edge 4 0 0.177083
-Edge 4 5 0.390625
-Edge 5 9 0.375
-Edge 5 4 0.307292
-Edge 5 1 0.359375
-Edge 5 6 0.421875
-Edge 6 10 0.369792
-Edge 6 5 0.385417
-Edge 6 2 0.375
-Edge 6 7 0.390625
-Edge 7 11 0.359375
-Edge 7 6 0.28125
-Edge 7 3 0.380208
-Edge 8 12 0.25
-Edge 8 4 0.21875
-Edge 8 9 0.322917
-Edge 9 13 0.296875
-Edge 9 8 0.328125
-Edge 9 5 0.427083
-Edge 9 10 0.432292
-Edge 10 14 0.28125
-Edge 10 9 0.395833
-Edge 10 6 0.473958
-Edge 10 11 0.4375
-Edge 11 15 0.385417
-Edge 11 10 0.338542
-Edge 11 7 0.354167
-Edge 12 8 0.161458
-Edge 12 13 0.203125
-Edge 13 12 0.166667
-Edge 13 9 0.354167
-Edge 13 14 0.260417
-Edge 14 13 0.255208
-Edge 14 10 0.395833
-Edge 14 15 0.177083
-Edge 15 14 0.21875
-Edge 15 11 0.28125
+Edge 0 4 0.21
+Edge 0 1 0.245
+Edge 1 5 0.305
+Edge 1 0 0.285
+Edge 1 2 0.34
+Edge 2 6 0.33
+Edge 2 1 0.3
+Edge 2 3 0.215
+Edge 3 7 0.265
+Edge 3 2 0.255
+Edge 4 8 0.35
+Edge 4 0 0.145
+Edge 4 5 0.34
+Edge 5 9 0.39
+Edge 5 4 0.295
+Edge 5 1 0.315
+Edge 5 6 0.43
+Edge 6 10 0.41
+Edge 6 5 0.375
+Edge 6 2 0.345
+Edge 6 7 0.355
+Edge 7 11 0.345
+Edge 7 6 0.29
+Edge 7 3 0.335
+Edge 8 12 0.27
+Edge 8 4 0.22
+Edge 8 9 0.34
+Edge 9 13 0.325
+Edge 9 8 0.345
+Edge 9 5 0.46
+Edge 9 10 0.455
+Edge 10 14 0.28
+Edge 10 9 0.46
+Edge 10 6 0.43
+Edge 10 11 0.36
+Edge 11 15 0.305
+Edge 11 10 0.31
+Edge 11 7 0.35
+Edge 12 8 0.21
+Edge 12 13 0.26
+Edge 13 12 0.15
+Edge 13 9 0.405
+Edge 13 14 0.295
+Edge 14 13 0.32
+Edge 14 10 0.3
+Edge 14 15 0.22
+Edge 15 14 0.19
+Edge 15 11 0.285
 Value packetLatencyPerSource
-Node 0 14.2689
-Node 1 16.1496
-Node 2 13.5133
-Node 3 18.9032
-Node 4 16.803
-Node 5 13.8281
-Node 6 19.9355
-Node 7 18.352
-Node 8 20.8217
-Node 9 15.2149
-Node 10 17.0081
-Node 11 20.2955
-Node 12 25.0984
-Node 13 19.2
-Node 14 23.1532
-Node 15 22.9444
+Node 0 20.1967
+Node 1 17.9612
+Node 2 16.0394
+Node 3 16.0992
+Node 4 22.8651
+Node 5 15.7667
+Node 6 20.6641
+Node 7 26.0076
+Node 8 15.3361
+Node 9 17.855
+Node 10 31.2698
+Node 11 24.2377
+Node 12 17.3802
+Node 13 15.6583
+Node 14 26.4766
+Node 15 35.4531

@@ -3,12 +3,12 @@ totalPackets 2000
 deliveredPackets 2000
 averageNetworkLatency 9.359
 minNetworkLatency 4
-maxNetworkLatency 38
+maxNetworkLatency 36
 averagePacketLatency 9.4675
 minPacketLatency 4
-maxPacketLatency 38
+maxPacketLatency 36
 jainFairnessAveragePacketLatency 0.811595
-jainFairnessMaxPacketLatency 0.873674
+jainFairnessMaxPacketLatency 0.87867
 averageInjectionDelay 0.054
 minInjectionDelay 0
 maxInjectionDelay 2
