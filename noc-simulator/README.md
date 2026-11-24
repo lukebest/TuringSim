@@ -54,7 +54,7 @@ each graph.
 |----------|--------|
 | Protocols | `RequestProtocol` · `ReqRepProtocol <nSims> <t0> <t1> <t2> <t3>` · `CHIProtocol` · `TraceProtocol <dagFile> [<mappingFile>]` · `CollectiveProtocol <file> <addCycles>` (transactions `id, opid, nodes, flit, tags, dependencies`, ids `0..n-1`: `send a b` is a packet from `a` to `b`; `add n` takes `addCycles` at `n`, one at a time per node, or no time with 0; use with `NoOpGenerator`) · `FabricProtocol key=value...` |
 | Graphs | `Mesh <X> <Y>` · `StripedMesh <X> <Y>` · `Graph <file>` · `TileGraph <file> <n> <m>` · `MultiRing <system.cfg>` |
-| Routing | `DijkstraRouting` · `BestEffortXYRouting [XY\|YX]` · `DijkstraRoutingPropagateQueueSize <maxDepth>` · `DijkstraRoutingPropagateDeflectionValues <maxDepth>` · `DijkstraRoutingThresholdPropagation <ints...>` |
+| Routing | `DijkstraRouting` · `BestEffortXYRouting [XY\|YX]` |
 | Arbiters | `MinimumAverageArbiter` · `DirectionalArbiter <order>` |
 | Generators (core→MC) | `RateWithFixedCyclesGenerator <cycles> <rate>` · `RateWithFixedPacketsGenerator <packets> <rate>` · `RateWithFixedPacketsReadProbabilityGenerator <packets> <rate> <readProb>` · `CoreToMcPermutationGenerator <packets> <rate>` |
 | Generators (all-to-all) | `AllToAllReadProbabilityGenerator <packets> <rate> <readProb>` · `PermutationGenerator <packets> <rate>` · `TransposeGenerator <packets> <rate>` · `BitReversalGenerator <packets> <rate>` · `TornadoGenerator <packets> <rate>` |
@@ -118,8 +118,7 @@ Each folder in `tests/` holds a `config.txt` and, in `expected/`, the files the 
 
 ## Warnings
 
-- `DijkstraRouting` and its variants assume every link has a link back in the opposite direction; a one-way link gives wrong distances.
-- `DijkstraRoutingThresholdPropagation` assumes an injection queue never crosses two thresholds in one cycle and aborts when it does; with wider thresholds it can livelock under high load.
+- `DijkstraRouting` assumes every link has a link back in the opposite direction; a one-way link gives wrong distances.
 - `RateWithFixedCyclesGenerator` and `RateWithFixedPacketsGenerator` only generate READ requests.
 - Ejection ports have a processing order that is not agnostic. Older packets go first.
 - Heatmap `nodeUsage` at sources assumes no missing links (`RequestProtocol`, `ReqRepProtocol`) or exactly two neighbors per source (`CHIProtocol`), so it is off on other nodes.

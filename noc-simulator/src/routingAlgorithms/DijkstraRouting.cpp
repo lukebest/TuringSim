@@ -124,10 +124,6 @@ bool DijkstraRouting::isValidMovement(int node, utils::Direction enter,
     return true;
 }
 
-void DijkstraRouting::updateWeights(int, utils::PropagationInfo) {}
-
-void DijkstraRouting::clear() {}
-
 std::array<int, 4> DijkstraRouting::getPreferences(const Packet &packet,
                                                    int node) const {
 

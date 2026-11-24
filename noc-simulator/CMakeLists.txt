@@ -50,7 +50,6 @@ set(SIMULATOR_SOURCES
     src/generators/allToAll/TornadoGenerator.cpp
 
     src/routingAlgorithms/DijkstraRouting.cpp
-    src/routingAlgorithms/DijkstraRoutingUpdateWeights.cpp
     src/routingAlgorithms/BestEffortXYRouting.cpp
 
     src/graphs/Graph.cpp

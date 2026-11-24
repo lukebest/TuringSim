@@ -8,7 +8,6 @@ Simulator::Simulator(Arbiter &arb)
     entering.resize(g.n);
     exiting.resize(g.n);
 
-    deflectionsAtNode.resize(g.n);
 
     injectionQueue.resize(g.n);
     injectionQueueIdx.resize(g.n);
@@ -107,21 +106,6 @@ void Simulator::step() {
         }
     }
 
-    // Propagate queue weights
-    algo.clear();
-    for (int nid = 0; nid < g.n; nid++) {
-
-        utils::PropagationInfo propInfo;
-        propInfo.injectionQueueSize =
-            injectionQueue[nid].size() - injectionQueueIdx[nid];
-        propInfo.deflectionValue = deflectionsAtNode[nid];
-        ASSERT(deflectionsAtNode[nid] <= 4,
-               "If a node has only 4 directions, there should be at most 4 "
-               "deflections");
-
-        algo.updateWeights(nid, propInfo);
-    }
-
     currentCycle++;
 
     // 2. Route Packets
@@ -160,9 +144,6 @@ void Simulator::step() {
     }
 
     // 2.2. Arbitrate all packets exiting routers
-    for (auto &x : deflectionsAtNode)
-        x = 0;
-
     // currentCycle is already the cycle after this step
     auto linkSlot = [this](utils::Cycle cycle) -> std::vector<int> & {
         return onLinks[cycle % (utils::Cycle)onLinks.size()];
@@ -192,8 +173,6 @@ void Simulator::step() {
             for (auto x : option)
                 minimal_value = std::min(minimal_value, x);
             deflections[pid] += option[chosenDir] != minimal_value;
-
-            deflectionsAtNode[node] += option[chosenDir] != minimal_value;
 
             packet.previousDirection = static_cast<utils::Direction>(chosenDir);
             int newNode = g.adjacencyList[node][chosenDir];

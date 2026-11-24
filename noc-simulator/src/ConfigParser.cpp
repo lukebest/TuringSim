@@ -9,9 +9,6 @@
 #include "CoreProtocol.h"
 #include "CoreToMcPermutationGenerator.h"
 #include "DijkstraRouting.h"
-#include "DijkstraRoutingPropagateDeflectionValues.h"
-#include "DijkstraRoutingPropagateQueueSize.h"
-#include "DijkstraRoutingThresholdPropagation.h"
 #include "DirectionalArbiter.h"
 #include "FabricProtocol.h"
 #include "Mesh.h"
@@ -199,30 +196,6 @@ SimulationConfig::SimulationConfig(
             }
             routingAlgorithmCreators.push_back([order](const Graph &g) {
                 return std::make_unique<BestEffortXYRouting>(g, order);
-            });
-        } else if (token == "DijkstraRoutingPropagateQueueSize") {
-            int maxDepth;
-            stream >> maxDepth;
-            routingAlgorithmCreators.push_back([maxDepth](const Graph &g) {
-                return std::make_unique<DijkstraRoutingPropagateQueueSize>(
-                    g, maxDepth);
-            });
-        } else if (token == "DijkstraRoutingPropagateDeflectionValues") {
-            int maxDepth;
-            stream >> maxDepth;
-            routingAlgorithmCreators.push_back([maxDepth](const Graph &g) {
-                return std::make_unique<
-                    DijkstraRoutingPropagateDeflectionValues>(g, maxDepth);
-            });
-        } else if (token == "DijkstraRoutingThresholdPropagation") {
-            std::vector<int> thresholds;
-            int value;
-            while (stream >> value) {
-                thresholds.push_back(value);
-            }
-            routingAlgorithmCreators.push_back([thresholds](const Graph &g) {
-                return std::make_unique<DijkstraRoutingThresholdPropagation>(
-                    g, thresholds);
             });
         } else if (token == "MinimumAverageArbiter") {
             arbiterCreators.push_back([](RoutingAlgorithm &algo) {

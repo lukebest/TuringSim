@@ -24,11 +24,6 @@ namespace utils {
 using Cycle = std::int64_t;
 static_assert(sizeof(Cycle) == 8, "Cycle must remain a 64-bit signed integer");
 
-struct PropagationInfo {
-    int injectionQueueSize = 0;
-    int deflectionValue = 0;
-};
-
 const int INF = 1e9;
 
 // Random numbers straight from std::mt19937's output.

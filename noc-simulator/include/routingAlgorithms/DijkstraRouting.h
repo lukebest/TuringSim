@@ -27,9 +27,6 @@ class DijkstraRouting : public RoutingAlgorithm {
     std::array<int, 4> getPreferences(const Packet &packet,
                                       int node) const override;
 
-    void updateWeights(int node, utils::PropagationInfo propInfo) override;
-
-    void clear() override;
 };
 
 #endif

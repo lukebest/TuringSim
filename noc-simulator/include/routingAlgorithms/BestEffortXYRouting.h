@@ -60,10 +60,6 @@ class BestEffortXYRouting : public RoutingAlgorithm {
 
     std::array<int, 4> getPreferences(const Packet &packet,
                                       int node) const override;
-
-    // Stateless: nothing to propagate or reset between cycles.
-    void updateWeights(int, utils::PropagationInfo) override {}
-    void clear() override {}
 };
 
 #endif

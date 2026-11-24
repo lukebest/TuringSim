@@ -23,10 +23,6 @@ class RoutingAlgorithm {
     virtual std::array<int, 4> getPreferences(const Packet &, int) const {
         ASSERT(false, "Calling virtual getPreferences function");
     }
-    virtual void updateWeights(int, utils::PropagationInfo) {
-        ASSERT(false, "Calling virtual updateWeights function");
-    };
-    virtual void clear() { ASSERT(false, "Calling virtual clear function"); }
 };
 
 #endif

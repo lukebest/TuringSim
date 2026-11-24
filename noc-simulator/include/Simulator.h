@@ -16,7 +16,6 @@ class Simulator {
 
     // Deflection statistics
     std::vector<int> deflections;
-    std::vector<int> deflectionsAtNode;
 
     // Router Logistics
     std::vector<std::vector<int>> entering;
