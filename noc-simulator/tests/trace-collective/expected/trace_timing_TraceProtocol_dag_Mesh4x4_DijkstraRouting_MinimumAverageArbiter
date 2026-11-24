@@ -1,0 +1,6 @@
+uid type src dst fireCycle endCycle
+a COMM 0 15 0 6
+b COMM 3 12 0 6
+c COMPUTE -1 -1 6 11
+d BARRIER -1 -1 11 11
+e COMM 15 0 11 17

@@ -1,0 +1,11 @@
+RequestProtocol
+ReqRepProtocol 2 0 1 0 1
+CHIProtocol
+Graph tests/Mesh3x3Latencies
+TileGraph tests/Mesh3x3Latencies 2 2
+DijkstraRouting
+BestEffortXYRouting XY
+MinimumAverageArbiter
+numRepeats 1
+AllToAllReadProbabilityGenerator 2000 0.5 0.5
+PermutationGenerator 2000 0.5

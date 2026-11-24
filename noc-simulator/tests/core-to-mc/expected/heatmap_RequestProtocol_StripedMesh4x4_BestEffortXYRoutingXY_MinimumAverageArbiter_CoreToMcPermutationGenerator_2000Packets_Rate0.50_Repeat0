@@ -1,0 +1,52 @@
+Value nodeUsage
+Node 0 202
+Node 1 133.667
+Node 2 132.667
+Node 3 199.5
+Node 4 201.333
+Node 5 50
+Node 6 149.25
+Node 7 199.333
+Node 8 267
+Node 9 150
+Node 10 200.5
+Node 11 268.333
+Node 12 100.5
+Node 13 132.333
+Node 14 198.333
+Node 15 199.5
+Value edgeUsage0
+Edge 0 4 0.24908
+Edge 0 1 0.246626
+Edge 2 6 0.242945
+Edge 2 1 0.245399
+Edge 3 7 0.244172
+Edge 3 2 0.245399
+Edge 4 8 0.24908
+Edge 4 0 0.246626
+Edge 4 5 0.245399
+Edge 5 6 0.245399
+Edge 6 10 0.242945
+Edge 7 11 0.244172
+Edge 7 6 0.244172
+Edge 7 3 0.245399
+Edge 8 4 0.246626
+Edge 8 9 0.24908
+Edge 9 8 0.487117
+Edge 9 10 0.24908
+Edge 10 14 0.242945
+Edge 10 9 0.242945
+Edge 10 11 0.49816
+Edge 11 15 0.244172
+Edge 11 7 0.245399
+Edge 12 8 0.246626
+Edge 14 13 0.487117
+Edge 14 10 0.242945
+Edge 15 14 0.244172
+Edge 15 11 0.245399
+Value packetLatencyPerSource
+Node 1 4.49875
+Node 6 1.50125
+Node 8 1.99748
+Node 11 3
+Node 13 4.50126

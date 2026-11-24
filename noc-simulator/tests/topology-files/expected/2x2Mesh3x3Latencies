@@ -1,0 +1,159 @@
+topology version=2 name=2x2Mesh3x3Latencies
+default node role=MeshCore
+default link latency=2
+node id=0 x=0 y=0
+node id=1 x=1 y=0
+node id=2 x=2 y=0
+node id=3 x=0 y=1
+node id=4 x=1 y=1 role=MeshMC
+node id=5 x=2 y=1
+node id=6 x=0 y=2
+node id=7 x=1 y=2
+node id=8 x=2 y=2 ejectionLatency=3
+node id=9 x=0 y=3
+node id=10 x=1 y=3
+node id=11 x=2 y=3
+node id=12 x=0 y=4
+node id=13 x=1 y=4 role=MeshMC
+node id=14 x=2 y=4
+node id=15 x=0 y=5
+node id=16 x=1 y=5
+node id=17 x=2 y=5 ejectionLatency=3
+node id=18 x=3 y=0
+node id=19 x=4 y=0
+node id=20 x=5 y=0
+node id=21 x=3 y=1
+node id=22 x=4 y=1 role=MeshMC
+node id=23 x=5 y=1
+node id=24 x=3 y=2
+node id=25 x=4 y=2
+node id=26 x=5 y=2 ejectionLatency=3
+node id=27 x=3 y=3
+node id=28 x=4 y=3
+node id=29 x=5 y=3
+node id=30 x=3 y=4
+node id=31 x=4 y=4 role=MeshMC
+node id=32 x=5 y=4
+node id=33 x=3 y=5
+node id=34 x=4 y=5
+node id=35 x=5 y=5 ejectionLatency=3
+link from=0 to=3 direction=east
+link from=0 to=1 direction=south latency=4
+link from=1 to=4 direction=east
+link from=1 to=0 direction=north latency=4
+link from=1 to=2 direction=south
+link from=2 to=5 direction=east
+link from=2 to=1 direction=north
+link from=2 to=18 direction=south
+link from=3 to=6 direction=east
+link from=3 to=0 direction=west
+link from=3 to=4 direction=south
+link from=4 to=7 direction=east
+link from=4 to=3 direction=north
+link from=4 to=1 direction=west
+link from=4 to=5 direction=south
+link from=5 to=8 direction=east
+link from=5 to=4 direction=north
+link from=5 to=2 direction=west
+link from=5 to=21 direction=south
+link from=6 to=9 direction=east
+link from=6 to=3 direction=west
+link from=6 to=7 direction=south
+link from=7 to=10 direction=east
+link from=7 to=6 direction=north
+link from=7 to=4 direction=west
+link from=7 to=8 direction=south
+link from=8 to=11 direction=east
+link from=8 to=7 direction=north
+link from=8 to=5 direction=west
+link from=8 to=24 direction=south
+link from=9 to=12 direction=east
+link from=9 to=6 direction=west
+link from=9 to=10 direction=south latency=4
+link from=10 to=13 direction=east
+link from=10 to=9 direction=north latency=4
+link from=10 to=7 direction=west
+link from=10 to=11 direction=south
+link from=11 to=14 direction=east
+link from=11 to=10 direction=north
+link from=11 to=8 direction=west
+link from=11 to=27 direction=south
+link from=12 to=15 direction=east
+link from=12 to=9 direction=west
+link from=12 to=13 direction=south
+link from=13 to=16 direction=east
+link from=13 to=12 direction=north
+link from=13 to=10 direction=west
+link from=13 to=14 direction=south
+link from=14 to=17 direction=east
+link from=14 to=13 direction=north
+link from=14 to=11 direction=west
+link from=14 to=30 direction=south
+link from=15 to=12 direction=west
+link from=15 to=16 direction=south
+link from=16 to=15 direction=north
+link from=16 to=13 direction=west
+link from=16 to=17 direction=south
+link from=17 to=16 direction=north
+link from=17 to=14 direction=west
+link from=17 to=33 direction=south
+link from=18 to=21 direction=east
+link from=18 to=2 direction=north
+link from=18 to=19 direction=south latency=4
+link from=19 to=22 direction=east
+link from=19 to=18 direction=north latency=4
+link from=19 to=20 direction=south
+link from=20 to=23 direction=east
+link from=20 to=19 direction=north
+link from=21 to=24 direction=east
+link from=21 to=5 direction=north
+link from=21 to=18 direction=west
+link from=21 to=22 direction=south
+link from=22 to=25 direction=east
+link from=22 to=21 direction=north
+link from=22 to=19 direction=west
+link from=22 to=23 direction=south
+link from=23 to=26 direction=east
+link from=23 to=22 direction=north
+link from=23 to=20 direction=west
+link from=24 to=27 direction=east
+link from=24 to=8 direction=north
+link from=24 to=21 direction=west
+link from=24 to=25 direction=south
+link from=25 to=28 direction=east
+link from=25 to=24 direction=north
+link from=25 to=22 direction=west
+link from=25 to=26 direction=south
+link from=26 to=29 direction=east
+link from=26 to=25 direction=north
+link from=26 to=23 direction=west
+link from=27 to=30 direction=east
+link from=27 to=11 direction=north
+link from=27 to=24 direction=west
+link from=27 to=28 direction=south latency=4
+link from=28 to=31 direction=east
+link from=28 to=27 direction=north latency=4
+link from=28 to=25 direction=west
+link from=28 to=29 direction=south
+link from=29 to=32 direction=east
+link from=29 to=28 direction=north
+link from=29 to=26 direction=west
+link from=30 to=33 direction=east
+link from=30 to=14 direction=north
+link from=30 to=27 direction=west
+link from=30 to=31 direction=south
+link from=31 to=34 direction=east
+link from=31 to=30 direction=north
+link from=31 to=28 direction=west
+link from=31 to=32 direction=south
+link from=32 to=35 direction=east
+link from=32 to=31 direction=north
+link from=32 to=29 direction=west
+link from=33 to=17 direction=north
+link from=33 to=30 direction=west
+link from=33 to=34 direction=south
+link from=34 to=33 direction=north
+link from=34 to=31 direction=west
+link from=34 to=35 direction=south
+link from=35 to=34 direction=north
+link from=35 to=32 direction=west

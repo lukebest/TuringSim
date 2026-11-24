@@ -1,0 +1,14 @@
+status PASS
+opCount 5
+dependencyEdges 4
+commOps 3
+computeOps 1
+barrierOps 1
+rootOps 2
+timingViolations 0
+dependencyViolations 0
+rootViolations 0
+packetCountViolations 0
+cycleCountViolations 0
+completionViolations 0
+makespan 18

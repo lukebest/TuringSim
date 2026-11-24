@@ -1,0 +1,8 @@
+OP a COMM 0 15
+OP b COMM 3 12
+OP c COMPUTE 5
+OP d BARRIER
+OP e COMM 15 0
+DEP c a
+DEP d b c
+DEP e d

@@ -1,0 +1,12 @@
+Value nodeUsage
+Node 0 0.5
+Node 1 0.333333
+Node 2 0.333333
+Value edgeUsage0
+Edge 0 1 0.1
+Edge 1 2 0.1
+Edge 2 3 0.1
+Value packetLatencyPerSource
+Node 1 1
+Node 2 1
+Node 3 1

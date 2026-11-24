@@ -1,0 +1,8 @@
+TraceProtocol tests/dag.txt
+TraceProtocol tests/dag.txt tests/mapping.csv
+CollectiveProtocol tests/collective.csv 2
+Mesh 4 4
+DijkstraRouting
+MinimumAverageArbiter
+numRepeats 1
+NoOpGenerator

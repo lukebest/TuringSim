@@ -1,0 +1,16 @@
+RequestProtocol
+ReqRepProtocol 2 0 1 0 1
+CHIProtocol
+StripedMesh 4 4
+DijkstraRouting
+BestEffortXYRouting XY
+BestEffortXYRouting YX
+MinimumAverageArbiter
+DirectionalArbiter ESWN
+numRepeats 1
+RateWithFixedCyclesGenerator 400 0.5
+RateWithFixedPacketsGenerator 2000 0.5
+RateWithFixedPacketsReadProbabilityGenerator 2000 0.1 0.5
+RateWithFixedPacketsReadProbabilityGenerator 2000 0.5 0.5
+RateWithFixedPacketsReadProbabilityGenerator 2000 1.0 0.5
+CoreToMcPermutationGenerator 2000 0.5

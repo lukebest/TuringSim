@@ -1,0 +1,36 @@
+topology version=2 name=Mesh3x3Latencies
+default node role=MeshCore
+default link latency=2
+node id=0 x=0 y=0
+node id=1 x=1 y=0
+node id=2 x=2 y=0
+node id=3 x=0 y=1
+node id=4 x=1 y=1 role=MeshMC
+node id=5 x=2 y=1
+node id=6 x=0 y=2
+node id=7 x=1 y=2
+node id=8 x=2 y=2 ejectionLatency=3
+link from=0 to=3 direction=east
+link from=0 to=1 direction=south latency=4
+link from=1 to=4 direction=east
+link from=1 to=0 direction=north latency=4
+link from=1 to=2 direction=south
+link from=2 to=5 direction=east
+link from=2 to=1 direction=north
+link from=3 to=6 direction=east
+link from=3 to=0 direction=west
+link from=3 to=4 direction=south
+link from=4 to=7 direction=east
+link from=4 to=3 direction=north
+link from=4 to=1 direction=west
+link from=4 to=5 direction=south
+link from=5 to=8 direction=east
+link from=5 to=4 direction=north
+link from=5 to=2 direction=west
+link from=6 to=3 direction=west
+link from=6 to=7 direction=south
+link from=7 to=6 direction=north
+link from=7 to=4 direction=west
+link from=7 to=8 direction=south
+link from=8 to=7 direction=north
+link from=8 to=5 direction=west
