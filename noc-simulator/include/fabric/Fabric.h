@@ -34,6 +34,8 @@ class Fabric {
     virtual bool quiescent() const { return inFlight() == 0; }
     // Fabric-specific counters (written into the statistics file).
     virtual void collectStats(Stats &s) const = 0;
+    // Reset cumulative counters (used at warmup -> measured boundary).
+    virtual void resetStats() {}
     // Optional detailed dumps (link loads etc.).
     virtual void writeDetail(const std::string & /*dir*/, const std::string & /*tag*/) const {}
 

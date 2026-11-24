@@ -244,25 +244,49 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
     }
     nodes.finalize(kernel);
 
-    coresim::RoundRobinDispatcher disp(table, coreNodes);
+    coresim::RoundRobinDispatcher disp(table, coreNodes, /*pauseAfterWarmup=*/table.hasWarmup());
     disp.start();
     const fabric::Tick limit = fabric::nsToTicks(spec.num("maxNs", 1e7));
     int steps = 0;
-    kernel.runUntil([&] { return ++steps % 64 == 0 && disp.done() && !nodes.busy() && fab.quiescent(); }, limit);
+    fabric::Tick measureStart = 0;
+    double warmupNs = 0;
+    bool warmupDrained = false;
+    if (disp.hasWarmup()) {
+        kernel.runUntil([&] { return ++steps % 64 == 0 && disp.warmupDone() && !nodes.busy() && fab.quiescent(); },
+                        limit);
+        warmupDrained = disp.warmupDone() && !nodes.busy() && fab.quiescent();
+        if (warmupDrained) {
+            measureStart = kernel.now();
+            warmupNs = fabric::ticksToNs(measureStart);
+            for (auto *c : coreNodes) c->resetCounters();
+            for (auto *c : cocNodes) c->resetCounters();
+            for (auto *h : haNodes) h->resetCounters();
+            if (intlv) *intlvCtr = memsim::IntlvCounters(*intlv);
+            fab.resetStats();
+            disp.startMeasured();
+        }
+    }
+    if (!disp.hasWarmup() || warmupDrained) {
+        kernel.runUntil([&] { return ++steps % 64 == 0 && disp.done() && !nodes.busy() && fab.quiescent(); }, limit);
+    }
 
     CoreRunResult res;
     res.drained = disp.done() && !nodes.busy() && fab.quiescent();
     fabric::Stats &s = res.stats;
-    const double ns = fabric::ticksToNs(kernel.now());
+    const double ns = fabric::ticksToNs(kernel.now() - measureStart);
     s.set("simulatedNs", ns);
+    if (disp.hasWarmup()) {
+        s.set("warmupNs", warmupNs);
+        s.set("warmupBlocks", static_cast<double>(disp.warmupTotal()));
+    }
     s.set("drained", res.drained ? 1 : 0);
     s.set("cores", static_cast<double>(coreNodes.size()));
     s.set("memories", static_cast<double>(memPorts.size()));
     s.set("tasks", static_cast<double>(table.tasks.size()));
-    s.set("blocksTotal", static_cast<double>(disp.total()));
+    s.set("blocksTotal", static_cast<double>(disp.hasWarmup() ? disp.measuredTotal() : disp.total()));
     s.set("blocksDispatched", static_cast<double>(disp.dispatched()));
-    s.set("bytesReadExpected", static_cast<double>(table.readBytes()));
-    s.set("bytesWrittenExpected", static_cast<double>(table.writeBytes()));
+    s.set("bytesReadExpected", static_cast<double>(table.measuredReadBytes()));
+    s.set("bytesWrittenExpected", static_cast<double>(table.measuredWriteBytes()));
     // tlm / cycle memories answer after a fixed latency with unlimited
     // bandwidth (all back pressure comes from the NoC); mem=ha models the HA.
     s.set("memoryBandwidthModelled", haNodes.empty() ? 0 : 1);

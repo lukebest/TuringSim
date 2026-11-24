@@ -39,6 +39,10 @@ class AiCore : public fabric::TlmEndpoint, public ICoreNode {
     void kickstart(const BlockDispatch &b) override;
     void setBlockEndHandler(std::function<void(const BlockEnd &)> h) override { onEnd_ = std::move(h); }
     const CoreCounters &counters() const override { return ctr_; }
+    void resetCounters() override {
+        ctr_ = CoreCounters{};
+        trace_.clear();
+    }
 
     const CoreConfig &config() const { return cfg_; }
     fabric::Tick period() const { return period_; }
@@ -62,7 +66,7 @@ class AiCore : public fabric::TlmEndpoint, public ICoreNode {
     struct Running {
         BlockDispatch dispatch;
         BlockPlan plan;
-        std::size_t nextLoad = 0, nextMte1 = 0, nextCube = 0;
+        std::size_t nextLoad = 0, nextMte1 = 0, nextCube = 0, nextDirectTile = 0;
         std::vector<int> loadsLeft;    // per k-step, -1 = not issued
         std::vector<bool> mte1Done;    // per k-step
         std::vector<int> storesLeft;   // per tile (writes not yet completed)

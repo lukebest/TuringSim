@@ -144,6 +144,7 @@ class IHaNode {
     virtual ~IHaNode() = default;
     virtual std::uint32_t haId() const = 0;
     virtual const HaCounters &counters() const = 0;
+    virtual void resetCounters() {}
     virtual void collectStats(fabric::Stats &s, const std::string &prefix) const { counters().write(s, prefix); }
 };
 

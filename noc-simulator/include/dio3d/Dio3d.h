@@ -40,6 +40,7 @@ class Dio3d : public fabric::DieLink, public fabric::Clocked {
     int transitCycles(Channel ch) const override { return cfg_.transitCycles(ch); }
     double ghz() const override { return cfg_.ghz; }
     void collectStats(fabric::Stats &s) const override;
+    void resetStats() override { perf_ = Dio3dPerfCnt(static_cast<int>(ports_.size())); }
     std::string detailHeader() const override { return Dio3dPerfCnt::header(); }
     void writeDetail(std::ostream &out) const override;
 

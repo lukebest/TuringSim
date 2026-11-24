@@ -13,7 +13,7 @@ const std::string kRowPrefix = "ipoly_bit_config_";
 
 const std::set<std::string> kKeys = {
     "interleave_log_size", "hha_intlv_mode", "hha_intlv_mod_bits", "zhuque_en", "cob_intlv_vh_seperate",
-    "HApartitionNum", "msd_size_msb", "dmc_per_hha", "intlv_seed",
+    "HApartitionNum", "msd_size_msb", "msd_window_base", "dmc_per_hha", "intlv_seed",
 };
 // Parsed but unused by TDaw (doc 3.2): accepted, ignored.
 const std::set<std::string> kInformational = {"hha_intlv_hash_opt"};
@@ -36,6 +36,21 @@ int intOf(const MemParams &p, const std::string &k, int def, int lo, int hi) {
         throw std::runtime_error("daw param '" + k + "' must be an integer in [" + std::to_string(lo) + ", " +
                                  std::to_string(hi) + "]");
     return static_cast<int>(v);
+}
+
+std::uint64_t uint64Of(const MemParams &p, const std::string &k, std::uint64_t def) {
+    const std::string s = p.str(k, "");
+    if (s.empty()) return def;
+    std::size_t used = 0;
+    unsigned long long v = 0;
+    try {
+        if (s[0] == '-') throw std::invalid_argument(s);
+        v = std::stoull(s, &used, 0);
+    } catch (const std::exception &) {
+        used = 0;
+    }
+    if (used != s.size()) throw std::runtime_error("daw param '" + k + "' must be an unsigned integer: " + s);
+    return static_cast<std::uint64_t>(v);
 }
 
 std::vector<int> rowOf(const std::string &key, const std::string &text) {
@@ -93,6 +108,7 @@ InterleaveConfig InterleaveConfig::from(const MemParams &p, int hhaNum) {
     c.cobVhSeparate = p.flag("cob_intlv_vh_seperate", c.cobVhSeparate);
     c.partitionNum = intOf(p, "HApartitionNum", c.partitionNum, 1, 1 << 16);
     c.msdSizeMsb = intOf(p, "msd_size_msb", c.msdSizeMsb, 12, 62);
+    c.msdWindowBase = uint64Of(p, "msd_window_base", c.msdWindowBase);
     c.dmcPerHha = intOf(p, "dmc_per_hha", c.dmcPerHha, 1, 64);
     c.seed = static_cast<std::uint64_t>(intOf(p, "intlv_seed", static_cast<int>(c.seed), 0, 1 << 30));
 

@@ -22,7 +22,8 @@ class InterleaveConfig {
     bool zhuque = true;               // zhuque_en: symIdBA width 4 (else 5)
     bool cobVhSeparate = true;        // cob_intlv_vh_seperate
     int partitionNum = 16;            // HApartitionNum
-    int msdSizeMsb = 34;              // msd_size_msb: MSD window 2^34 = 16GB (to be confirmed)
+    int msdSizeMsb = 34;              // msd_size_msb: MSD window 2^34 = 16GB (37 = 128GB on DV200)
+    std::uint64_t msdWindowBase = 0;  // msd_window_base: base subtracted by addrLinearize (0x8000000000 on DV200)
     int dmcPerHha = 2;                // dmc_per_hha: DMCNum / hhaNum (p_pipelineCnt x p_dmc_cnt_per_pipe)
     std::uint64_t seed = 1;           // intlv_seed (mode 3)
     std::vector<std::vector<int>> ipolyRows; // ipoly_bit_config_0..7

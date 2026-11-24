@@ -34,11 +34,21 @@ inline std::uint32_t dtypeBytes(DType d) {
 // How the output tile reaches global memory.
 enum class OutMode : std::uint8_t { Write, AtomicF32, AtomicLoad };
 
+enum class TaskKind : std::uint8_t { Gemm, MicroBench };
+
+enum class MbKernel : std::uint8_t { Nz, AicAccess, NzV2, NdNzV3 };
+
 // One matmul task C[M,N] = A[M,K] x B[K,N] (row-major, strides in elements),
-// tiled tm x tn x tk. The output tiles are spread over `blockDim` blocks
-// round robin (tile t belongs to block t % blockDim).
+// tiled tm x tn x tk, or one MicroBench stimulus task (docs/external_impl/tc_spec.md).
+// The output tiles are spread over `blockDim` blocks round robin (tile t
+// belongs to block t % blockDim).
 struct TaskDesc {
     std::uint32_t id = 0;
+    TaskKind kind = TaskKind::Gemm;
+    bool warmup = false;
+    bool barrier = false;
+
+    // GEMM parameters (kind == TaskKind::Gemm)
     std::uint64_t M = 0, N = 0, K = 0;
     std::uint64_t tm = 128, tn = 128, tk = 64;
     std::uint64_t a = 0, b = 0, c = 0;
@@ -49,15 +59,41 @@ struct TaskDesc {
     bool vecEpilogue = false;
     std::uint32_t blockDim = 1;
 
+    // MicroBench parameters (kind == TaskKind::MicroBench)
+    MbKernel mbKernel = MbKernel::Nz;
+    std::uint32_t reqSize = 256;
+    std::uint64_t reqStride = 512;
+    std::uint64_t rdTileSize = 0;
+    std::uint64_t wrTileSize = 0;
+    std::uint64_t rdPerBlock = 0;
+    std::uint64_t wrPerBlock = 0;
+    std::uint32_t repeats = 1;
+    bool blockOffsetEn = true;
+    std::uint64_t instrOffset = 0;
+    bool strideBackwardEn = false;
+    std::uint64_t strideBackwardUnit = 0;
+    std::uint64_t srcD = 0;
+    std::uint32_t cutType = 1;
+    std::uint32_t kCutSize = 1;
+    std::uint32_t computeDivision = 8;
+
     static std::uint64_t ceilDiv(std::uint64_t x, std::uint64_t y) { return (x + y - 1) / y; }
     std::uint64_t mTiles() const { return ceilDiv(M, tm); }
     std::uint64_t nTiles() const { return ceilDiv(N, tn); }
     std::uint64_t kTiles() const { return ceilDiv(K, tk); }
     std::uint64_t outTiles() const { return mTiles() * nTiles(); }
     std::uint32_t outBytes() const { return out == OutMode::AtomicF32 ? 4 : dtypeBytes(cdtype); }
-    // Bytes the whole task reads (A and B tiles, once per output tile) and writes.
-    std::uint64_t readBytes() const { return (nTiles() * M * K + mTiles() * K * N) * dtypeBytes(dtype); }
-    std::uint64_t writeBytes() const { return M * N * outBytes(); }
+    // Bytes the whole task reads and writes.
+    std::uint64_t readBytes() const {
+        if (kind == TaskKind::MicroBench)
+            return static_cast<std::uint64_t>(blockDim) * rdPerBlock * repeats;
+        return (nTiles() * M * K + mTiles() * K * N) * dtypeBytes(dtype);
+    }
+    std::uint64_t writeBytes() const {
+        if (kind == TaskKind::MicroBench)
+            return static_cast<std::uint64_t>(blockDim) * wrPerBlock * repeats;
+        return M * N * outBytes();
+    }
 };
 
 struct BlockDispatch {
@@ -168,6 +204,7 @@ class ICoreNode {
     // Called once per finished block, after its last write completed.
     virtual void setBlockEndHandler(std::function<void(const BlockEnd &)> h) = 0;
     virtual const CoreCounters &counters() const = 0;
+    virtual void resetCounters() {}
     virtual void collectStats(fabric::Stats &s, const std::string &prefix) const { counters().write(s, prefix); }
 };
 

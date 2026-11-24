@@ -38,6 +38,11 @@ struct CocConfig {
     // IO port send window: requests are held in the tx request buffer while
     // this many transactions already wait for the 3DIO (p_tx_req_buffer_size).
     int ioSendWindow = 4;
+    // Optional L1.5 tag always-hit mode (docs/external_impl/tc_spec.md bl* cases).
+    // Full L1.5 tag SRAM is not modelled: p_tag_enable=1 requires p_tag_always_hit=1.
+    bool tagEnable = false;            // p_tag_enable
+    bool tagAlwaysHit = false;         // p_tag_always_hit
+    int cacheRdLat = 9;                // p_cache_rd_lat (cycles)
 
     std::uint32_t datFlitBytes() const { return busBits / 8; }
     std::uint32_t sectorBytes() const { return cachelineBytes / static_cast<std::uint32_t>(sectors); }

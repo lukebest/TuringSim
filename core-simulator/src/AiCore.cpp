@@ -106,6 +106,14 @@ bool AiCore::step(Running &r) {
     }
     biu_.issueReads(now);
 
+    // Write-only blocks (no loads/compute): seed output tiles directly into
+    // MTE3 using the L0C double-buffer slots.
+    while (plan.ksteps.empty() && r.nextDirectTile < plan.tiles.size() && l0cFree_ > 0) {
+        l0cFree_--;
+        r.mte3Q.push_back(r.nextDirectTile++);
+        progress = true;
+    }
+
     // MTE3 output into the store buffer; the L0C slot of a tile is free once
     // all of its stores are in.
     while (!r.storeQ.empty() && biu_.canAcceptWrite()) {
@@ -115,6 +123,22 @@ bool AiCore::step(Running &r) {
         biu_.pushWrite(op, now);
         if (--r.unadmitted[op.owner] == 0) l0cFree_++;
         progress = true;
+    }
+
+    // Read-only k-step retirement: free L1 immediately when no compute/write follows.
+    if (r.nextMte1 < r.nextLoad && r.loadsLeft[r.nextMte1] == 0) {
+        const KStep &ks = plan.ksteps[r.nextMte1];
+        if (plan.tiles[ks.tile].storeBytes == 0 && ks.mte1Cycles == 0 && ks.cubeCycles == 0) {
+            r.nextMte1++;
+            r.nextCube++;
+            l1Free_++;
+            ctr_.kSteps++;
+            if (ks.lastK) {
+                ctr_.tilesCompleted++;
+                if (++r.tilesDone == plan.tiles.size()) r.ended = true;
+            }
+            return true;
+        }
     }
 
     // MTE1: L1 -> L0A/L0B, in k-step order, once all loads returned.

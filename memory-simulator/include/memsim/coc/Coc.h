@@ -37,6 +37,7 @@ class Coc final : public fabric::TlmEndpoint, public ICocNode, private ICoalesce
     // ICocNode
     std::uint32_t cocId() const override { return id_; }
     const CocCounters &counters() const override { return ctr_; }
+    void resetCounters() override { ctr_ = CocCounters{}; }
 
     const CocConfig &config() const { return cfg_; }
 

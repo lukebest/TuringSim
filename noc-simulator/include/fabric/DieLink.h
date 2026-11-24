@@ -64,6 +64,7 @@ class DieLink {
     // Adds this link's counters to `s` (keys are shared by all links of one
     // implementation, so a fabric with many links gets totals).
     virtual void collectStats(Stats &s) const = 0;
+    virtual void resetStats() {}
     // CSV rows for one detail file; the header is the same for every link
     // of one implementation.
     virtual std::string detailHeader() const = 0;

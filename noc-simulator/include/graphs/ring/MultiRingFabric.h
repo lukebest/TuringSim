@@ -32,6 +32,7 @@ class MultiRingFabric : public fabric::Fabric {
     std::int64_t inFlight() const override { return inFlight_; }
     bool quiescent() const override;
     void collectStats(fabric::Stats &s) const override;
+    void resetStats() override;
     void writeDetail(const std::string &dir, const std::string &tag) const override;
 
     const MultiDieTopology &topology() const { return *topo_; }

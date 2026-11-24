@@ -37,12 +37,14 @@ const std::set<std::string> kKeys = {
     "p_tx_rsp_buffer_lat",
     "p_tx_dat_buffer_lat",
     "p_tx_req_buffer_size",
+    "p_tag_enable",
+    "p_tag_always_hit",
+    "p_cache_rd_lat",
 };
 
 // Features the model does not implement: accepted only with the value that
 // switches them off.
 const std::map<std::string, std::string> kNotModelled = {
-    {"p_tag_enable", "tag / L1.5 cache"},
     {"p_cache_port_cnt", "CACHE_PORT (only used with the tag)"},
     {"p_didt_monitor_enable", "DIDT monitor"},
     {"p_lock_table_timeout_cycle", "lock table timeout / RETRY"},
@@ -113,7 +115,13 @@ CocConfig CocConfig::from(const MemParams &p) {
     c.txRspLat = nonNegativeInt(p, "p_tx_rsp_buffer_lat", c.txRspLat);
     c.txDatLat = nonNegativeInt(p, "p_tx_dat_buffer_lat", c.txDatLat);
     c.ioSendWindow = positiveInt(p, "p_tx_req_buffer_size", c.ioSendWindow);
+    c.tagEnable = p.flag("p_tag_enable", c.tagEnable);
+    c.tagAlwaysHit = p.flag("p_tag_always_hit", c.tagAlwaysHit);
+    c.cacheRdLat = nonNegativeInt(p, "p_cache_rd_lat", c.cacheRdLat);
 
+    if (c.tagEnable && !c.tagAlwaysHit)
+        throw std::runtime_error(
+            "coc param 'p_tag_enable': full L1.5 tag SRAM is not modelled (set p_tag_always_hit=1 or p_tag_enable=0)");
     if (c.ioPorts != 1) throw std::runtime_error("coc param 'p_io_port_cnt': only 1 IO port is supported");
     if (!powerOfTwo(static_cast<std::uint64_t>(c.pipeLanes)))
         throw std::runtime_error("coc param 'p_local_pipeline_cnt' must be a power of two");

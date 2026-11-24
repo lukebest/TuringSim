@@ -57,6 +57,7 @@ class DieEngine : public fabric::Clocked {
     bool idle() const;
     std::int64_t staticSlots() const;
     void collect(fabric::Stats &s, const std::string &prefix) const;
+    void resetStats();
     void writeLinkLoad(std::ostream &out, std::int64_t cycles) const;
     std::int64_t cycles = 0;
 

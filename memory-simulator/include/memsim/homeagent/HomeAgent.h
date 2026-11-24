@@ -61,6 +61,7 @@ class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
     // IHaNode
     std::uint32_t haId() const override { return id_; }
     const HaCounters &counters() const override { return ctr_; }
+    void resetCounters() override { ctr_ = HaCounters{}; }
 
     const HaConfig &config() const { return cfg_; }
     // Period of the TX flit / credit slots (slower of NoC and HHA clocks).

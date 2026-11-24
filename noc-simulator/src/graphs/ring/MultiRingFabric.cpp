@@ -150,6 +150,19 @@ void MultiRingFabric::collectStats(fabric::Stats &s) const {
     s.set("leakedFlits", static_cast<double>(pool_.live() - slots));
 }
 
+void MultiRingFabric::resetStats() {
+    for (auto &de : dies_) de->resetStats();
+    for (auto &g : linkGateways_) {
+        g->txnsSent = 0;
+        g->txnsReceived = 0;
+        if (g->ioPort()) {
+            g->ioPort()->txnsSent = 0;
+            g->ioPort()->txnsDelivered = 0;
+        }
+    }
+    for (auto &l : links_) l->resetStats();
+}
+
 void MultiRingFabric::writeDetail(const std::string &dir, const std::string &tag) const {
     std::ofstream out = utils::getFileStream((std::filesystem::path(dir) / ("linkload_" + tag + ".csv")).string());
     out << "die,ring,channel,sub,cs,dir,busy,validBusy,validLoad\n";

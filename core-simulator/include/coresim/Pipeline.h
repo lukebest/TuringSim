@@ -40,6 +40,9 @@ struct KStep {
     bool firstK = false, lastK = false;
     std::uint64_t loadBytes = 0;
     std::int64_t mte1Cycles = 0, cubeCycles = 0;
+    // MicroBench explicit burst descriptor (used when task->kind == MicroBench).
+    std::uint64_t mbAddr = 0, mbStride = 0;
+    std::uint32_t mbBursts = 0, mbSize = 0;
 };
 
 // One output tile: optional vector epilogue, MTE3 drains L0C to GM.
@@ -48,6 +51,9 @@ struct OutTile {
     std::uint32_t tm = 0, tn = 0;
     std::uint64_t storeBytes = 0;
     std::int64_t vecCycles = 0, mte3Cycles = 0;
+    // MicroBench explicit burst descriptor (used when task->kind == MicroBench).
+    std::uint64_t mbAddr = 0, mbStride = 0;
+    std::uint32_t mbBursts = 0, mbSize = 0;
 };
 
 // What the scalar unit expands one block into (k-steps in execution order).

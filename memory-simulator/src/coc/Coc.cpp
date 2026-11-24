@@ -128,6 +128,13 @@ void Coc::requestIn(const TxnPtr &t, Tick now) {
         break;
     default: ctr_.atomicsIn++; break;
     }
+    if (cfg_.tagEnable && cfg_.tagAlwaysHit && r->kind == CocKind::Read) {
+        ctr_.tagHit++;
+        const Tick readyAt = edge(now) + lat(cfg_.rxReqLat + cfg_.cacheRdLat);
+        const Tick at = respond(*r, endpoints::CompData, readyAt, 0);
+        ctr_.readResidencyNs.add(fabric::ticksToNs(at - r->arrived));
+        return;
+    }
     if (!isRead(r->kind)) {
         const bool fresh = upWrites_.emplace(std::make_pair(r->requester, r->upTag), r).second;
         ASSERT(fresh, name() << ": duplicate write tag " << r->upTag << " from " << r->requester.str());

@@ -69,14 +69,18 @@ class Interleaver {
     // DAW. Throws std::out_of_range for an address outside the MSD window.
     DawResult daw(std::uint64_t pa) const;
 
+    std::uint64_t linearize(std::uint64_t pa) const {
+        return pa >= msdWindowBase_ ? (pa - msdWindowBase_) : pa;
+    }
+
     // HHA protocol queue (= DMC channel, 1:1 in the reference): (pa>>9) % pipes
     // (hha_manage_l2_txn.cpp:149-160).
     int hhaPipe(std::uint64_t pa, int pipes) const {
-        return static_cast<int>((pa >> intlvLog_) % static_cast<std::uint64_t>(pipes));
+        return static_cast<int>((linearize(pa) >> intlvLog_) % static_cast<std::uint64_t>(pipes));
     }
     // PA with the interleave over `ways` removed: ((pa>>9)/ways<<9) | offset.
     std::uint64_t deinterleave(std::uint64_t pa, std::uint64_t ways) const {
-        return deinterleaveAddr(pa, ways, intlvLog_);
+        return deinterleaveAddr(linearize(pa), ways, intlvLog_);
     }
     // HHA-local address (one HHA of hhaNum): index of the L2 tag / directory.
     std::uint64_t hhaLocal(std::uint64_t pa) const { return deinterleave(pa, static_cast<std::uint64_t>(hhaNum_)); }
@@ -98,6 +102,7 @@ class Interleaver {
   private:
     std::unique_ptr<InterleaveConfig> cfg_;
     int hhaNum_, intlvLog_;
+    std::uint64_t msdWindowBase_ = 0;
 };
 
 std::shared_ptr<const Interleaver> makeInterleaver(const MemParams &params, int hhaNum);

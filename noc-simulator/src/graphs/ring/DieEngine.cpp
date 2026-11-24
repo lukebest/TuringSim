@@ -294,6 +294,40 @@ void DieEngine::collect(fabric::Stats &s, const std::string &pre) const {
     s.set(pre + "LeafTagsCleared", static_cast<double>(leafC));
 }
 
+void DieEngine::resetStats() {
+    cycles = 0;
+    for (auto &ring : nets_)
+        for (auto &ch : ring)
+            for (auto &n : ch) {
+                n->injections = 0;
+                n->ejections = 0;
+                n->ejectFailures = 0;
+                n->leafSet = 0;
+                n->leafCleared = 0;
+                n->l2Marked = 0;
+                for (int c = 0; c < n->csCount(); c++) {
+                    CrossStation &x = n->cs(c);
+                    x.itagIssued = 0;
+                    x.itagReplaced = 0;
+                    x.itagCancelled = 0;
+                    x.busy[0] = x.busy[1] = 0;
+                    x.validBusy[0] = x.validBusy[1] = 0;
+                }
+                for (auto &ni : n->nis()) {
+                    ni->reserve.tagsIssued = 0;
+                    ni->reserve.grants = 0;
+                    ni->reserve.hits = 0;
+                    ni->reserve.timeouts = 0;
+                    ni->swap.l1Entries = 0;
+                    ni->swap.l1Cycles = 0;
+                    ni->swap.l2Entries = 0;
+                    ni->swap.l2Cycles = 0;
+                    ni->cbusy.marks = 0;
+                    ni->fc.blocked = 0;
+                }
+            }
+}
+
 void DieEngine::writeLinkLoad(std::ostream &out, std::int64_t cyc) const {
     for (int r = 0; r < static_cast<int>(nets_.size()); r++)
         for (int ch = 0; ch < fabric::kChannelCount; ch++)

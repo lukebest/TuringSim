@@ -43,6 +43,7 @@ struct CocCounters {
     // Pipeline outcome of each request: merged into an entry, hit an entry it
     // could not join (parked until that entry retires), or a new entry.
     std::int64_t coalesceSucc = 0, coalesceFail = 0, nonCoalesce = 0;
+    std::int64_t tagHit = 0;
     std::int64_t bypassSchdFull = 0, bypassLockFull = 0;
     std::int64_t reschedules = 0, lockFullCancels = 0;
     // Resource pressure.
@@ -84,6 +85,7 @@ struct CocCounters {
         coalesceSucc += o.coalesceSucc;
         coalesceFail += o.coalesceFail;
         nonCoalesce += o.nonCoalesce;
+        tagHit += o.tagHit;
         bypassSchdFull += o.bypassSchdFull;
         bypassLockFull += o.bypassLockFull;
         reschedules += o.reschedules;
@@ -125,6 +127,7 @@ struct CocCounters {
         s.set(p + "CoalesceSucc", d(coalesceSucc));
         s.set(p + "CoalesceFail", d(coalesceFail));
         s.set(p + "NonCoalesce", d(nonCoalesce));
+        s.set(p + "TagHit", d(tagHit));
         s.set(p + "BypassSchdFull", d(bypassSchdFull));
         s.set(p + "BypassLockFull", d(bypassLockFull));
         s.set(p + "Reschedules", d(reschedules));
@@ -152,6 +155,7 @@ class ICocNode {
     virtual ~ICocNode() = default;
     virtual std::uint32_t cocId() const = 0;
     virtual const CocCounters &counters() const = 0;
+    virtual void resetCounters() {}
     virtual void collectStats(fabric::Stats &s, const std::string &prefix) const { counters().write(s, prefix); }
 };
 
