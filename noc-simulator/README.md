@@ -119,10 +119,8 @@ Each folder in `tests/` holds a `config.txt` and, in `expected/`, the files the 
 ## Warnings
 
 - `DijkstraRouting` assumes every link has a link back in the opposite direction; a one-way link gives wrong distances.
-- `RateWithFixedCyclesGenerator` and `RateWithFixedPacketsGenerator` only generate READ requests.
 - Ejection ports have a processing order that is not agnostic. Older packets go first.
 - Heatmap `nodeUsage` at sources assumes no missing links (`RequestProtocol`, `ReqRepProtocol`) or exactly two neighbors per source (`CHIProtocol`), so it is off on other nodes.
-- In the code, `utils::Direction` must keep opposite directions two values apart (`(dir + 2) % 4`).
 
 ## Layout
 
