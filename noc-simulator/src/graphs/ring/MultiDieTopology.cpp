@@ -71,16 +71,25 @@ std::shared_ptr<MultiDieTopology> MultiDieTopology::load(const std::string &path
             LinkDef l;
             std::string pa, pb;
             if (!(ss >> l.name >> l.die[0] >> pa >> l.die[1] >> pb))
-                throw std::runtime_error(ctx + ": link <name> <dieA> <ports> <dieB> <ports> [io=<port>]");
+                throw std::runtime_error(ctx + ": link <name> <dieA> <ports> <dieB> <ports> [io=<port>] [type=3dio|sllc]");
             l.ports[0] = parsePorts(pa, ctx);
             l.ports[1] = parsePorts(pb, ctx);
+            bool hasType = false;
             std::string opt;
             while (ss >> opt) {
-                if (opt.rfind("io=", 0) != 0 || l.ioPort)
+                if (opt.rfind("io=", 0) == 0 && !l.ioPort) {
+                    const auto p = parsePorts(opt.substr(3), ctx);
+                    if (p.size() != 1) throw std::runtime_error(ctx + ": io= takes one port");
+                    l.ioPort = p[0];
+                } else if (opt.rfind("type=", 0) == 0 && !hasType) {
+                    const std::string tp = opt.substr(5);
+                    if (tp == "3dio") l.kind = LinkKind::Dio3d;
+                    else if (tp == "sllc") l.kind = LinkKind::Sllc;
+                    else throw std::runtime_error(ctx + ": link type must be 3dio or sllc");
+                    hasType = true;
+                } else {
                     throw std::runtime_error(ctx + ": unexpected link option '" + opt + "'");
-                const auto p = parsePorts(opt.substr(3), ctx);
-                if (p.size() != 1) throw std::runtime_error(ctx + ": io= takes one port");
-                l.ioPort = p[0];
+                }
             }
             t->links.push_back(l);
         } else if (key == "3dio") {
@@ -88,6 +97,11 @@ std::shared_ptr<MultiDieTopology> MultiDieTopology::load(const std::string &path
             if (!(ss >> cfg)) throw std::runtime_error(ctx + ": 3dio <3Dio.cfg>");
             t->dio3dPath = (dir / cfg).string();
             t->dio3d = dio3d::Dio3dConfig::load(t->dio3dPath);
+        } else if (key == "sllc") {
+            std::string cfg;
+            if (!(ss >> cfg)) throw std::runtime_error(ctx + ": sllc <sllc_d2d.cfg>");
+            t->sllcPath = (dir / cfg).string();
+            t->sllc = sllc::SllcConfig::load(t->sllcPath);
         } else if (key == "linkparam") {
             throw std::runtime_error(ctx + ": 'linkparam' was replaced by '3dio <3Dio.cfg>' (flit-level 3DIO model)");
         } else if (key == "role") {
@@ -103,8 +117,12 @@ std::shared_ptr<MultiDieTopology> MultiDieTopology::load(const std::string &path
     }
     if (t->dies.empty()) throw std::runtime_error(path + ": no dies");
 
-    // Validate links against die topologies and the 3DIO configuration.
+    // Validate links against die topologies and link configurations.
     for (auto &l : t->links) {
+        if (l.die[0] == l.die[1])
+            throw std::runtime_error(path + ": link " + l.name + " cannot connect a die to itself");
+        const auto &linkSubs = l.kind == LinkKind::Sllc ? t->sllc.subChannels : t->dio3d.subChannels;
+        const char *linkKindName = l.kind == LinkKind::Sllc ? "SLLC sub_channel_cnt" : "3DIO p_sub_channel_cnt";
         for (int s = 0; s < 2; s++) {
             const DieDef &d = t->die(l.die[s]);
             for (auto p : l.ports[s])
@@ -112,14 +130,30 @@ std::shared_ptr<MultiDieTopology> MultiDieTopology::load(const std::string &path
                     throw std::runtime_error(path + ": link " + l.name + " uses unknown port on die " +
                                              std::to_string(d.id));
             for (int ch = 0; ch < kChannelCount; ch++)
-                if (d.mr->subCnt[ch] != t->dio3d.subChannels[ch])
+                if (d.mr->subCnt[ch] != linkSubs[ch])
                     throw std::runtime_error(path + ": link " + l.name + ": die " + std::to_string(d.id) + " has " +
                                              std::to_string(d.mr->subCnt[ch]) + " " +
-                                             fabric::channelName(static_cast<Channel>(ch)) +
-                                             " sub-channels, 3DIO p_sub_channel_cnt has " +
-                                             std::to_string(t->dio3d.subChannels[ch]));
+                                             fabric::channelName(static_cast<Channel>(ch)) + " sub-channels, " +
+                                             linkKindName + " has " + std::to_string(linkSubs[ch]));
         }
         const bool top0 = t->die(l.die[0]).topDie, top1 = t->die(l.die[1]).topDie;
+        if (l.kind == LinkKind::Sllc) {
+            if (top0 || top1)
+                throw std::runtime_error(path + ": SLLC link " + l.name + " must join two non-top dies");
+            if (l.ioPort)
+                throw std::runtime_error(path + ": SLLC link " + l.name + " cannot have io=");
+            for (int s = 0; s < 2; s++) {
+                if (l.ports[s].size() != 1)
+                    throw std::runtime_error(path + ": SLLC link " + l.name +
+                                             " must have exactly one port per side");
+                const DieDef &d = t->die(l.die[s]);
+                if (d.mr->kindOf(l.ports[s][0]) != DeviceKind::D2D)
+                    throw std::runtime_error(path + ": SLLC link " + l.name + " port on die " +
+                                             std::to_string(d.id) + " must be a D2D_SLLC device");
+            }
+            l.topSide = -1;
+            continue;
+        }
         if (top0 == top1)
             throw std::runtime_error(path + ": link " + l.name + " must join a top die and a non-top die");
         l.topSide = top0 ? 0 : 1;

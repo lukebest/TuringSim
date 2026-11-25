@@ -122,7 +122,8 @@ th { color: var(--text-secondary); font-weight: 500; }
     <details id="tblDevs"><summary>Device table</summary><div class="tablewrap"></div></details>
     <details id="tblRings"><summary>Ring table</summary><div class="tablewrap"></div></details>
     <details id="tblCps"><summary>ConnectPoint table</summary><div class="tablewrap"></div></details>
-    <details id="tblLinks"><summary>Inter-die link table</summary><div class="tablewrap"></div></details>
+    <details id="tblLinks"><summary>3DIO link table</summary><div class="tablewrap"></div></details>
+    <details id="tblSllc"><summary>D2D SLLC link table</summary><div class="tablewrap"></div></details>
   </section>
 </main>
 <div class="tooltip" id="tip" role="status"></div>
@@ -170,9 +171,12 @@ function shape(kind, x, y, r, parent, cls) {
 
 // ---------------------------------------------------------------- page chrome
 const totalDies = MODEL.views.reduce((n, v) => n + v.dies.length, 0);
+const sllcCount = MODEL.links.filter(l => l.kind === "sllc").length;
+const dioCount = MODEL.links.length - sllcCount;
+const linkDesc = sllcCount > 0 ? `${dioCount} 3DIO + ${sllcCount} D2D SLLC links` : `${MODEL.links.length} inter-die links`;
 document.getElementById("title").textContent = `${MODEL.system.toUpperCase()} multi-ring NoC topology`;
 document.getElementById("subtitle").textContent =
-  `${totalDies} dies, ${MODEL.links.length} inter-die links. Each die type is drawn once; ` +
+  `${totalDies} dies, ${linkDesc}. Each die type is drawn once; ` +
   `CS spacing along a ring is proportional to link latency.`;
 
 const tabs = document.getElementById("tabs");
@@ -470,8 +474,12 @@ function buildTables(v) {
   table(document.getElementById("tblCps"), ["H ring", "H CS", "V ring", "V CS", "config"],
     v.cps.map(c => [c.a[0], c.a[1], c.b[0], c.b[1], c.cfg]));
   const links = MODEL.links.filter(l => v.dies.includes(l.dieA) || v.dies.includes(l.dieB));
-  table(document.getElementById("tblLinks"), ["link", "die", "ports", "die", "ports"],
-    links.map(l => [l.name, l.dieA, l.portsA.map(hex).join(","), l.dieB, l.portsB.map(hex).join(",")]));
+  const dioLinks = links.filter(l => (l.kind || "3dio") !== "sllc");
+  const sllcLinks = links.filter(l => l.kind === "sllc");
+  table(document.getElementById("tblLinks"), ["link", "type", "die", "ports", "die", "ports"],
+    dioLinks.map(l => [l.name, l.kind || "3dio", l.dieA, l.portsA.map(hex).join(","), l.dieB, l.portsB.map(hex).join(",")]));
+  table(document.getElementById("tblSllc"), ["link", "type", "die", "ports", "die", "ports"],
+    sllcLinks.map(l => [l.name, l.kind, l.dieA, l.portsA.map(hex).join(","), l.dieB, l.portsB.map(hex).join(",")]));
 }
 
 // ---------------------------------------------------------------- controls

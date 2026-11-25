@@ -1,0 +1,343 @@
+// Unit tests for SllcLink (zero-load latency, credit backpressure, txPLD
+// bandwidth) and end-to-end smoke tests on the DV200 2-bottom + 12-top
+// (dv200_2bot) topology.
+#include "CoreProtocol.h"
+#include "endpoints/Endpoints.h"
+#include "graphs/ring/MultiRingFabric.h"
+#include "sllc/SllcLink.h"
+#include "test_main.h"
+#include "test_paths.h"
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+
+using namespace fabric;
+using endpoints::makeTxn;
+
+namespace {
+
+struct MockPeer : LinkPeer {
+    int creditLimit = 64;
+    struct Rec {
+        LinkFlit flit;
+        Tick at;
+    };
+    std::vector<Rec> got;
+
+    int credits(Channel, int) const override { return creditLimit; }
+    void accept(LinkFlit f, Tick now) override { got.push_back({std::move(f), now}); }
+    double costTo(const GlobalPortId &, Channel) const override { return 0; }
+};
+
+struct Probe : TlmEndpoint {
+    using TlmEndpoint::TlmEndpoint;
+    std::vector<std::pair<TxnPtr, Tick>> got;
+    void onReceive(TxnPtr t, Tick now) override { got.push_back({std::move(t), now}); }
+};
+
+std::shared_ptr<const ring::MultiDieTopology> dv200_2bot() {
+    static auto t = ring::MultiDieTopology::load(ft::dataDir() + "/dv200_2bot/system.cfg");
+    return t;
+}
+
+LinkFlit makeLinkFlit(Channel ch, int sub, std::uint32_t bytes, std::uint64_t tag) {
+    auto txn = makeTxn(ch, endpoints::ReadNoSnp, GlobalPortId{0, 0x01}, GlobalPortId{7, 0x1f}, tag, bytes);
+    txn->subChannel = static_cast<std::uint8_t>(sub);
+    LinkFlit f;
+    f.txn = std::move(txn);
+    f.seq = 0;
+    f.total = 1;
+    f.bytes = ch == Channel::DAT ? bytes : 0;
+    return f;
+}
+
+} // namespace
+
+TEST(sllc_zero_load_latency) {
+    const sllc::SllcConfig cfg = sllc::SllcConfig::load(ft::dataDir() + "/dv200/parameter_base/sllc_d2d.cfg");
+    CHECK_EQ(cfg.pipelineLatency(), 13);
+
+    sllc::SllcLink link("sllc_test", cfg);
+    MockPeer peerA, peerB;
+    link.port(0).bind(&peerA);
+    link.port(1).bind(&peerB);
+
+    SimKernel k;
+    link.elaborate(k);
+
+    // Send one REQ A->B and one DAT B->A before cycle 1 (at tick 0).
+    // Link receives on cycle 1 (first edge strictly after tick 0), delivers on
+    // cycle 1 + pipelineLatency().
+    const Tick sendAt = 0;
+    link.port(0).send(makeLinkFlit(Channel::REQ, 0, 0, 1), sendAt);
+    link.port(1).send(makeLinkFlit(Channel::DAT, 1, 64, 2), sendAt);
+
+    k.runUntil([&] { return peerA.got.size() == 1 && peerB.got.size() == 1 && link.idle(); }, nsToTicks(1000));
+    CHECK(link.idle());
+    CHECK_EQ(peerB.got.size(), std::size_t(1));
+    CHECK_EQ(peerA.got.size(), std::size_t(1));
+
+    Stats st;
+    link.collectStats(st);
+    CHECK_EQ(st.get("sllcInstances"), 1.0);
+    CHECK_EQ(st.get("sllcFlitsIn_REQ"), 1.0);
+    CHECK_EQ(st.get("sllcFlitsOut_REQ"), 1.0);
+    CHECK_EQ(st.get("sllcFlitsIn_DAT"), 1.0);
+    CHECK_EQ(st.get("sllcFlitsOut_DAT"), 1.0);
+    CHECK_EQ(st.get("sllcDatBytes"), 64.0);
+    CHECK_EQ(st.get("averageSllcTransitCycles_REQ"), static_cast<double>(cfg.pipelineLatency()));
+    CHECK_EQ(st.get("averageSllcTransitCycles_DAT"), static_cast<double>(cfg.pipelineLatency()));
+}
+
+TEST(sllc_credit_backpressure) {
+    sllc::SllcConfig cfg;
+    cfg.rxBuf = {{4, 4, 4, 4}};
+    cfg.txBuf = {{2, 2, 2, 2}};
+    cfg.remoteCredit = {{6, 6, 6, 6}};
+    cfg.sllcToSioeDelay = 1;
+    cfg.sllcCrossSioDelay = 2;
+    cfg.sioeToSllcDelay = 1;
+    cfg.syncLat = 1;
+
+    sllc::SllcLink link("sllc_bp", cfg);
+    MockPeer peerA, peerB;
+    peerB.creditLimit = 0; // block delivery on side B
+    link.port(0).bind(&peerA);
+    link.port(1).bind(&peerB);
+
+    SimKernel k;
+    link.elaborate(k);
+    CHECK_EQ(link.port(0).credits(Channel::REQ, 0), 4);
+
+    // Feed flits whenever credits allow while peerB refuses delivery.
+    // Total capacity = remoteCredit (6) + rxBuf (4) = 10 flits before credits hit 0.
+    int sent = 0;
+    const Tick period = periodFromGHz(cfg.phyGhz);
+    for (int step = 0; step < 30; step++) {
+        const Tick t = static_cast<Tick>(step) * period;
+        k.runUntil(t);
+        while (link.port(0).credits(Channel::REQ, 0) > 0 && sent < 20) {
+            link.port(0).send(makeLinkFlit(Channel::REQ, 0, 0, static_cast<std::uint64_t>(sent + 1)), k.now());
+            sent++;
+        }
+    }
+    CHECK_EQ(sent, 10);
+    CHECK_EQ(link.port(0).credits(Channel::REQ, 0), 0);
+    CHECK_EQ(peerB.got.size(), std::size_t(0));
+    CHECK(!link.idle());
+
+    // Release backpressure on side B and verify all 10 flits drain in order.
+    peerB.creditLimit = 64;
+    k.runUntil([&] { return peerB.got.size() == 10 && link.idle(); }, k.now() + nsToTicks(1000));
+    CHECK(link.idle());
+    CHECK_EQ(link.port(0).credits(Channel::REQ, 0), 4);
+    for (int i = 0; i < 10; i++) CHECK_EQ(peerB.got[i].flit.txn->tag, static_cast<std::uint64_t>(i + 1));
+}
+
+TEST(sllc_txpld_bandwidth) {
+    // 1) REQ flood with txPldBits=769, flitBits_REQ=159 -> floor(769/159) = 4 flits/cycle.
+    {
+        sllc::SllcConfig cfg;
+        cfg.rxBuf = {{16, 16, 16, 16}};
+        cfg.txBuf = {{16, 16, 16, 16}};
+        cfg.remoteCredit = {{64, 64, 64, 64}};
+        cfg.sllcToSioeDelay = 0;
+        cfg.sllcCrossSioDelay = 1;
+        cfg.sioeToSllcDelay = 0;
+        cfg.syncLat = 0;
+
+        sllc::SllcLink link("sllc_bw_req", cfg);
+        MockPeer peerA, peerB;
+        link.port(0).bind(&peerA);
+        link.port(1).bind(&peerB);
+
+        SimKernel k;
+        link.elaborate(k);
+
+        struct Driver : Clocked {
+            sllc::SllcLink &link;
+            SimKernel &k;
+            int total = 0;
+            int sent = 0;
+            Driver(sllc::SllcLink &l, SimKernel &kern, int n) : link(l), k(kern), total(n) {}
+            void evaluate(Cycle) override {}
+            void commit(Cycle) override {
+                while (sent < total && link.port(0).credits(Channel::REQ, 0) > 0) {
+                    link.port(0).send(makeLinkFlit(Channel::REQ, 0, 0, static_cast<std::uint64_t>(++sent)), k.now());
+                }
+            }
+        };
+
+        const int N = 400;
+        auto drvDomain = k.addDomain("sllc_clk", cfg.phyGhz);
+        Driver drv(link, k, N);
+        k.addClocked(drvDomain, &drv);
+
+        k.runUntil([&] { return static_cast<int>(peerB.got.size()) == N && link.idle(); }, nsToTicks(10000));
+        CHECK(link.idle());
+        CHECK_EQ(static_cast<int>(peerB.got.size()), N);
+
+        const Tick first = peerB.got.front().at;
+        const Tick last = peerB.got.back().at;
+        const double cycles = static_cast<double>(last - first) / static_cast<double>(periodFromGHz(cfg.phyGhz));
+        const double flitsPerCycle = static_cast<double>(N - 1) / cycles;
+        const double expected = static_cast<double>(cfg.txPldBits / cfg.flitBits[idx(Channel::REQ)]); // 4.0
+        CHECK(std::abs(flitsPerCycle - expected) < 0.15);
+    }
+
+    // 2) DAT flood with txPldBits=769, flitBits_DAT=760 -> 1 flit/cycle.
+    {
+        sllc::SllcConfig cfg;
+        cfg.rxBuf = {{16, 16, 16, 16}};
+        cfg.txBuf = {{16, 16, 16, 16}};
+        cfg.remoteCredit = {{64, 64, 64, 64}};
+
+        sllc::SllcLink link("sllc_bw_dat", cfg);
+        MockPeer peerA, peerB;
+        link.port(0).bind(&peerA);
+        link.port(1).bind(&peerB);
+
+        SimKernel k;
+        link.elaborate(k);
+
+        struct Driver : Clocked {
+            sllc::SllcLink &link;
+            SimKernel &k;
+            int total = 0;
+            int sent = 0;
+            Driver(sllc::SllcLink &l, SimKernel &kern, int n) : link(l), k(kern), total(n) {}
+            void evaluate(Cycle) override {}
+            void commit(Cycle) override {
+                for (int sub = 0; sub < 2; sub++) {
+                    while (sent < total && link.port(0).credits(Channel::DAT, sub) > 0) {
+                        link.port(0).send(makeLinkFlit(Channel::DAT, sub, 64, static_cast<std::uint64_t>(++sent)),
+                                          k.now());
+                    }
+                }
+            }
+        };
+
+        const int N = 200;
+        auto drvDomain = k.addDomain("sllc_clk", cfg.phyGhz);
+        Driver drv(link, k, N);
+        k.addClocked(drvDomain, &drv);
+
+        k.runUntil([&] { return static_cast<int>(peerB.got.size()) == N && link.idle(); }, nsToTicks(10000));
+        CHECK(link.idle());
+        CHECK_EQ(static_cast<int>(peerB.got.size()), N);
+
+        const Tick first = peerB.got.front().at;
+        const Tick last = peerB.got.back().at;
+        const double cycles = static_cast<double>(last - first) / static_cast<double>(periodFromGHz(cfg.phyGhz));
+        const double flitsPerCycle = static_cast<double>(N - 1) / cycles;
+        CHECK(std::abs(flitsPerCycle - 1.0) < 0.05);
+    }
+}
+
+TEST(dv200_2bot_cross_die_fabric_smoke) {
+    ring::MultiRingFabric fab(dv200_2bot(), ring::Mechanisms());
+    SimKernel k;
+    fab.elaborate(k);
+
+    // die1 AIC -> die7 HA (crosses 3DIO die1->die0, then SLLC die0->die7: 2 crossings)
+    // die8 AIC -> die0 HA (crosses 3DIO die8->die7, then SLLC die7->die0: 2 crossings)
+    NocPort *aic1 = fab.port(GlobalPortId{1, 0x0});
+    NocPort *ha7 = fab.port(GlobalPortId{7, 0x200});
+    NocPort *aic8 = fab.port(GlobalPortId{8, 0x0});
+    NocPort *ha0 = fab.port(GlobalPortId{0, 0x200});
+    CHECK(aic1 && ha7 && aic8 && ha0);
+
+    endpoints::NodeSet nodes(fab);
+    auto &pAic1 = nodes.add<Probe>("aic1");
+    auto &pHa7 = nodes.add<Probe>("ha7");
+    auto &pAic8 = nodes.add<Probe>("aic8");
+    auto &pHa0 = nodes.add<Probe>("ha0");
+    nodes.bind(pAic1, *aic1);
+    nodes.bind(pHa7, *ha7);
+    nodes.bind(pAic8, *aic8);
+    nodes.bind(pHa0, *ha0);
+    nodes.finalize(k);
+
+    pAic1.submit(makeTxn(Channel::REQ, endpoints::ReadNoSnp, aic1->info().id, ha7->info().id, 1, 0), 0);
+    pHa7.submit(makeTxn(Channel::DAT, endpoints::CompData, ha7->info().id, aic1->info().id, 1, 256), nsToTicks(5));
+    pAic8.submit(makeTxn(Channel::REQ, endpoints::ReadNoSnp, aic8->info().id, ha0->info().id, 2, 0), nsToTicks(10));
+    pHa0.submit(makeTxn(Channel::DAT, endpoints::CompData, ha0->info().id, aic8->info().id, 2, 256), nsToTicks(15));
+
+    k.runUntil(
+        [&] {
+            return pHa7.got.size() == 1 && pAic1.got.size() == 1 && pHa0.got.size() == 1 && pAic8.got.size() == 1 &&
+                   fab.quiescent();
+        },
+        nsToTicks(50000));
+
+    CHECK(fab.quiescent());
+    CHECK_EQ(pHa7.got.size(), std::size_t(1));
+    CHECK_EQ(pAic1.got.size(), std::size_t(1));
+    CHECK_EQ(pHa0.got.size(), std::size_t(1));
+    CHECK_EQ(pAic8.got.size(), std::size_t(1));
+    CHECK_EQ(pHa7.got[0].first->dieCrossings, 2u);
+    CHECK_EQ(pAic1.got[0].first->dieCrossings, 2u);
+    CHECK_EQ(pHa0.got[0].first->dieCrossings, 2u);
+    CHECK_EQ(pAic8.got[0].first->dieCrossings, 2u);
+
+    Stats st;
+    fab.collectStats(st);
+    CHECK_EQ(st.get("leakedFlits"), 0.0);
+    CHECK_EQ(st.get("sllcInstances"), 28.0);
+    CHECK_EQ(st.get("sllcTransactions"), 4.0);
+    CHECK_EQ(st.get("sllcDatBytes"), 512.0);
+}
+
+TEST(dv200_2bot_core_protocol_smoke) {
+    namespace fs = std::filesystem;
+    const fs::path outDir = fs::temp_directory_path() / "dv200_2bot_core_smoke";
+    fs::create_directories(outDir);
+
+    const std::string cdir = CORESIM_DATA_DIR;
+    const std::string mdir = MEMSIM_DATA_DIR;
+    // Small 120-block workload (one 64x64x64 tile per core across all 120 cores).
+    const std::string wl =
+        "task id=0 M=64 N=64 K=64 a=0x8000000000 b=0x8010000000 c=0x8020000000 block_dim=120 out=write\n";
+
+    auto spec = CoreWorkloadSpec::parse(
+        "workload=inline corecfg=" + cdir + "/dv200_aicore.cfg cores=120 mem=ha hacfg=" + mdir +
+        "/dv200_hha.cfg l2cfg=" + mdir + "/dv200_l2buffer.cfg hbmcfg=" + mdir + "/dv200_hbm.cfg coc=on coccfg=" + mdir +
+        "/dv200_coc.cfg intlv=daw dawcfg=" + mdir +
+        "/dv200_2bot_daw.cfg daw.msd_window_base=0x8000000000 bwSampleNs=500 maxNs=5e6");
+
+    ring::MultiRingFabric fab(dv200_2bot(), ring::Mechanisms());
+    coresim::CoreParams p = coresim::CoreParams::load(cdir + "/dv200_aicore.cfg");
+    const coresim::CoreParams overrides = spec.coreParams();
+    for (const auto &kv : overrides.values()) p.set(kv.first, kv.second);
+
+    auto r = runCoreWorkload(fab, spec, coresim::TaskTable::parse(wl), p, outDir.string(), "2bot_smoke");
+    CHECK(r.drained);
+    const Stats &s = r.stats;
+    CHECK_EQ(s.get("cores"), 120.0);
+    CHECK_EQ(s.get("blocksCompleted"), 120.0);
+    CHECK_EQ(s.get("bytesRead"), s.get("bytesReadExpected"));
+    CHECK_EQ(s.get("bytesWritten"), s.get("bytesWrittenExpected"));
+    CHECK_EQ(s.get("inFlightAtEnd"), 0.0);
+    CHECK_EQ(s.get("leakedFlits"), 0.0);
+    CHECK_EQ(s.get("sllcInstances"), 28.0);
+    CHECK(s.get("sllcTransactions") > 0.0);
+    CHECK(s.get("sllcDatBytes") > 0.0);
+    CHECK(s.get("sllcPldUtil") > 0.0);
+
+    // Verify group_bw.csv has all 12 top-die groups (g0..g11).
+    std::ifstream bw(outDir / "group_bw.csv");
+    CHECK(bw.is_open());
+    std::string line, hdr;
+    while (std::getline(bw, line)) {
+        if (!line.empty() && line[0] != '#') {
+            hdr = line;
+            break;
+        }
+    }
+    CHECK(hdr.find("g0_rd") != std::string::npos);
+    CHECK(hdr.find("g11_wr") != std::string::npos);
+    CHECK(hdr.find("g12_rd") == std::string::npos);
+
+    fs::remove_all(outDir);
+}

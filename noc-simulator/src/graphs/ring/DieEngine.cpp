@@ -28,8 +28,7 @@ void DieEngine::buildNets() {
             for (int sub = 0; sub < mr.subCnt[ch]; sub++) {
                 nets_[r][ch].push_back(std::make_unique<RingNet>(mr, r, static_cast<Channel>(ch), sub, def.id,
                                                                  def.topDie, mech, pool));
-                if (mr.aic3dioAllTgtEn)
-                    nets_[r][ch].back()->expandTargets = [this](Flit &f, int ringId) { expandTargets(f, ringId); };
+                nets_[r][ch].back()->expandTargets = [this](Flit &f, int ringId) { expandTargets(f, ringId); };
             }
 }
 
@@ -181,10 +180,33 @@ std::uint32_t DieEngine::localTarget(std::uint32_t srcPort, const fabric::Global
 }
 
 void DieEngine::expandTargets(Flit &f, int ringId) const {
-    // Reference aic3dioAllTgtEn: a non-DAT flit heading for a gateway on this
-    // ring may leave through any gateway on this ring that serves the same
-    // remote die.
-    if (!f.txn || f.txn->channel == Channel::DAT || f.txn->dst.die == def.id) return;
+    if (!f.txn || f.txn->dst.die == def.id) return;
+    // Strip unconnected (PG) D2D_SLLC CSs on the final ring so portIdGroup
+    // never diverts a transit flit onto a non-gateway bridge.
+    if (ringId >= 0 && ringId < static_cast<int>(disabledD2dMask_.size()) && disabledD2dMask_[ringId] != 0 &&
+        mr.distOfRingToPort(ringId, f.localPort) == 1) {
+        const std::uint64_t dis = disabledD2dMask_[ringId];
+        f.tgtCs &= ~dis;
+        f.tgtAllCs &= ~dis;
+        if (f.tgtCs == 0) {
+            if (const Bridge *b = bridge(f.localPort)) {
+                const int chIdx = fabric::idx(f.txn->channel);
+                for (const auto &leg : b->dev.legs) {
+                    const NiAddr &ad = leg[chIdx];
+                    if (ad.ring == ringId) {
+                        f.tgtCs |= 1ull << ad.cs;
+                        f.tgtAllCs |= 1ull << ad.cs;
+                        if (ad.slot == DOWN) f.tgtPort |= 1ull << ad.cs;
+                        else f.tgtPort &= ~(1ull << ad.cs);
+                    }
+                }
+            }
+        }
+    }
+    // Reference aic3dioAllTgtEn: a non-DAT flit heading for a 3DIO gateway on
+    // this ring may leave through any 3DIO gateway on this ring that serves
+    // the same remote die.
+    if (!mr.aic3dioAllTgtEn || f.txn->channel == Channel::DAT) return;
     auto gp = gatewayPeerDie_.find(f.localPort);
     if (gp == gatewayPeerDie_.end()) return;
     if (mr.distOfRingToPort(ringId, f.localPort) != 1) return;

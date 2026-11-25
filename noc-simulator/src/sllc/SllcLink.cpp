@@ -1,0 +1,269 @@
+#include "sllc/SllcLink.h"
+#include "Utils.h"
+#include <algorithm>
+
+namespace sllc {
+
+using fabric::LinkFlit;
+using fabric::Tick;
+
+namespace {
+
+void maxInto(fabric::Stats &s, const std::string &key, double v) {
+    if (!s.has(key) || s.get(key) < v) s.set(key, v);
+}
+
+} // namespace
+
+class SllcLink::Port : public fabric::LinkPort {
+  public:
+    Port(SllcLink &l, int i) : l_(l), index(i) {}
+
+    int credits(Channel ch, int sub) const override {
+        const int c = fabric::idx(ch);
+        if (sub < 0 || sub >= l_.cfg_.subChannels[c]) return 0;
+        return std::max(0, l_.cfg_.rxBuf[c] - used[c][sub]);
+    }
+
+    void send(LinkFlit f, Tick now) override {
+        ASSERT(f.txn, "SLLC " << l_.name_ << ": send without transaction");
+        const Channel ch = f.txn->channel;
+        const int c = fabric::idx(ch), sub = f.txn->subChannel;
+        ASSERT(credits(ch, sub) > 0, "SLLC " << l_.name_ << " port " << index << ": " << fabric::channelName(ch)
+                                             << " sub " << sub << " sent without credit");
+        used[c][sub]++;
+        l_.held_++;
+        inbox.push_back({now, std::move(f)});
+    }
+
+    void bind(fabric::LinkPeer *p) override { peer = p; }
+
+    SllcLink &l_;
+    const int index;
+    fabric::LinkPeer *peer = nullptr;
+    std::array<std::array<Fifo, kMaxSub>, kChannelCount> rx, pipe, tx;
+    std::array<std::array<int, kMaxSub>, kChannelCount> used{}, returning{};
+    std::deque<std::pair<Tick, LinkFlit>> inbox;
+    std::size_t rrStream = 0;
+};
+
+SllcLink::SllcLink(std::string name, const SllcConfig &cfg) : name_(std::move(name)), cfg_(cfg) {
+    cfg_.validate(name_);
+    ports_[0] = std::make_unique<Port>(*this, 0);
+    ports_[1] = std::make_unique<Port>(*this, 1);
+    for (int c = 0; c < kChannelCount; c++)
+        for (int sub = 0; sub < cfg_.subChannels[c]; sub++) streams_.push_back({c, sub});
+}
+
+SllcLink::~SllcLink() = default;
+
+fabric::LinkPort &SllcLink::port(int i) {
+    ASSERT(i == 0 || i == 1, "SLLC " << name_ << ": no port " << i);
+    return *ports_[i];
+}
+
+void SllcLink::elaborate(fabric::SimKernel &k) {
+    for (auto &p : ports_) ASSERT(p->peer, "SLLC " << name_ << " port " << p->index << " is not bound");
+    kernel_ = &k;
+    domain_ = k.addDomain("sllc_clk", cfg_.phyGhz);
+    k.addClocked(domain_, this);
+}
+
+void SllcLink::evaluate(fabric::Cycle cycle) {
+    cycle_ = cycle;
+    if (!held_ && !pendingCredits_) return;
+    recvChiFlit();
+    pipe2tx();
+    sendChiFlit();
+    sendChiCredit();
+    rx2pipe();
+}
+
+void SllcLink::recvChiFlit() {
+    const Tick now = kernel_->now();
+    for (auto &pp : ports_) {
+        Port &p = *pp;
+        while (!p.inbox.empty() && p.inbox.front().first < now) {
+            LinkFlit f = std::move(p.inbox.front().second);
+            p.inbox.pop_front();
+            const int c = fabric::idx(f.txn->channel), sub = f.txn->subChannel;
+            Fifo &q = p.rx[c][sub];
+            ASSERT(static_cast<int>(q.size()) < cfg_.rxBuf[c],
+                   "SLLC " << name_ << " port " << p.index << " " << fabric::channelName(f.txn->channel) << " sub "
+                           << sub << ": rx buffer full");
+            q.push_back({std::move(f), cycle_, cycle_});
+            ChanStats &st = stats_[p.index][c];
+            st.flitsIn++;
+            st.rxPeak = std::max(st.rxPeak, static_cast<int>(q.size()));
+        }
+    }
+}
+
+void SllcLink::pipe2tx() {
+    for (auto &po : ports_) {
+        Port &o = *po;
+        for (int c = 0; c < kChannelCount; c++) {
+            for (int sub = 0; sub < cfg_.subChannels[c]; sub++) {
+                Fifo &pq = o.pipe[c][sub];
+                Fifo &tq = o.tx[c][sub];
+                while (!pq.empty() && pq.front().ready <= cycle_ && static_cast<int>(tq.size()) < cfg_.txBuf[c]) {
+                    tq.push_back(std::move(pq.front()));
+                    pq.pop_front();
+                    stats_[o.index][c].txPeak = std::max(stats_[o.index][c].txPeak, static_cast<int>(tq.size()));
+                }
+            }
+        }
+    }
+}
+
+void SllcLink::sendChiFlit() {
+    const Tick now = kernel_->now();
+    for (auto &po : ports_) {
+        Port &o = *po;
+        for (int c = 0; c < kChannelCount; c++) {
+            const Channel ch = static_cast<Channel>(c);
+            for (int sub = 0; sub < cfg_.subChannels[c]; sub++) {
+                Fifo &q = o.tx[c][sub];
+                while (!q.empty()) {
+                    if (o.peer->credits(ch, sub) <= 0) {
+                        txBlocked_++;
+                        break;
+                    }
+                    Entry e = std::move(q.front());
+                    q.pop_front();
+                    held_--;
+                    ChanStats &st = stats_[o.index][c];
+                    st.flitsOut++;
+                    st.datBytes += e.f.bytes;
+                    const fabric::Cycle transit = cycle_ - e.recv;
+                    st.transitSum += static_cast<std::uint64_t>(transit);
+                    st.transitMax = std::max(st.transitMax, transit);
+                    o.peer->accept(std::move(e.f), now);
+                }
+            }
+        }
+    }
+}
+
+void SllcLink::sendChiCredit() {
+    for (auto &pp : ports_)
+        for (int c = 0; c < kChannelCount; c++)
+            for (int sub = 0; sub < kMaxSub; sub++) {
+                pp->used[c][sub] -= pp->returning[c][sub];
+                pendingCredits_ -= pp->returning[c][sub];
+                pp->returning[c][sub] = 0;
+            }
+}
+
+void SllcLink::rx2pipe() {
+    const int lat = cfg_.pipelineLatency();
+    const std::size_t nStreams = streams_.size();
+    for (int srcIdx = 0; srcIdx < 2; srcIdx++) {
+        Port &in = *ports_[srcIdx];
+        Port &out = *ports_[srcIdx ^ 1];
+        int budget = cfg_.txPldBits;
+        bool packedAny = false;
+        bool packedDat = false;
+        bool progress = true;
+        while (progress && budget > 0) {
+            progress = false;
+            for (std::size_t k = 0; k < nStreams; k++) {
+                const std::size_t si = (in.rrStream + k) % nStreams;
+                const int c = streams_[si].ch;
+                const int sub = streams_[si].sub;
+                Fifo &rq = in.rx[c][sub];
+                if (rq.empty()) continue;
+                const bool isDat = c == fabric::idx(Channel::DAT);
+                if (!cfg_.txPldDatMixEnable && ((isDat && packedAny) || (!isDat && packedDat))) continue;
+                const int bits = cfg_.flitBits[c];
+                if (bits > budget) continue;
+                Fifo &pq = out.pipe[c][sub];
+                if (static_cast<int>(pq.size() + out.tx[c][sub].size()) >= cfg_.remoteCredit[c]) continue;
+
+                Entry e = std::move(rq.front());
+                rq.pop_front();
+                e.ready = cycle_ + lat;
+                pq.push_back(std::move(e));
+                stats_[out.index][c].pipePeak = std::max(stats_[out.index][c].pipePeak, static_cast<int>(pq.size()));
+                stats_[srcIdx][c].pldBitsUsed += static_cast<std::uint64_t>(bits);
+                in.returning[c][sub]++;
+                pendingCredits_++;
+                budget -= bits;
+                packedAny = true;
+                if (isDat) packedDat = true;
+                in.rrStream = (si + 1) % nStreams;
+                progress = true;
+                break;
+            }
+        }
+    }
+}
+
+void SllcLink::resetStats() {
+    stats_ = {};
+    txBlocked_ = 0;
+    statsStartCycle_ = kernel_ ? kernel_->cycles(domain_) : 0;
+}
+
+void SllcLink::collectStats(fabric::Stats &s) const {
+    s.add("sllcInstances", 1);
+    const fabric::Cycle elapsed = kernel_ ? (kernel_->cycles(domain_) - statsStartCycle_) : 0;
+    std::uint64_t totalBytes = 0;
+    std::uint64_t totalPldBits = 0;
+    for (int ch = 0; ch < kChannelCount; ch++) {
+        const std::string n = fabric::channelName(static_cast<Channel>(ch));
+        std::uint64_t in = 0, out = 0, sum = 0;
+        fabric::Cycle mx = 0;
+        int rxPk = 0, pipePk = 0, txPk = 0;
+        for (int p = 0; p < 2; p++) {
+            const ChanStats &st = stats_[p][ch];
+            in += st.flitsIn;
+            out += st.flitsOut;
+            sum += st.transitSum;
+            mx = std::max(mx, st.transitMax);
+            totalBytes += st.datBytes;
+            totalPldBits += st.pldBitsUsed;
+            rxPk = std::max(rxPk, st.rxPeak);
+            pipePk = std::max(pipePk, st.pipePeak);
+            txPk = std::max(txPk, st.txPeak);
+        }
+        s.add("sllcFlitsIn_" + n, static_cast<double>(in));
+        s.add("sllcFlitsOut_" + n, static_cast<double>(out));
+        s.add("sllcTransitCyclesSum_" + n, static_cast<double>(sum));
+        const double total = s.get("sllcFlitsOut_" + n);
+        s.set("averageSllcTransitCycles_" + n, total > 0 ? s.get("sllcTransitCyclesSum_" + n) / total : 0.0);
+        maxInto(s, "maxSllcTransitCycles_" + n, static_cast<double>(mx));
+        maxInto(s, "sllcRxPeak", rxPk);
+        maxInto(s, "sllcPipePeak", pipePk);
+        maxInto(s, "sllcTxPeak", txPk);
+    }
+    s.add("sllcDatBytes", static_cast<double>(totalBytes));
+    s.add("sllcPldBitsUsed", static_cast<double>(totalPldBits));
+    const double capBits = 2.0 * static_cast<double>(elapsed) * static_cast<double>(cfg_.txPldBits);
+    s.add("sllcPldBitsCapacity", capBits);
+    const double totCap = s.get("sllcPldBitsCapacity");
+    s.set("sllcPldUtil", totCap > 0.0 ? s.get("sllcPldBitsUsed") / totCap : 0.0);
+    s.add("sllcTxBlockedCycles", static_cast<double>(txBlocked_));
+}
+
+std::string SllcLink::detailHeader() const {
+    return "link,port,channel,cycles,flitsIn,flitsOut,datBytes,pldBitsUsed,pldUtil,avgTransitCycles,maxTransitCycles,"
+           "rxPeak,pipePeak,txPeak";
+}
+
+void SllcLink::writeDetail(std::ostream &out) const {
+    const fabric::Cycle elapsed = kernel_ ? (kernel_->cycles(domain_) - statsStartCycle_) : 0;
+    const double capBits = static_cast<double>(elapsed) * static_cast<double>(cfg_.txPldBits);
+    for (int p = 0; p < 2; p++) {
+        for (int ch = 0; ch < kChannelCount; ch++) {
+            const ChanStats &st = stats_[p][ch];
+            const double avgLat = st.flitsOut > 0 ? static_cast<double>(st.transitSum) / st.flitsOut : 0.0;
+            const double util = capBits > 0.0 ? static_cast<double>(st.pldBitsUsed) / capBits : 0.0;
+            out << name_ << ',' << p << ',' << fabric::channelName(static_cast<Channel>(ch)) << ',' << elapsed << ','
+                << st.flitsIn << ',' << st.flitsOut << ',' << st.datBytes << ',' << st.pldBitsUsed << ',' << util << ','
+                << avgLat << ',' << st.transitMax << ',' << st.rxPeak << ',' << st.pipePeak << ',' << st.txPeak << '\n';
+        }
+    }
+}
+
+} // namespace sllc

@@ -4,6 +4,7 @@
 #include "dio3d/Dio3dConfig.h"
 #include "fabric/NocPort.h"
 #include "graphs/ring/MultiRing.h"
+#include "sllc/SllcConfig.h"
 #include <map>
 #include <memory>
 #include <optional>
@@ -22,24 +23,29 @@ struct DieDef {
     std::shared_ptr<const MultiRing> mr; // shared between identical dies
 };
 
+enum class LinkKind { Dio3d, Sllc };
+
 struct LinkDef {
     std::string name;
+    LinkKind kind = LinkKind::Dio3d;
     std::array<int, 2> die{{-1, -1}};
     std::array<std::vector<std::uint32_t>, 2> ports; // gateway ports per side
-    int topSide = -1; // index into die/ports of the TOP die
+    int topSide = -1; // index into die/ports of the TOP die (Dio3d only; -1 for Sllc)
     // Port id of the TOP gateway's IO port (COC IO_PORT); a node may bind
-    // to it. Not a ring device of the TOP die.
+    // to it. Not a ring device of the TOP die (Dio3d only).
     std::optional<std::uint32_t> ioPort;
 };
 
 // System description file (data/<system>/system.cfg):
 //   die   <id> <name> <manyring.csv> <noc GHz> <flit bytes> <dv200|any> [top]
-//   link  <name> <dieA> <portA[,portA2..]> <dieB> <portB[,portB2..]> [io=<port>]
+//   link  <name> <dieA> <portA[,portA2..]> <dieB> <portB[,portB2..]> [io=<port>] [type=3dio|sllc]
 //   3dio  <3Dio.cfg>           (optional, defaults = dio3d::Dio3dConfig)
+//   sllc  <sllc_d2d.cfg>       (optional, defaults = sllc::SllcConfig)
 //   role  <DeviceKind name> <requester|memory|forwarder|other>
 //   mechanisms <spec>          (optional, see Mechanisms::apply)
-// Paths are relative to the file. Every link is one 3DIO between a die
-// flagged `top` and one that is not.
+// Paths are relative to the file. A 3DIO link joins a die flagged `top` and
+// one that is not; an SLLC link joins two non-top dies via one D2D_SLLC port
+// on each side.
 class MultiDieTopology {
   public:
     static std::shared_ptr<MultiDieTopology> load(const std::string &path);
@@ -50,6 +56,8 @@ class MultiDieTopology {
     std::vector<LinkDef> links;
     dio3d::Dio3dConfig dio3d;
     std::string dio3dPath; // empty = built-in defaults
+    sllc::SllcConfig sllc;
+    std::string sllcPath; // empty = built-in defaults
     std::map<std::string, fabric::Role> roles;
     std::string mechanisms = "all";
 

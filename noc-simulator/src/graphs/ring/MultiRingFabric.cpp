@@ -1,6 +1,7 @@
 #include "graphs/ring/MultiRingFabric.h"
 #include "Utils.h"
 #include "dio3d/Dio3d.h"
+#include "sllc/SllcLink.h"
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -12,13 +13,18 @@ MultiRingFabric::MultiRingFabric(std::shared_ptr<const MultiDieTopology> topo, M
     for (const DieDef &d : topo_->dies) dies_.push_back(std::make_unique<DieEngine>(*this, d, mech_, pool_));
 
     for (const LinkDef &l : topo_->links) buildLink(l);
-    // aic3dioAllTgtEn masks: per ring, gateway CSs grouped by the remote die.
+    // aic3dioAllTgtEn masks: per ring, 3DIO gateway CSs grouped by the remote die
+    // (SLLC gateways do not participate in aic3dioAllTgtEn). Also mark any
+    // unconnected (PG) D2D_SLLC bridges so transit flits never eject there via
+    // portIdGroup.
     for (auto &de : dies_) {
         de->gatewayMask_.assign(de->mr.ringCnt, {});
+        de->disabledD2dMask_.assign(de->mr.ringCnt, 0);
         for (auto &kv : gateways_) {
             if (kv.first.first != de->def.id) continue;
             for (Bridge *b : kv.second) {
                 de->gatewayPeerDie_[b->dev.portId] = kv.first.second;
+                if (b->dev.deviceKind == DeviceKind::D2D) continue;
                 for (auto &leg : b->dev.legs) {
                     const NiAddr &a = leg[fabric::idx(fabric::Channel::REQ)];
                     auto &m = de->gatewayMask_[a.ring][kv.first.second];
@@ -26,6 +32,16 @@ MultiRingFabric::MultiRingFabric(std::shared_ptr<const MultiDieTopology> topo, M
                     if (a.slot == DOWN) m.second |= 1ull << a.cs;
                 }
             }
+        }
+        for (auto &b : de->bridges()) {
+            if (b->dev.deviceKind != DeviceKind::D2D || b->gateway()) continue;
+            for (auto &leg : b->dev.legs) {
+                const NiAddr &a = leg[fabric::idx(fabric::Channel::REQ)];
+                de->disabledD2dMask_[a.ring] |= 1ull << a.cs;
+            }
+            for (auto &legNis : b->nis)
+                for (auto &chNis : legNis)
+                    for (NetworkInterface *ni : chNis) ni->isGroupPort = false;
         }
     }
     for (auto &de : dies_)
@@ -43,11 +59,16 @@ MultiRingFabric::MultiRingFabric(std::shared_ptr<const MultiDieTopology> topo, M
     }
 }
 
+void MultiRingFabric::buildLink(const LinkDef &l) {
+    if (l.kind == LinkKind::Sllc) buildSllcLink(l);
+    else buildDio3dLink(l);
+}
+
 // Reference SoC_MD::initial3Dio: one 3DIO per link. Its src port 0 faces the
 // TOP die (COC IO_PORT; all COC ring ports of the link share it), tgt ports
 // 1.. face the BOTTOM die, one per ring scheduler bridge. Link DAT flits have
 // the BOTTOM die flit size.
-void MultiRingFabric::buildLink(const LinkDef &l) {
+void MultiRingFabric::buildDio3dLink(const LinkDef &l) {
     const int ts = l.topSide, bs = ts ^ 1;
     const auto flitBytes = static_cast<std::uint32_t>(topo_->die(l.die[bs]).flitBytes);
     dio3d::Dio3dConfig cfg = topo_->dio3d;
@@ -84,6 +105,27 @@ void MultiRingFabric::buildLink(const LinkDef &l) {
         ioGateways_[info.id] = &g;
     }
     for (std::size_t j = 0; j < l.ports[bs].size(); j++) addGateway(bs, 1 + static_cast<int>(j), {l.ports[bs][j]});
+    links_.push_back(std::move(link));
+}
+
+// Symmetric point-to-point D2D SLLC link between two non-top dies.
+void MultiRingFabric::buildSllcLink(const LinkDef &l) {
+    const auto flitBytes = static_cast<std::uint32_t>(topo_->sllc.datFlitBytes);
+    auto link = std::make_unique<sllc::SllcLink>(l.name, topo_->sllc);
+    auto addGateway = [&](int side, int linkPort, std::uint32_t port) {
+        auto g = std::make_unique<LinkGateway>(*link, link->port(linkPort), flitBytes);
+        DieEngine &de = die(l.die[side]);
+        Bridge *b = de.bridge(port);
+        ASSERT(b, "SLLC gateway port missing");
+        ASSERT(!b->gateway(), "port " << b->info().name << " is a gateway of two links");
+        b->setGateway(g.get());
+        g->addMember(b);
+        gateways_[{l.die[side], l.die[side ^ 1]}].push_back(b);
+        de.addGateway(g.get());
+        linkGateways_.push_back(std::move(g));
+    };
+    addGateway(0, 0, l.ports[0][0]);
+    addGateway(1, 1, l.ports[1][0]);
     links_.push_back(std::move(link));
 }
 
@@ -138,9 +180,18 @@ void MultiRingFabric::collectStats(fabric::Stats &s) const {
     s.set("dies", static_cast<double>(dies_.size()));
     s.set("interDieLinks", static_cast<double>(links_.size()));
     for (auto &de : dies_) de->collect(s, "die" + std::to_string(de->def.id) + "_");
-    std::uint64_t crossed = 0;
-    for (auto &g : linkGateways_) crossed += g->txnsSent;
-    s.set("dio3dTransactions", static_cast<double>(crossed));
+    std::uint64_t crossed3dio = 0, crossedSllc = 0;
+    bool hasSllc = false;
+    for (auto &g : linkGateways_) {
+        if (dynamic_cast<const sllc::SllcLink *>(&g->link())) {
+            crossedSllc += g->txnsSent;
+            hasSllc = true;
+        } else {
+            crossed3dio += g->txnsSent;
+        }
+    }
+    s.set("dio3dTransactions", static_cast<double>(crossed3dio));
+    if (hasSllc) s.set("sllcTransactions", static_cast<double>(crossedSllc));
     for (auto &l : links_) l->collectStats(s);
     std::int64_t slots = 0;
     for (auto &de : dies_) slots += de->staticSlots();
@@ -168,9 +219,21 @@ void MultiRingFabric::writeDetail(const std::string &dir, const std::string &tag
     out << "die,ring,channel,sub,cs,dir,busy,validBusy,validLoad\n";
     for (auto &de : dies_) de->writeLinkLoad(out, de->cycles);
     if (links_.empty()) return;
-    std::ofstream lo = utils::getFileStream((std::filesystem::path(dir) / ("3dio_" + tag + ".csv")).string());
-    lo << links_.front()->detailHeader() << '\n';
-    for (auto &l : links_) l->writeDetail(lo);
+    std::vector<const fabric::DieLink *> dioLinks, sllcLinks;
+    for (const auto &l : links_) {
+        if (dynamic_cast<const sllc::SllcLink *>(l.get())) sllcLinks.push_back(l.get());
+        else dioLinks.push_back(l.get());
+    }
+    if (!dioLinks.empty()) {
+        std::ofstream lo = utils::getFileStream((std::filesystem::path(dir) / ("3dio_" + tag + ".csv")).string());
+        lo << dioLinks.front()->detailHeader() << '\n';
+        for (const auto *l : dioLinks) l->writeDetail(lo);
+    }
+    if (!sllcLinks.empty()) {
+        std::ofstream lo = utils::getFileStream((std::filesystem::path(dir) / ("sllc_" + tag + ".csv")).string());
+        lo << sllcLinks.front()->detailHeader() << '\n';
+        for (const auto *l : sllcLinks) l->writeDetail(lo);
+    }
 }
 
 } // namespace ring

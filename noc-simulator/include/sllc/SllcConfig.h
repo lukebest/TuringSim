@@ -1,0 +1,54 @@
+#ifndef SLLC_CONFIG_H
+#define SLLC_CONFIG_H
+
+#include "fabric/Transaction.h"
+#include <array>
+#include <string>
+
+namespace sllc {
+
+using fabric::Channel;
+using fabric::kChannelCount;
+using PerChannel = std::array<int, kChannelCount>; // REQ, RSP, SNP, DAT
+
+// parameter_base/sllc_d2d.cfg: lightweight symmetric D2D SLLC link parameters
+// taken from docs/NOC_TOPOLOGY.md §9.3 and §9.5 (line 981).
+// File format: one `key value` per line, `#` comments, booleans true/false.
+struct SllcConfig {
+    double phyGhz = 1.8;
+    // DAT flit payload size (bytes) sent over the link. Default 64 B (to be
+    // confirmed against T3_SLLC; 760-bit DAT PLD carries 64 B payload + CHI
+    // header/control).
+    int datFlitBytes = 64;
+    PerChannel subChannels{{1, 2, 1, 2}};
+
+    // Per (channel, sub) buffer depths on each side (symmetric).
+    // rxBuf is also the credit window granted to the local NoC gateway.
+    PerChannel rxBuf{{8, 8, 8, 8}};
+    PerChannel txBuf{{12, 12, 12, 12}};
+    // Remote SIO credit per (channel, sub): caps in-flight pipe + remote tx.
+    PerChannel remoteCredit{{64, 64, 64, 68}};
+
+    // Fixed one-way pipeline latency stages (in PHY cycles):
+    //   sllc_to_sioe_delay + sllc_cross_sio_delay + sioe_to_sllc_delay + sync_lat
+    int sllcToSioeDelay = 1;
+    int sllcCrossSioDelay = 8;
+    int sioeToSllcDelay = 1;
+    int syncLat = 3;
+
+    // Bandwidth budget per PHY cycle (in bits) and per-channel flit widths.
+    int txPldBits = 769;
+    PerChannel flitBits{{159, 70, 159, 760}};
+    bool txPldDatMixEnable = true;
+
+    static SllcConfig load(const std::string &path);
+    static SllcConfig parse(const std::string &text, const std::string &origin);
+    void validate(const std::string &origin) const;
+
+    int pipelineLatency() const { return sllcToSioeDelay + sllcCrossSioDelay + sioeToSllcDelay + syncLat; }
+    int transitCycles(Channel) const { return pipelineLatency() > 0 ? pipelineLatency() : 1; }
+};
+
+} // namespace sllc
+
+#endif

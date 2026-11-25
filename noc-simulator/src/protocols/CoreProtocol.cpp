@@ -286,22 +286,31 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
         }
     }
     auto makeLinkGroupFn = [&](int coreDie) -> coresim::ICoreNode::LinkGroupFn {
-        const int memDie = mems.front().die;
-        std::size_t nLinks = 8;
-        if (coreDie != memDie) {
-            const auto &gws = mrf->gateways(coreDie, memDie);
-            std::vector<const fabric::DieLink *> uniq;
-            for (const ring::Bridge *g : gws) {
-                const fabric::DieLink *l = &g->gateway()->link();
-                if (std::find(uniq.begin(), uniq.end(), l) == uniq.end()) uniq.push_back(l);
+        // Map each destination memory die to the number of distinct links on
+        // the first hop leaving coreDie (handles multiple bottom dies).
+        std::map<int, std::size_t> nLinksByMemDie;
+        for (const fabric::GlobalPortId &mp : mems) {
+            if (nLinksByMemDie.count(mp.die)) continue;
+            std::size_t nLinks = 8;
+            if (coreDie != mp.die) {
+                const int next = mrf->topology().nextHop(coreDie, mp.die);
+                const auto &gws = mrf->gateways(coreDie, next);
+                std::vector<const fabric::DieLink *> uniq;
+                for (const ring::Bridge *g : gws) {
+                    const fabric::DieLink *l = &g->gateway()->link();
+                    if (std::find(uniq.begin(), uniq.end(), l) == uniq.end()) uniq.push_back(l);
+                }
+                if (!uniq.empty()) nLinks = uniq.size();
             }
-            if (!uniq.empty()) nLinks = uniq.size();
+            nLinksByMemDie[mp.die] = nLinks;
         }
         const bool useDaw = spec.dawEnabled();
-        return [useDaw, intlv, mems, granule, nLinks](std::uint64_t addr) -> std::uint32_t {
+        return [useDaw, intlv, mems, granule, nLinksByMemDie](std::uint64_t addr) -> std::uint32_t {
             const std::size_t idx = useDaw ? (static_cast<std::size_t>(intlv->daw(addr).haId) % mems.size())
                                            : static_cast<std::size_t>((addr / granule) % mems.size());
             const fabric::GlobalPortId &dst = mems[idx];
+            const auto it = nLinksByMemDie.find(dst.die);
+            const std::size_t nLinks = it != nLinksByMemDie.end() ? it->second : 8;
             const std::size_t g = (dst.port + static_cast<std::uint32_t>(dst.die) * 7u) % nLinks;
             return static_cast<std::uint32_t>(g % 8u);
         };
@@ -355,48 +364,47 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
     }
     nodes.finalize(kernel);
 
-    // Optional measured-window trace: completion bytes of each top die's 10 cores.
+    // Optional measured-window trace: completion bytes per top die (sorted die id).
     // Reading counters does not change scheduling, so statistics stay bit-identical.
     struct BwSnap {
         fabric::Tick tick = 0;
-        std::array<std::int64_t, 6> rd{};
-        std::array<std::int64_t, 6> wr{};
+        std::vector<std::int64_t> rd;
+        std::vector<std::int64_t> wr;
     };
     std::vector<BwSnap> bwSnaps;
     const double bwSampleNs = spec.num("bwSampleNs", 0);
     const fabric::Tick bwStep = bwSampleNs > 0 ? std::max<fabric::Tick>(1, fabric::nsToTicks(bwSampleNs)) : 0;
     fabric::Tick bwNext = 0;
-    std::array<std::vector<coresim::ICoreNode *>, 6> bwGroups{};
+    std::vector<int> bwDieIds;
+    std::vector<std::vector<coresim::ICoreNode *>> bwGroups;
     if (bwStep != 0) {
-        std::array<int, 6> nPerDie{};
+        std::map<int, std::vector<coresim::ICoreNode *>> byDie;
         for (std::size_t i = 0; i < coreNodes.size(); ++i) {
             const int die = cores[i][0]->info().id.die;
-            if (die < 1 || die > 6)
-                throw std::runtime_error("CoreProtocol: bwSampleNs core is not on top die 1..6");
-            bwGroups[static_cast<std::size_t>(die - 1)].push_back(coreNodes[i]);
-            nPerDie[static_cast<std::size_t>(die - 1)]++;
+            byDie[die].push_back(coreNodes[i]);
         }
-        if (coreNodes.size() == 60) {
-            for (int g = 0; g < 6; ++g)
-                if (nPerDie[static_cast<std::size_t>(g)] != 10)
-                    throw std::runtime_error("CoreProtocol: bwSampleNs expected 10 cores on each top die");
+        for (auto &kv : byDie) {
+            bwDieIds.push_back(kv.first);
+            bwGroups.push_back(std::move(kv.second));
         }
     }
     auto takeBw = [&](fabric::Tick now) {
         BwSnap s;
         s.tick = now;
-        for (int g = 0; g < 6; ++g) {
+        s.rd.resize(bwGroups.size(), 0);
+        s.wr.resize(bwGroups.size(), 0);
+        for (std::size_t g = 0; g < bwGroups.size(); ++g) {
             std::int64_t rd = 0, wr = 0;
-            for (auto *c : bwGroups[static_cast<std::size_t>(g)]) {
+            for (auto *c : bwGroups[g]) {
                 const coresim::CoreCounters &ct = c->counters();
                 rd += ct.bytesRead;
                 wr += ct.bytesWritten;
             }
-            s.rd[static_cast<std::size_t>(g)] = rd;
-            s.wr[static_cast<std::size_t>(g)] = wr;
+            s.rd[g] = rd;
+            s.wr[g] = wr;
         }
-        if (!bwSnaps.empty() && bwSnaps.back().tick == now) bwSnaps.back() = s;
-        else bwSnaps.push_back(s);
+        if (!bwSnaps.empty() && bwSnaps.back().tick == now) bwSnaps.back() = std::move(s);
+        else bwSnaps.push_back(std::move(s));
     };
 
     coresim::RoundRobinDispatcher disp(table, coreNodes, /*pauseAfterWarmup=*/table.hasWarmup());
@@ -442,16 +450,19 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
     }
     if (bwStep != 0 && !resultsDir.empty() && !bwSnaps.empty()) {
         std::ofstream out(std::filesystem::path(resultsDir) / "group_bw.csv");
-        out << "# measured-window completion bytes. g0..g5 = top die 1..6 (10 cores each).\n";
+        out << "# measured-window completion bytes. g0..g" << (bwDieIds.empty() ? 0 : bwDieIds.size() - 1)
+            << " = top dies";
+        for (std::size_t g = 0; g < bwDieIds.size(); ++g) out << (g == 0 ? " " : ",") << bwDieIds[g];
+        out << ".\n";
         out << "# t_ns is time since the measured segment started. Bandwidth = delta bytes / delta ns (GB/s).\n";
         out << "t_ns";
-        for (int g = 0; g < 6; ++g) out << " g" << g << "_rd g" << g << "_wr";
+        for (std::size_t g = 0; g < bwGroups.size(); ++g) out << " g" << g << "_rd g" << g << "_wr";
         out << "\n";
         out.setf(std::ios::fixed);
         out.precision(3);
         for (const BwSnap &s : bwSnaps) {
             out << fabric::ticksToNs(s.tick - measureStart);
-            for (int g = 0; g < 6; ++g) out << " " << s.rd[static_cast<std::size_t>(g)] << " " << s.wr[static_cast<std::size_t>(g)];
+            for (std::size_t g = 0; g < bwGroups.size(); ++g) out << " " << s.rd[g] << " " << s.wr[g];
             out << "\n";
         }
     }

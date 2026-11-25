@@ -18,8 +18,8 @@ enum class GatewaySelect { Interleave, Nearest };
 // fabric::Fabric implementation for multi-die multi-ring chips (DV200 and any
 // other chip described by a MultiDieTopology). Contains no chip-specific
 // code: everything comes from the system / manyring / port / 3Dio files.
-// Every system link is one fabric::DieLink (a dio3d::Dio3d) whose ports are
-// bound to LinkGateways on the two dies.
+// Every system link is one fabric::DieLink (dio3d::Dio3d or sllc::SllcLink)
+// whose ports are bound to LinkGateways on the two dies.
 class MultiRingFabric : public fabric::Fabric {
   public:
     MultiRingFabric(std::shared_ptr<const MultiDieTopology> topo, Mechanisms mech,
@@ -70,6 +70,8 @@ class MultiRingFabric : public fabric::Fabric {
     double linkCostHint_ = 0;
     fabric::SimKernel *kernel_ = nullptr;
     void buildLink(const LinkDef &l);
+    void buildDio3dLink(const LinkDef &l);
+    void buildSllcLink(const LinkDef &l);
 };
 
 } // namespace ring

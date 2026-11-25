@@ -61,6 +61,7 @@ SUMMARY_COLS = [
     "rd_lat_ns", "wr_lat_ns",
     "coc_tag_hit", "l2_hit_pct", "dirty_wb", "hbm_rd_MB", "hbm_wr_MB", "ha_cv",
     "cbusy_stalls", "cbusy_updates", "flowctrl_blocks", "dio_cbusy_marks",
+    "sllc_txns", "sllc_pld_util",
     "dfw_mark_flips", "dfw_l15_timeouts", "dfw_mispredict", "dfw_l15_issues",
     "dfw_rd_borrow", "dfw_wr_borrow", "dfw_pool_mismatch", "dfw_txn_residual",
     "dfw_residual", "dfw_owed_end", "dfw_owed_max",
@@ -83,7 +84,9 @@ def summarize_stats(case_name: str, family: str, l15_hit: bool, stats_path: Path
     ha_miss = st.get("haTagMiss", 0.0)
     ha_tot = ha_hit + ha_miss
     l2_hit_pct = (100.0 * ha_hit / ha_tot) if ha_tot > 0 else 0.0
-    fc_blocks = sum(int(st.get(f"die{d}_FlowCtrlBlocks", 0.0)) for d in range(1, 7))
+    fc_blocks = sum(
+        int(v) for k, v in st.items() if k.startswith("die") and k.endswith("_FlowCtrlBlocks")
+    )
     has_dfw = "dfwPoolMismatch" in st
 
     row: dict[str, object] = {
@@ -112,6 +115,9 @@ def summarize_stats(case_name: str, family: str, l15_hit: bool, stats_path: Path
         "dio_cbusy_marks": int(st.get("dio3dCbusyMarks", 0.0)),
         "wall_s": round(wall_s, 2),
     }
+    if "sllcTransactions" in st:
+        row["sllc_txns"] = int(st.get("sllcTransactions", 0.0))
+        row["sllc_pld_util"] = round(st.get("sllcPldUtil", 0.0), 4)
     if has_dfw:
         row.update({
             "dfw_mark_flips": int(st.get("dfwMarkFlips", 0.0)),
@@ -150,7 +156,7 @@ def run_one(case_name: str, family: str, l15_hit: bool, args: argparse.Namespace
                 return row
 
     workload = WORKLOAD_DIR / f"{case_name}.cfg"
-    system_cfg = Path(args.config_dir).resolve() / "system.cfg"
+    system_cfg = args.system_cfg
 
     kv = [
         f"workload={workload}",
@@ -163,7 +169,7 @@ def run_one(case_name: str, family: str, l15_hit: bool, args: argparse.Namespace
         "coc=on",
         f"coccfg={MEM_DATA_DIR / 'dv200_coc.cfg'}",
         "intlv=daw",
-        f"dawcfg={MEM_DATA_DIR / 'dv200_daw.cfg'}",
+        f"dawcfg={args.dawcfg}",
         "daw.msd_window_base=0x8000000000",
         f"maxNs={args.max_ns}",
     ]
@@ -206,27 +212,47 @@ def run_one(case_name: str, family: str, l15_hit: bool, args: argparse.Namespace
     return summarize_stats(case_name, family, l15_hit, Path(stats_files[-1]), wall_s)
 
 
+def count_top_dies(system_cfg: Path) -> int:
+    n = 0
+    for line in system_cfg.read_text().splitlines():
+        toks = line.split("#")[0].split()
+        if toks and toks[0] == "die" and "top" in toks[7:]:
+            n += 1
+    return n
+
+
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--simulator", type=Path, default=DEFAULT_SIM, help="Path to simulator binary")
     p.add_argument("--config-dir", type=Path, default=DEFAULT_CONFIG_DIR, help="DV200 system config dir containing system.cfg")
+    p.add_argument("--system", type=Path, default=None, help="Path to system.cfg (overrides --config-dir)")
+    p.add_argument("--dawcfg", type=Path, default=None, help="Path to DAW interleave cfg (auto-selected by topology if omitted)")
     p.add_argument("--out", type=Path, default=EXP_DIR / "out", help="Output directory")
     p.add_argument("--tag", default="", help="Optional subdirectory tag under --out")
     p.add_argument("--cases", nargs="*", help="Case names to run (default: all 17)")
     p.add_argument("--family", choices=["all", "nz", "aic_access", "nz_v2", "ndnz_v3", "bl"], default="all")
-    p.add_argument("--cores", type=int, default=60, help="Number of active AI cores (default: 60)")
+    p.add_argument("--cores", type=int, default=None, help="Number of active AI cores (default: 10 * top dies)")
     p.add_argument("--max-ns", default="5e7", help="Simulation time limit in ns (default: 5e7)")
     p.add_argument("--jobs", type=int, default=1, help="Parallel simulator processes (default: 1)")
     p.add_argument("--skip-existing", action="store_true", help="Reuse already drained statistics_* files")
     p.add_argument("--extra", nargs="*", default=[], help="Extra key=value overrides for CoreProtocol")
     args = p.parse_args()
 
+    args.system_cfg = args.system.resolve() if args.system is not None else (args.config_dir.resolve() / "system.cfg")
     if not args.simulator.exists():
         print(f"ERROR: simulator binary not found at {args.simulator}", file=sys.stderr)
         return 1
-    if not (args.config_dir / "system.cfg").exists():
-        print(f"ERROR: system.cfg not found under {args.config_dir}", file=sys.stderr)
+    if not args.system_cfg.exists():
+        print(f"ERROR: system.cfg not found at {args.system_cfg}", file=sys.stderr)
         return 1
+    top_dies = count_top_dies(args.system_cfg)
+    if args.cores is None:
+        args.cores = top_dies * 10 if top_dies > 0 else 60
+    if args.dawcfg is None:
+        daw_name = "dv200_2bot_daw.cfg" if top_dies > 6 else "dv200_daw.cfg"
+        args.dawcfg = MEM_DATA_DIR / daw_name
+    else:
+        args.dawcfg = args.dawcfg.resolve()
 
     selected = []
     want = set(args.cases) if args.cases else None

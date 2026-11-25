@@ -76,6 +76,10 @@ set(SIMULATOR_SOURCES
     src/dio3d/Dio3dPerfCnt.cpp
     src/dio3d/Dio3d.cpp
 
+    # D2D SLLC die-to-die link (depends on fabric/ only)
+    src/sllc/SllcConfig.cpp
+    src/sllc/SllcLink.cpp
+
     # Reference node models (depend on fabric/ only)
     src/endpoints/Endpoints.cpp
 )

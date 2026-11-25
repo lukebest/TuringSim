@@ -56,6 +56,10 @@ class DieEngine : public fabric::Clocked {
 
     bool idle() const;
     std::int64_t staticSlots() const;
+    bool isDisabledD2d(int ring, int cs) const {
+        return ring >= 0 && ring < static_cast<int>(disabledD2dMask_.size()) &&
+               ((disabledD2dMask_[ring] >> cs) & 1ull) != 0;
+    }
     void collect(fabric::Stats &s, const std::string &prefix) const;
     void resetStats();
     void writeLinkLoad(std::ostream &out, std::int64_t cycles) const;
@@ -70,6 +74,8 @@ class DieEngine : public fabric::Clocked {
     // aic3dioAllTgtEn: per ring, remote die -> CS / DOWN masks of gateway NIs
     std::vector<std::map<int, std::pair<std::uint64_t, std::uint64_t>>> gatewayMask_;
     std::map<std::uint32_t, int> gatewayPeerDie_;
+    // Per ring CS bitmask of unconnected (PG) D2D_SLLC bridges.
+    std::vector<std::uint64_t> disabledD2dMask_;
     void buildNets();
     void buildRbrgs();
     void buildBridges();

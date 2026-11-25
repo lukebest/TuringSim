@@ -22,8 +22,9 @@ bool GatewayIoPort::send(TxnPtr txn) {
     ASSERT(txn, "send(nullptr)");
     if (!canSend(txn->channel, txn->subChannel)) return false;
     ASSERT(txn->src == info_.id, "transaction src " << txn->src.str() << " sent through port " << info_.id.str());
-    ASSERT(txn->dst.die == peerDie_,
-           "IO port " << info_.name << " only reaches die " << peerDie_ << ", not " << txn->dst.str());
+    ASSERT(txn->dst.die != info_.id.die &&
+               die_.fabric.topology().nextHop(info_.id.die, txn->dst.die) == peerDie_,
+           "IO port " << info_.name << " only reaches dies via die " << peerDie_ << ", not " << txn->dst.str());
     if (txn->id == 0) txn->id = die_.fabric.newTxnId();
     const fabric::Tick now = die_.now();
     if (txn->created < 0) txn->created = now;
@@ -33,7 +34,13 @@ bool GatewayIoPort::send(TxnPtr txn) {
 }
 
 double GatewayIoPort::costTo(const fabric::GlobalPortId &dst, Channel) const {
-    return dst.die == peerDie_ ? die_.fabric.linkCostHint() : -1;
+    if (dst.die == info_.id.die) return -1;
+    try {
+        if (die_.fabric.topology().nextHop(info_.id.die, dst.die) != peerDie_) return -1;
+    } catch (const std::exception &) {
+        return -1;
+    }
+    return die_.fabric.linkCostHint();
 }
 
 bool GatewayIoPort::tryDeliver(TxnPtr &t, fabric::Tick now) {

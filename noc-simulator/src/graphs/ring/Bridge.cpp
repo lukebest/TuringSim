@@ -99,11 +99,14 @@ int Bridge::pickNi(Flit *f, int ch, int sub) {
     const Route &r = *f->route;
     std::array<int, 2> shortLen{{std::numeric_limits<int>::max(), std::numeric_limits<int>::max()}};
     int pathCnt = 0, preferred = -1;
+    const bool transit = f->txn && f->txn->dst.die != die_.def.id;
     for (int j = 0; j < legs; j++) {
         NetworkInterface *ni = nis[j][ch][sub];
         bool match = false;
         for (std::size_t i = 0; i < r.paths.size(); i++) {
             const RouteNode &n = r.paths[i][0];
+            const RouteNode &endNode = r.paths[i].back();
+            if (transit && die_.isDisabledD2d(endNode.ring, endNode.cs)) continue;
             if (n.ring == ni->net.ring && n.cs == ni->cs && n.slot == ni->slot) {
                 match = true;
                 shortLen[j] = std::min(shortLen[j], r.priDist[i]);
@@ -137,6 +140,8 @@ int Bridge::pickNi(Flit *f, int ch, int sub) {
     int best = std::numeric_limits<int>::max();
     for (std::size_t i = 0; i < r.paths.size(); i++) {
         const RouteNode &n = r.paths[i][0];
+        const RouteNode &endNode = r.paths[i].back();
+        if (transit && die_.isDisabledD2d(endNode.ring, endNode.cs)) continue;
         if (n.ring == cur->net.ring && n.cs == cur->cs && n.slot == cur->slot && r.priDist[i] < best) {
             f->routeSelect = static_cast<int>(i);
             best = r.priDist[i];

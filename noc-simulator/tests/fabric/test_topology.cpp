@@ -3,6 +3,8 @@
 #include "graphs/ring/MultiDieTopology.h"
 #include "test_main.h"
 #include "test_paths.h"
+#include <filesystem>
+#include <fstream>
 #include <set>
 
 using namespace ring;
@@ -127,4 +129,73 @@ TEST(port_config_rules) {
     CHECK_THROWS(PortConfig::fromToml(
         TomlDoc::parseString("[common]\ninsertAfterRemoval = true\nl1SwapEn = true\nmaxSplitNum = 1\nl1SwapDirection = 2\n"),
         "x"));
+}
+
+TEST(dv200_2bot_topology_and_routing) {
+    auto t = MultiDieTopology::load(ft::dataDir() + "/dv200_2bot/system.cfg");
+    CHECK_EQ(t->dies.size(), std::size_t(14));
+    // die0 and die7 share the bottom MultiRing; die1..6 and die8..13 share top.
+    CHECK(!t->die(0).topDie);
+    CHECK(!t->die(7).topDie);
+    CHECK(t->die(0).mr.get() == t->die(7).mr.get());
+    for (int d : {1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13}) {
+        CHECK(t->die(d).topDie);
+        CHECK(t->die(d).mr.get() == t->die(1).mr.get());
+    }
+    int n3dio = 0, nsllc = 0;
+    for (const auto &l : t->links) {
+        if (l.kind == LinkKind::Sllc) {
+            nsllc++;
+            CHECK_EQ(l.topSide, -1);
+            CHECK(!l.ioPort.has_value());
+        } else {
+            n3dio++;
+            CHECK(l.topSide == 0 || l.topSide == 1);
+            CHECK(l.ioPort.has_value());
+        }
+    }
+    CHECK_EQ(n3dio, 96);
+    CHECK_EQ(nsllc, 28);
+    CHECK_EQ(t->linksBetween(0, 7).size(), std::size_t(28));
+    CHECK_EQ(t->nextHop(1, 8), 0);
+    CHECK_EQ(t->nextHop(0, 8), 7);
+    CHECK_EQ(t->nextHop(8, 1), 7);
+    CHECK_EQ(t->nextHop(7, 1), 0);
+    CHECK_EQ(t->nextHop(1, 7), 0);
+    CHECK_EQ(t->nextHop(8, 0), 7);
+}
+
+TEST(sllc_link_validation_errors) {
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "sllc_topo_val";
+    fs::create_directories(dir);
+    const std::string d = ft::dataDir() + "/dv200/";
+    auto write = [&](const std::string &links) {
+        std::ofstream(dir / "system.cfg")
+            << "die 0 bottom " << d << "parameter_AI_bottom/ring_cfg/manyring.csv 1.8 128 dv200\n"
+            << "die 1 top " << d << "parameter_AI_top/ring_cfg/manyring.csv 2.5 64 any top\n"
+            << "die 7 bottom " << d << "parameter_AI_bottom/ring_cfg/manyring.csv 1.8 128 dv200\n"
+            << "3dio " << d << "parameter_base/3Dio.cfg\n"
+            << "sllc " << d << "parameter_base/sllc_d2d.cfg\n"
+            << links;
+        return (dir / "system.cfg").string();
+    };
+    // Valid SLLC link between two non-top dies on D2D ports.
+    auto ok = MultiDieTopology::load(write("link s0 0 0x01 7 0x1f type=sllc\n"));
+    CHECK_EQ(ok->links.size(), std::size_t(1));
+    CHECK(ok->links[0].kind == LinkKind::Sllc);
+    // Reject SLLC link touching a top die.
+    CHECK_THROWS(MultiDieTopology::load(write("link s0 0 0x01 1 0x40 type=sllc\n")));
+    // Reject SLLC link using non-D2D ports (3DIO or HA).
+    CHECK_THROWS(MultiDieTopology::load(write("link s0 0 0x100 7 0x1f type=sllc\n")));
+    CHECK_THROWS(MultiDieTopology::load(write("link s0 0 0x01 7 0x200 type=sllc\n")));
+    // Reject SLLC link with >1 port on a side.
+    CHECK_THROWS(MultiDieTopology::load(write("link s0 0 0x01,0x02 7 0x1f type=sllc\n")));
+    // Reject SLLC link with io= option.
+    CHECK_THROWS(MultiDieTopology::load(write("link s0 0 0x01 7 0x1f io=0x50 type=sllc\n")));
+    // Reject self-loop SLLC link.
+    CHECK_THROWS(MultiDieTopology::load(write("link s0 0 0x01 0 0x02 type=sllc\n")));
+    // Reject unknown link type.
+    CHECK_THROWS(MultiDieTopology::load(write("link s0 0 0x01 7 0x1f type=bogus\n")));
+    fs::remove_all(dir);
 }

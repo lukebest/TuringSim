@@ -46,9 +46,9 @@ class LinkPort {
     virtual void bind(LinkPeer *peer) = 0;
 };
 
-// A die-to-die link (3DIO). Ports 0..srcPorts()-1 are the src (TOP die) side,
-// srcPorts()..portCount()-1 the tgt (BOTTOM die) side. Every port must be
-// bound to a LinkPeer before elaborate().
+// A die-to-die link (3DIO or SLLC). Ports 0..srcPorts()-1 are side A (e.g.
+// TOP die for 3DIO), srcPorts()..portCount()-1 are side B (e.g. BOTTOM die
+// for 3DIO). Every port must be bound to a LinkPeer before elaborate().
 class DieLink {
   public:
     virtual ~DieLink() = default;

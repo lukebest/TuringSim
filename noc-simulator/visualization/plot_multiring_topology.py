@@ -14,6 +14,7 @@ Usage: python3 visualization/plot_multiring_topology.py [system.cfg] [out.html]
 (default: data/dv200/system.cfg -> visualization/dv200_topology.html)
 """
 import json
+import os
 import re
 import sys
 from collections import defaultdict
@@ -78,7 +79,7 @@ def parse_manyring(path: Path):
 
 
 def parse_system(path: Path):
-    sysd = {"dies": [], "links": [], "roles": {}, "dio3d": None}
+    sysd = {"dies": [], "links": [], "roles": {}, "dio3d": None, "sllc": None}
     for line in path.read_text().splitlines():
         t = line.split("#")[0].split()
         if not t:
@@ -87,17 +88,28 @@ def parse_system(path: Path):
             sysd["dies"].append({"id": int(t[1]), "name": t[2], "manyring": str((path.parent / t[3]).resolve()),
                                  "ghz": float(t[4]), "flit": int(t[5]), "top": "top" in t[7:]})
         elif t[0] == "link":
-            sysd["links"].append({"name": t[1], "dieA": int(t[2]), "portsA": [int(x, 0) for x in t[3].split(",")],
-                                  "dieB": int(t[4]), "portsB": [int(x, 0) for x in t[5].split(",")]})
+            kind = "3dio"
+            io_port = None
+            for opt in t[6:]:
+                if opt.startswith("type="):
+                    kind = opt.split("=", 1)[1]
+                elif opt.startswith("io="):
+                    io_port = int(opt.split("=", 1)[1], 0)
+            entry = {"name": t[1], "kind": kind, "dieA": int(t[2]),
+                     "portsA": [int(x, 0) for x in t[3].split(",")],
+                     "dieB": int(t[4]), "portsB": [int(x, 0) for x in t[5].split(",")]}
+            if io_port is not None:
+                entry["io"] = io_port
+            sysd["links"].append(entry)
         elif t[0] == "role":
             sysd["roles"][t[1]] = t[2]
-        elif t[0] == "3dio":
+        elif t[0] in ("3dio", "sllc"):
             cfg = {}
             for kv in (path.parent / t[1]).read_text().splitlines():
                 kv = kv.split("#")[0].split()
                 if len(kv) == 2:
                     cfg[kv[0]] = kv[1]
-            sysd["dio3d"] = cfg
+            sysd["dio3d" if t[0] == "3dio" else "sllc"] = cfg
     return sysd
 
 
@@ -301,7 +313,8 @@ def build_die_view(mr, die_ids, sysd):
         for side, other in (("A", "B"), ("B", "A")):
             if L["die" + side] in die_ids:
                 for p in L["ports" + side]:
-                    link_of[p].append({"name": L["name"], "die": L["die" + side], "peerDie": L["die" + other],
+                    link_of[p].append({"name": L["name"], "kind": L.get("kind", "3dio"),
+                                       "die": L["die" + side], "peerDie": L["die" + other],
                                        "peerPorts": L["ports" + other]})
     for d in mr["devs"]:
         legs = []
@@ -332,12 +345,12 @@ def build_model(system_path: Path):
         v = build_die_view(mr, [d["id"] for d in dies], sysd)
         d0 = dies[0]
         v.update({"name": d0["name"], "ghz": d0["ghz"], "flit": d0["flit"], "top": d0["top"],
-                  "source": str(Path(path).relative_to(system_path.parent)),
+                  "source": os.path.relpath(path, system_path.parent),
                   "hrings": mr["hrings"], "ringCnt": mr["rings"], "swapMain": mr["swapMain"]})
         views.append(v)
     views.sort(key=lambda v: (not v["top"], v["dies"][0]))  # top die first, then bottom
     return {"system": system_path.parent.name, "views": views, "links": sysd["links"],
-            "dio3d": sysd["dio3d"]}
+            "dio3d": sysd["dio3d"], "sllc": sysd["sllc"]}
 
 
 def main():

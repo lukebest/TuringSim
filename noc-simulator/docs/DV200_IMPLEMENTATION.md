@@ -271,8 +271,17 @@ ejects (found by `tests/fabric/test_mechanisms.cpp`).
   (`portSelect`); no `flit_cbusy_src` field, only cbusy mark counters.
 * Gateway choice stands in for DAW interleaving; the real DAW tables are not
   modelled.
-* D2D / D2U / STARS ports exist with their NIs but have no peer die (die7 and
-  the IO die are out of scope); they get sink endpoints.
+* D2D / D2U / STARS ports: in the 1-bottom (`data/dv200/system.cfg`) system,
+  D2D / D2U / STARS ports exist with their NIs and get sink endpoints. In the
+  2-bottom + 12-top (`data/dv200_2bot/system.cfg`) system, die0 and die7 are
+  joined by 28 `type=sllc` D2D SLLC links (`SllcLink`, configured by
+  `parameter_base/sllc_d2d.cfg`: symmetric 2-port `DieLink` + `Clocked` with
+  per-(channel, sub) rx/tx buffers, SIO remote credits, fixed pipeline latency
+  `sllcToSioe + crossSio + sioeToSllc + sync`, and per-PHY-cycle `txPLD`
+  bit-budget packing). D2D NIXbar, `T3_SLLC` encoding/compression, cbusy and
+  srcfc_dfw on SLLC are not modelled yet. The 4 PG D2D ports per bottom die
+  (die0 `0x00/0x08/0x10/0x18`, die7 `0x04/0x0c/0x14/0x1c`), D2U and STARS
+  remain unconnected and get sink endpoints.
 * Device-side credits of a normal NI are 2 (bridge output queue).
 
 ## 7. Usage
