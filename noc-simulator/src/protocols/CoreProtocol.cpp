@@ -9,15 +9,17 @@
 #include "memsim/api/HaNodeIf.h"
 #include "memsim/api/Interleave.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <sstream>
 
 namespace {
-const std::vector<std::string> kKeys = {"workload", "corecfg", "cores",  "mem",    "memNs",  "maxNs",  "mechanisms",
-                                        "gateway",  "detail",  "percore", "coc",   "coccfg", "percoc", "hacfg",
-                                        "perha",    "l2cfg",   "hbmcfg", "intlv",  "dawcfg", "dfw"};
+const std::vector<std::string> kKeys = {"workload", "corecfg", "cores",  "mem",     "memNs",  "maxNs",  "mechanisms",
+                                        "gateway",  "detail",  "percore", "coc",    "coccfg", "percoc", "hacfg",
+                                        "perha",    "l2cfg",   "hbmcfg",  "intlv",  "dawcfg", "dfw",    "bwSampleNs"};
 const std::string kCorePrefix = "core.";
 const std::string kCocPrefix = "coc.";
 const std::string kHaPrefix = "ha.";
@@ -353,6 +355,50 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
     }
     nodes.finalize(kernel);
 
+    // Optional measured-window trace: completion bytes of each top die's 10 cores.
+    // Reading counters does not change scheduling, so statistics stay bit-identical.
+    struct BwSnap {
+        fabric::Tick tick = 0;
+        std::array<std::int64_t, 6> rd{};
+        std::array<std::int64_t, 6> wr{};
+    };
+    std::vector<BwSnap> bwSnaps;
+    const double bwSampleNs = spec.num("bwSampleNs", 0);
+    const fabric::Tick bwStep = bwSampleNs > 0 ? std::max<fabric::Tick>(1, fabric::nsToTicks(bwSampleNs)) : 0;
+    fabric::Tick bwNext = 0;
+    std::array<std::vector<coresim::ICoreNode *>, 6> bwGroups{};
+    if (bwStep != 0) {
+        std::array<int, 6> nPerDie{};
+        for (std::size_t i = 0; i < coreNodes.size(); ++i) {
+            const int die = cores[i][0]->info().id.die;
+            if (die < 1 || die > 6)
+                throw std::runtime_error("CoreProtocol: bwSampleNs core is not on top die 1..6");
+            bwGroups[static_cast<std::size_t>(die - 1)].push_back(coreNodes[i]);
+            nPerDie[static_cast<std::size_t>(die - 1)]++;
+        }
+        if (coreNodes.size() == 60) {
+            for (int g = 0; g < 6; ++g)
+                if (nPerDie[static_cast<std::size_t>(g)] != 10)
+                    throw std::runtime_error("CoreProtocol: bwSampleNs expected 10 cores on each top die");
+        }
+    }
+    auto takeBw = [&](fabric::Tick now) {
+        BwSnap s;
+        s.tick = now;
+        for (int g = 0; g < 6; ++g) {
+            std::int64_t rd = 0, wr = 0;
+            for (auto *c : bwGroups[static_cast<std::size_t>(g)]) {
+                const coresim::CoreCounters &ct = c->counters();
+                rd += ct.bytesRead;
+                wr += ct.bytesWritten;
+            }
+            s.rd[static_cast<std::size_t>(g)] = rd;
+            s.wr[static_cast<std::size_t>(g)] = wr;
+        }
+        if (!bwSnaps.empty() && bwSnaps.back().tick == now) bwSnaps.back() = s;
+        else bwSnaps.push_back(s);
+    };
+
     coresim::RoundRobinDispatcher disp(table, coreNodes, /*pauseAfterWarmup=*/table.hasWarmup());
     disp.start();
     const fabric::Tick limit = fabric::nsToTicks(spec.num("maxNs", 1e7));
@@ -376,7 +422,38 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
         }
     }
     if (!disp.hasWarmup() || warmupDrained) {
-        kernel.runUntil([&] { return ++steps % 64 == 0 && disp.done() && !nodes.busy() && fab.quiescent(); }, limit);
+        if (bwStep != 0) {
+            bwNext = measureStart + bwStep;
+            takeBw(measureStart);
+        }
+        kernel.runUntil(
+            [&] {
+                if (bwStep != 0) {
+                    const fabric::Tick now = kernel.now();
+                    if (now >= bwNext) {
+                        takeBw(now);
+                        while (bwNext <= now) bwNext += bwStep;
+                    }
+                }
+                return ++steps % 64 == 0 && disp.done() && !nodes.busy() && fab.quiescent();
+            },
+            limit);
+        if (bwStep != 0) takeBw(kernel.now());
+    }
+    if (bwStep != 0 && !resultsDir.empty() && !bwSnaps.empty()) {
+        std::ofstream out(std::filesystem::path(resultsDir) / "group_bw.csv");
+        out << "# measured-window completion bytes. g0..g5 = top die 1..6 (10 cores each).\n";
+        out << "# t_ns is time since the measured segment started. Bandwidth = delta bytes / delta ns (GB/s).\n";
+        out << "t_ns";
+        for (int g = 0; g < 6; ++g) out << " g" << g << "_rd g" << g << "_wr";
+        out << "\n";
+        out.setf(std::ios::fixed);
+        out.precision(3);
+        for (const BwSnap &s : bwSnaps) {
+            out << fabric::ticksToNs(s.tick - measureStart);
+            for (int g = 0; g < 6; ++g) out << " " << s.rd[static_cast<std::size_t>(g)] << " " << s.wr[static_cast<std::size_t>(g)];
+            out << "\n";
+        }
     }
 
     CoreRunResult res;
