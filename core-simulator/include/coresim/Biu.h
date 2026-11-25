@@ -4,6 +4,7 @@
 #include "coresim/CoreConfig.h"
 #include "coresim/Pipeline.h"
 #include "coresim/api/CoreNodeIf.h"
+#include "coresim/srcfc/SrcfcDfw.h"
 #include "fabric/NocPort.h"
 #include <array>
 #include <deque>
@@ -46,16 +47,29 @@ class Biu {
     // chanPorts[c] = (adapter index, port info) of bus channel c.
     void bind(std::array<std::pair<std::size_t, const fabric::PortInfo *>, 2> chanPorts, Submit submit, Done done);
 
-    void pushRead(const MemOp &op) { readQ_.push_back(op); }
+    void pushRead(const MemOp &op);
     bool canAcceptWrite() const { return stbUsed_ < cfg_.stbDepth; }
-    // Writes enter the store buffer and are requested right away.
+    // Writes enter the store buffer; when dfw is off they are requested right away,
+    // when dfw is on they queue for lookahead issue on the core clock.
     void pushWrite(const MemOp &op, fabric::Tick now);
-    // Issue queued reads while the outstanding limits allow.
+    // Issue queued reads while the outstanding limits allow (non-dfw path).
     void issueReads(fabric::Tick now);
     void onResponse(const fabric::TxnPtr &t, fabric::Tick now);
-    bool busy() const { return !readQ_.empty() || !inflight_.empty(); }
+    bool busy() const { return !readQ_.empty() || !writeQ_.empty() || !inflight_.empty(); }
+
+    // srcfc_dfw hooks (inactive unless configureDfw enables params.enabled).
+    void configureDfw(const srcfc_dfw::Params &p, ICoreNode::LinkGroupFn linkGroupFn);
+    bool dfwEnabled() const { return dfwParams_.enabled; }
+    void dfwTick(fabric::Cycle cycle, fabric::Tick now);
+    void onWriteBeatAcceptedByPort() { pendingWriteBeatsSent_++; }
+    void resetDfwCounters();
+    DfwCoreStats dfwStats() const;
 
   private:
+    struct QueuedOp {
+        MemOp op;
+        std::uint32_t link = 0;
+    };
     struct Inflight {
         MemOp op;
         std::size_t chan;
@@ -66,6 +80,10 @@ class Biu {
     };
     std::size_t channelOf(std::uint64_t addr) const { return (addr / cfg_.rdBursts.front()) & 1; }
     fabric::TxnPtr request(std::uint64_t tag, const Inflight &f, std::uint16_t opcode) const;
+    std::uint64_t emitRead(const MemOp &op, int units, fabric::Tick now);
+    std::uint64_t emitWrite(const MemOp &op, fabric::Tick now, bool countStb);
+    void issueDfwReads(fabric::Tick now);
+    void issueDfwWrites(fabric::Tick now);
 
     const CoreConfig &cfg_;
     const AddressMap &amap_;
@@ -74,10 +92,19 @@ class Biu {
     std::array<std::pair<std::size_t, const fabric::PortInfo *>, 2> chan_{};
     Submit submit_;
     Done done_;
-    std::deque<MemOp> readQ_;
+    std::deque<QueuedOp> readQ_;
+    std::deque<QueuedOp> writeQ_;
     std::unordered_map<std::uint64_t, Inflight> inflight_;
     std::uint64_t nextTag_ = 1; // core-local, so tag % subs spreads over sub-channels
     int readOstd64B_ = 0, readsInFlight_ = 0, stbUsed_ = 0;
+
+    // srcfc_dfw state (unused when dfwParams_.enabled == false)
+    srcfc_dfw::Params dfwParams_{};
+    ICoreNode::LinkGroupFn linkGroupFn_;
+    srcfc_dfw::DfwCore<8> dfwCore_;
+    srcfc_dfw::TxnTable dfwTxn_;
+    DfwCoreStats dfwStats_;
+    std::uint64_t pendingWriteBeatsSent_ = 0;
 };
 
 } // namespace coresim

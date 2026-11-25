@@ -51,6 +51,12 @@ struct Transaction {
     // use it for throttling; the fabric never throttles because of it.
     std::uint8_t cbusy = 0;
 
+    // Independent signal fields for srcfc_dfw (do not interfere with cbusy).
+    static constexpr std::uint8_t kDfwSrcNone = 0;
+    static constexpr std::uint8_t kDfwSrcCocL15 = 3;
+    std::uint8_t dfwLevel = 0; // 0..3 owed-beat level stamped by 3DIO top-side
+    std::uint8_t dfwSrc = 0;   // kDfwSrcCocL15 when served from COC L1.5
+
     // Timestamps in femtoseconds (-1 = not reached).
     Tick created = -1;   // node created it
     Tick injected = -1;  // first flit accepted by the fabric

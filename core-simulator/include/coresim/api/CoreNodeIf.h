@@ -9,6 +9,7 @@
 // the same api/ headers (see CORESIM_DIR in noc-simulator/CMakeLists.txt).
 #include "coresim/api/AddressMap.h"
 #include "coresim/api/CoreParams.h"
+#include "coresim/srcfc/SrcfcDfw.h"
 #include "fabric/Endpoint.h"
 #include "fabric/Stats.h"
 #include <cstdint>
@@ -192,8 +193,57 @@ struct CoreCounters {
     }
 };
 
+// Diagnostic statistics for srcfc_dfw (only written when dfw=on).
+struct DfwCoreStats {
+    std::uint64_t markFlips = 0;
+    std::uint64_t l15Timeouts = 0;
+    std::uint64_t mispredict = 0;
+    std::uint64_t l15Issues = 0;
+    std::uint64_t rdBorrowIssues = 0;
+    std::uint64_t wrBorrowIssues = 0;
+    std::uint64_t poolMismatch = 0;
+    std::uint64_t txnResidual = 0;
+    std::uint64_t closedLinkCycles = 0;
+    std::uint64_t residual = 0;
+    std::uint64_t wqMax = 0;
+    double firstBusyNs = 0.0;
+
+    void merge(const DfwCoreStats &o) {
+        markFlips += o.markFlips;
+        l15Timeouts += o.l15Timeouts;
+        mispredict += o.mispredict;
+        l15Issues += o.l15Issues;
+        rdBorrowIssues += o.rdBorrowIssues;
+        wrBorrowIssues += o.wrBorrowIssues;
+        poolMismatch += o.poolMismatch;
+        txnResidual += o.txnResidual;
+        closedLinkCycles += o.closedLinkCycles;
+        residual += o.residual;
+        if (o.wqMax > wqMax) wqMax = o.wqMax;
+        if (o.firstBusyNs > 0.0 && (firstBusyNs == 0.0 || o.firstBusyNs < firstBusyNs))
+            firstBusyNs = o.firstBusyNs;
+    }
+
+    void write(fabric::Stats &s) const {
+        auto d = [](std::uint64_t v) { return static_cast<double>(v); };
+        s.set("dfwMarkFlips", d(markFlips));
+        s.set("dfwL15Timeouts", d(l15Timeouts));
+        s.set("dfwMispredict", d(mispredict));
+        s.set("dfwL15Issues", d(l15Issues));
+        s.set("dfwRdBorrowIssues", d(rdBorrowIssues));
+        s.set("dfwWrBorrowIssues", d(wrBorrowIssues));
+        s.set("dfwPoolMismatch", d(poolMismatch));
+        s.set("dfwTxnResidual", d(txnResidual));
+        s.set("dfwClosedLinkCycles", d(closedLinkCycles));
+        s.set("dfwResidual", d(residual));
+        s.set("dfwWqMax", d(wqMax));
+        s.set("dfwFirstBusyNs", firstBusyNs);
+    }
+};
+
 class ICoreNode {
   public:
+    using LinkGroupFn = std::function<std::uint32_t(std::uint64_t addr)>;
     virtual ~ICoreNode() = default;
     virtual std::uint32_t coreId() const = 0;
     // True while fewer than task_ostd_num blocks are queued or running.
@@ -206,6 +256,8 @@ class ICoreNode {
     virtual const CoreCounters &counters() const = 0;
     virtual void resetCounters() {}
     virtual void collectStats(fabric::Stats &s, const std::string &prefix) const { counters().write(s, prefix); }
+    virtual void configureDfw(const srcfc_dfw::Params &, LinkGroupFn) {}
+    virtual DfwCoreStats dfwStats() const { return {}; }
 };
 
 // Creates core `coreId`. The returned endpoint must be bound to exactly the

@@ -5,6 +5,7 @@
 #include "fabric/Transaction.h"
 #include <array>
 #include <deque>
+#include <functional>
 #include <string>
 
 namespace fabric {
@@ -56,6 +57,10 @@ class NocPort {
     // destination on the same fabric, used e.g. by multi-port nodes to pick
     // the best egress port. Negative = unreachable.
     virtual double costTo(const GlobalPortId &, Channel) const { return 0; }
+    // Optional callback fired whenever a flit of a locally injected transaction
+    // is accepted by the port's NI (used by srcfc_dfw write-beat tracking).
+    using FlitInjectHook = std::function<void(const Transaction &)>;
+    virtual void setFlitInjectHook(FlitInjectHook) {}
 };
 
 // Helper used by NocPort implementations: one staging register per

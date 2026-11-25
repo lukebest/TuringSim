@@ -57,6 +57,9 @@ struct Flit {
     bool onceSecSwap = false;
     // ---- cbusy (0..3)
     std::uint8_t cbusy = 0;
+    // ---- srcfc_dfw (independent of cbusy)
+    std::uint8_t dfwLevel = 0;
+    std::uint8_t dfwSrc = 0;
 
     bool isSlotReserved() const { return senderTagged || changeRingReserved || staLeaf || dynLeaf; }
 };

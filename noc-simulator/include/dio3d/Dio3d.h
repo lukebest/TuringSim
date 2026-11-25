@@ -1,6 +1,7 @@
 #ifndef DIO3D_DIO3D_H
 #define DIO3D_DIO3D_H
 
+#include "coresim/srcfc/SrcfcDfw.h"
 #include "dio3d/Dio3dConfig.h"
 #include "dio3d/Dio3dPerfCnt.h"
 #include "fabric/DieLink.h"
@@ -40,7 +41,17 @@ class Dio3d : public fabric::DieLink, public fabric::Clocked {
     int transitCycles(Channel ch) const override { return cfg_.transitCycles(ch); }
     double ghz() const override { return cfg_.ghz; }
     void collectStats(fabric::Stats &s) const override;
-    void resetStats() override { perf_ = Dio3dPerfCnt(static_cast<int>(ports_.size())); }
+    void resetStats() override {
+        perf_ = Dio3dPerfCnt(static_cast<int>(ports_.size()));
+        dfwLvHist_.fill(0);
+        dfwOwedMax_ = 0;
+    }
+    void setDfwParams(const srcfc_dfw::Params &p) {
+        dfwParams_ = p;
+        dfwMon_.reset();
+        dfwLvHist_.fill(0);
+        dfwOwedMax_ = 0;
+    }
     std::string detailHeader() const override { return Dio3dPerfCnt::header(); }
     void writeDetail(std::ostream &out) const override;
 
@@ -82,6 +93,10 @@ class Dio3d : public fabric::DieLink, public fabric::Clocked {
     };
     std::vector<Levels> levels_;
     Dio3dPerfCnt perf_;
+    srcfc_dfw::Params dfwParams_{};
+    srcfc_dfw::DioMonitor dfwMon_{};
+    std::array<std::uint64_t, 4> dfwLvHist_{};
+    std::uint32_t dfwOwedMax_ = 0;
 
     void recvChiFlit();
     void sendChiFlit();

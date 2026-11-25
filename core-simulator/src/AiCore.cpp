@@ -1,5 +1,6 @@
 #include "coresim/AiCore.h"
 #include "Utils.h"
+#include "endpoints/Protocol.h"
 #include <stdexcept>
 
 namespace coresim {
@@ -25,6 +26,19 @@ void AiCore::start() {
     biu_.bind({{{lo, &ports_[lo]->info()}, {hi, &ports_[hi]->info()}}},
               [this](TxnPtr t, std::size_t p) { submit(std::move(t), kernel_->now(), p); },
               [this](const MemOp &op, Tick now) { onMemDone(op, now); });
+    if (biu_.dfwEnabled()) {
+        auto hook = [this](const fabric::Transaction &t) {
+            if (t.channel == fabric::Channel::DAT && t.opcode == endpoints::NCBWrData) {
+                auto *info = static_cast<const endpoints::ReqInfo *>(t.payload.get());
+                if (!info || info->kind == endpoints::ReqKind::Write) biu_.onWriteBeatAcceptedByPort();
+            }
+        };
+        ports_[0]->setFlitInjectHook(hook);
+        ports_[1]->setFlitInjectHook(hook);
+        dfwTicker_ = std::make_unique<DfwTicker>(*this);
+        const fabric::ClockDomain dom = kernel_->addDomain("aic_dfw_clk", cfg_.ghz);
+        kernel_->addClocked(dom, dfwTicker_.get());
+    }
 }
 
 bool AiCore::busy() const {

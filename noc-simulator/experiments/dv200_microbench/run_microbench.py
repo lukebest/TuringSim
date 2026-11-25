@@ -17,7 +17,8 @@ REPO_DIR = NOC_DIR.parent
 WORKLOAD_DIR = REPO_DIR / "core-simulator" / "data" / "workloads" / "microbench"
 MEM_DATA_DIR = REPO_DIR / "memory-simulator" / "data"
 CORE_DATA_DIR = REPO_DIR / "core-simulator" / "data"
-SYSTEM_CFG = NOC_DIR / "data" / "dv200" / "system.cfg"
+DEFAULT_CONFIG_DIR = NOC_DIR / "data" / "dv200"
+SYSTEM_CFG = DEFAULT_CONFIG_DIR / "system.cfg"
 DEFAULT_SIM = NOC_DIR / "build" / "simulator"
 
 CASES = [
@@ -54,10 +55,102 @@ def parse_stats_file(path: Path) -> dict[str, float]:
     return out
 
 
+SUMMARY_COLS = [
+    "case", "family", "l15_hit", "status", "sim_ns", "warmup_ns",
+    "rd_MB", "wr_MB", "rd_GBs", "wr_GBs", "tot_GBs",
+    "rd_lat_ns", "wr_lat_ns",
+    "coc_tag_hit", "l2_hit_pct", "dirty_wb", "hbm_rd_MB", "hbm_wr_MB", "ha_cv",
+    "cbusy_stalls", "cbusy_updates", "flowctrl_blocks", "dio_cbusy_marks",
+    "dfw_mark_flips", "dfw_l15_timeouts", "dfw_mispredict", "dfw_l15_issues",
+    "dfw_rd_borrow", "dfw_wr_borrow", "dfw_pool_mismatch", "dfw_txn_residual",
+    "dfw_residual", "dfw_owed_end", "dfw_owed_max",
+    "dfw_lv0", "dfw_lv1", "dfw_lv2", "dfw_lv3",
+    "dfw_closed_cyc", "dfw_wq_max", "dfw_first_busy_ns", "dfw_l15_marked",
+    "wall_s",
+]
+
+
+def summarize_stats(case_name: str, family: str, l15_hit: bool, stats_path: Path, wall_s: float) -> dict[str, object]:
+    st = parse_stats_file(stats_path)
+    sim_ns = st.get("simulatedNs", 0.0)
+    warmup_ns = st.get("warmupNs", 0.0)
+    rd_b = st.get("bytesRead", 0.0)
+    wr_b = st.get("bytesWritten", 0.0)
+    rd_gbs = rd_b / sim_ns if sim_ns > 0 else 0.0
+    wr_gbs = wr_b / sim_ns if sim_ns > 0 else 0.0
+    tot_gbs = (rd_b + wr_b) / sim_ns if sim_ns > 0 else 0.0
+    ha_hit = st.get("haTagHit", 0.0)
+    ha_miss = st.get("haTagMiss", 0.0)
+    ha_tot = ha_hit + ha_miss
+    l2_hit_pct = (100.0 * ha_hit / ha_tot) if ha_tot > 0 else 0.0
+    fc_blocks = sum(int(st.get(f"die{d}_FlowCtrlBlocks", 0.0)) for d in range(1, 7))
+    has_dfw = "dfwPoolMismatch" in st
+
+    row: dict[str, object] = {
+        "case": case_name,
+        "family": family,
+        "l15_hit": int(l15_hit),
+        "status": "OK" if st.get("drained", 0.0) == 1.0 else "TIMEOUT",
+        "sim_ns": round(sim_ns, 1),
+        "warmup_ns": round(warmup_ns, 1),
+        "rd_MB": round(rd_b / (1024 * 1024), 2),
+        "wr_MB": round(wr_b / (1024 * 1024), 2),
+        "rd_GBs": round(rd_gbs, 1),
+        "wr_GBs": round(wr_gbs, 1),
+        "tot_GBs": round(tot_gbs, 1),
+        "rd_lat_ns": round(st.get("averageCoreReadLatencyNs", 0.0), 2),
+        "wr_lat_ns": round(st.get("averageCoreWriteLatencyNs", 0.0), 2),
+        "coc_tag_hit": int(st.get("cocTagHit", 0.0)),
+        "l2_hit_pct": round(l2_hit_pct, 2),
+        "dirty_wb": int(st.get("haDirtyWritebacks", 0.0)),
+        "hbm_rd_MB": round(st.get("haHbmRdBytes", 0.0) / (1024 * 1024), 2),
+        "hbm_wr_MB": round(st.get("haHbmWrBytes", 0.0) / (1024 * 1024), 2),
+        "ha_cv": round(st.get("intlvHaIdCv", 0.0), 4),
+        "cbusy_stalls": int(st.get("throttleStalls", 0.0)),
+        "cbusy_updates": int(st.get("cbusyWindowUpdates", 0.0)),
+        "flowctrl_blocks": fc_blocks,
+        "dio_cbusy_marks": int(st.get("dio3dCbusyMarks", 0.0)),
+        "wall_s": round(wall_s, 2),
+    }
+    if has_dfw:
+        row.update({
+            "dfw_mark_flips": int(st.get("dfwMarkFlips", 0.0)),
+            "dfw_l15_timeouts": int(st.get("dfwL15Timeouts", 0.0)),
+            "dfw_mispredict": int(st.get("dfwMispredict", 0.0)),
+            "dfw_l15_issues": int(st.get("dfwL15Issues", 0.0)),
+            "dfw_rd_borrow": int(st.get("dfwRdBorrowIssues", 0.0)),
+            "dfw_wr_borrow": int(st.get("dfwWrBorrowIssues", 0.0)),
+            "dfw_pool_mismatch": int(st.get("dfwPoolMismatch", 0.0)),
+            "dfw_txn_residual": int(st.get("dfwTxnResidual", 0.0)),
+            "dfw_residual": int(st.get("dfwResidual", 0.0)),
+            "dfw_owed_end": int(st.get("dfwOwedBeatsEnd", 0.0)),
+            "dfw_owed_max": int(st.get("dfwOwedBeatsMax", 0.0)),
+            "dfw_lv0": int(st.get("dfwLvHist0", 0.0)),
+            "dfw_lv1": int(st.get("dfwLvHist1", 0.0)),
+            "dfw_lv2": int(st.get("dfwLvHist2", 0.0)),
+            "dfw_lv3": int(st.get("dfwLvHist3", 0.0)),
+            "dfw_closed_cyc": int(st.get("dfwClosedLinkCycles", 0.0)),
+            "dfw_wq_max": int(st.get("dfwWqMax", 0.0)),
+            "dfw_first_busy_ns": round(st.get("dfwFirstBusyNs", 0.0), 1),
+            "dfw_l15_marked": int(st.get("dfwL15BeatsMarked", 0.0)),
+        })
+    return row
+
+
 def run_one(case_name: str, family: str, l15_hit: bool, args: argparse.Namespace) -> dict[str, object]:
-    case_dir = Path(args.out).resolve() / case_name
+    out_root = Path(args.out).resolve() / args.tag if args.tag else Path(args.out).resolve()
+    case_dir = out_root / case_name
     case_dir.mkdir(parents=True, exist_ok=True)
+    results_dir = case_dir / "results"
+    if getattr(args, "skip_existing", False):
+        existing = sorted(glob.glob(str(results_dir / "statistics_*")))
+        if existing:
+            row = summarize_stats(case_name, family, l15_hit, Path(existing[-1]), 0.0)
+            if row.get("status") == "OK":
+                return row
+
     workload = WORKLOAD_DIR / f"{case_name}.cfg"
+    system_cfg = Path(args.config_dir).resolve() / "system.cfg"
 
     kv = [
         f"workload={workload}",
@@ -80,9 +173,10 @@ def run_one(case_name: str, family: str, l15_hit: bool, args: argparse.Namespace
         kv.extend(args.extra)
 
     cfg_path = case_dir / "config.txt"
-    cfg_path.write_text(f"numRepeats 1\nMultiRing {SYSTEM_CFG}\nCoreProtocol {' '.join(kv)}\n")
-    results_dir = case_dir / "results"
+    cfg_path.write_text(f"numRepeats 1\nMultiRing {system_cfg}\nCoreProtocol {' '.join(kv)}\n")
     results_dir.mkdir(parents=True, exist_ok=True)
+    for old_stat in glob.glob(str(results_dir / "statistics_*")):
+        os.remove(old_stat)
 
     t0 = time.monotonic()
     proc = subprocess.run(
@@ -105,59 +199,33 @@ def run_one(case_name: str, family: str, l15_hit: bool, args: argparse.Namespace
             "wall_s": round(wall_s, 2),
         }
 
-    stats_files = sorted(glob.glob(str(case_dir / "results" / "statistics_*")))
+    stats_files = sorted(glob.glob(str(results_dir / "statistics_*")))
     if not stats_files:
         return {"case": case_name, "family": family, "l15_hit": int(l15_hit), "status": "NO_STATS", "wall_s": round(wall_s, 2)}
 
-    st = parse_stats_file(Path(stats_files[-1]))
-    sim_ns = st.get("simulatedNs", 0.0)
-    warmup_ns = st.get("warmupNs", 0.0)
-    rd_b = st.get("bytesRead", 0.0)
-    wr_b = st.get("bytesWritten", 0.0)
-    rd_gbs = rd_b / sim_ns if sim_ns > 0 else 0.0
-    wr_gbs = wr_b / sim_ns if sim_ns > 0 else 0.0
-    tot_gbs = (rd_b + wr_b) / sim_ns if sim_ns > 0 else 0.0
-    ha_hit = st.get("haTagHit", 0.0)
-    ha_miss = st.get("haTagMiss", 0.0)
-    ha_tot = ha_hit + ha_miss
-    l2_hit_pct = (100.0 * ha_hit / ha_tot) if ha_tot > 0 else 0.0
-
-    return {
-        "case": case_name,
-        "family": family,
-        "l15_hit": int(l15_hit),
-        "status": "OK" if st.get("drained", 0.0) == 1.0 else "TIMEOUT",
-        "sim_ns": round(sim_ns, 1),
-        "warmup_ns": round(warmup_ns, 1),
-        "rd_MB": round(rd_b / (1024 * 1024), 2),
-        "wr_MB": round(wr_b / (1024 * 1024), 2),
-        "rd_GBs": round(rd_gbs, 1),
-        "wr_GBs": round(wr_gbs, 1),
-        "tot_GBs": round(tot_gbs, 1),
-        "coc_tag_hit": int(st.get("cocTagHit", 0.0)),
-        "l2_hit_pct": round(l2_hit_pct, 2),
-        "dirty_wb": int(st.get("haDirtyWritebacks", 0.0)),
-        "hbm_rd_MB": round(st.get("haHbmRdBytes", 0.0) / (1024 * 1024), 2),
-        "hbm_wr_MB": round(st.get("haHbmWrBytes", 0.0) / (1024 * 1024), 2),
-        "ha_cv": round(st.get("intlvHaIdCv", 0.0), 4),
-        "wall_s": round(wall_s, 2),
-    }
+    return summarize_stats(case_name, family, l15_hit, Path(stats_files[-1]), wall_s)
 
 
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--simulator", type=Path, default=DEFAULT_SIM, help="Path to simulator binary")
+    p.add_argument("--config-dir", type=Path, default=DEFAULT_CONFIG_DIR, help="DV200 system config dir containing system.cfg")
     p.add_argument("--out", type=Path, default=EXP_DIR / "out", help="Output directory")
+    p.add_argument("--tag", default="", help="Optional subdirectory tag under --out")
     p.add_argument("--cases", nargs="*", help="Case names to run (default: all 17)")
     p.add_argument("--family", choices=["all", "nz", "aic_access", "nz_v2", "ndnz_v3", "bl"], default="all")
     p.add_argument("--cores", type=int, default=60, help="Number of active AI cores (default: 60)")
     p.add_argument("--max-ns", default="5e7", help="Simulation time limit in ns (default: 5e7)")
     p.add_argument("--jobs", type=int, default=1, help="Parallel simulator processes (default: 1)")
+    p.add_argument("--skip-existing", action="store_true", help="Reuse already drained statistics_* files")
     p.add_argument("--extra", nargs="*", default=[], help="Extra key=value overrides for CoreProtocol")
     args = p.parse_args()
 
     if not args.simulator.exists():
         print(f"ERROR: simulator binary not found at {args.simulator}", file=sys.stderr)
+        return 1
+    if not (args.config_dir / "system.cfg").exists():
+        print(f"ERROR: system.cfg not found under {args.config_dir}", file=sys.stderr)
         return 1
 
     selected = []
@@ -175,7 +243,8 @@ def main() -> int:
         print("ERROR: no matching cases selected", file=sys.stderr)
         return 1
 
-    args.out.mkdir(parents=True, exist_ok=True)
+    out_root = args.out.resolve() / args.tag if args.tag else args.out.resolve()
+    out_root.mkdir(parents=True, exist_ok=True)
     results = []
     if args.jobs <= 1:
         for name, fam, l15 in selected:
@@ -187,14 +256,9 @@ def main() -> int:
             for fut in futs:
                 results.append(fut.result())
 
-    cols = [
-        "case", "family", "l15_hit", "status", "sim_ns", "warmup_ns",
-        "rd_MB", "wr_MB", "rd_GBs", "wr_GBs", "tot_GBs",
-        "coc_tag_hit", "l2_hit_pct", "dirty_wb", "hbm_rd_MB", "hbm_wr_MB", "ha_cv", "wall_s",
-    ]
-    csv_path = args.out / "summary.csv"
+    csv_path = out_root / "summary.csv"
     with csv_path.open("w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=cols, extrasaction="ignore")
+        w = csv.DictWriter(f, fieldnames=SUMMARY_COLS, extrasaction="ignore")
         w.writeheader()
         for r in results:
             w.writerow(r)

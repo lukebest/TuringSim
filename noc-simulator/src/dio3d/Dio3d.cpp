@@ -1,5 +1,6 @@
 #include "dio3d/Dio3d.h"
 #include "Utils.h"
+#include "endpoints/Protocol.h"
 #include <algorithm>
 
 namespace dio3d {
@@ -121,6 +122,14 @@ void Dio3d::recvChiFlit() {
                            << ": rx buffer full, check the credit");
             const int out = portSelect(p.index, f);
             ASSERT(out != p.index && out >= 0 && out < portCount(), "3DIO " << name_ << ": bad target port " << out);
+            if (dfwParams_.enabled && side(p.index) == Top && ch == Channel::REQ &&
+                f.txn->opcode == endpoints::ReadNoSnp) {
+                std::uint32_t bytes = f.txn->sizeBytes;
+                if (auto *info = static_cast<const endpoints::ReqInfo *>(f.txn->payload.get())) bytes = info->size;
+                const std::uint32_t beats = std::max<std::uint32_t>(1, (bytes + 63) / 64);
+                dfwMon_.on_read_req(dfwParams_, beats);
+                dfwOwedMax_ = std::max(dfwOwedMax_, dfwMon_.owed_beats());
+            }
             q.push_back({std::move(f), cyc + cfg_.rxTransLatency[c], cyc, out});
             perf_.onRecv(p.index, ch);
             perf_.peak(p.index, ch, RxBuf, static_cast<int>(q.size()));
@@ -145,6 +154,18 @@ void Dio3d::sendChiFlit() {
                 q.pop_front();
                 poolUsed_[c]--;
                 held_--;
+                if (dfwParams_.enabled && side(p.index) == Top && ch == Channel::DAT &&
+                    e.f.txn->opcode == endpoints::CompData) {
+                    const std::uint32_t beats = std::max<std::uint32_t>(1, (e.f.bytes + 63) / 64);
+                    std::uint32_t maxLv = 0;
+                    for (std::uint32_t b = 0; b < beats; ++b) {
+                        const std::uint32_t lv = dfwMon_.level(dfwParams_);
+                        if (lv > maxLv) maxLv = lv;
+                        dfwLvHist_[std::min<std::uint32_t>(lv, 3)]++;
+                        dfwMon_.on_read_dat();
+                    }
+                    e.f.dfwLevel = static_cast<std::uint8_t>(std::max<std::uint32_t>(e.f.dfwLevel, maxLv));
+                }
                 perf_.onSend(p.index, ch, e.f.bytes, cycle_ - e.recv);
                 p.peer->accept(std::move(e.f), now);
             }
@@ -305,7 +326,16 @@ int Dio3d::portSelect(int in, const LinkFlit &f) {
     return pick;
 }
 
-void Dio3d::collectStats(fabric::Stats &s) const { perf_.collect(s, sides_); }
+void Dio3d::collectStats(fabric::Stats &s) const {
+    perf_.collect(s, sides_);
+    if (dfwParams_.enabled) {
+        s.add("dfwOwedBeatsEnd", static_cast<double>(dfwMon_.owed_beats()));
+        const double prevMax = s.has("dfwOwedBeatsMax") ? s.get("dfwOwedBeatsMax") : 0.0;
+        s.set("dfwOwedBeatsMax", std::max(prevMax, static_cast<double>(dfwOwedMax_)));
+        for (std::size_t lv = 0; lv < 4; ++lv)
+            s.add("dfwLvHist" + std::to_string(lv), static_cast<double>(dfwLvHist_[lv]));
+    }
+}
 
 void Dio3d::writeDetail(std::ostream &out) const {
     std::vector<std::array<Dio3dPerfCnt::Occupancy, kChannelCount>> now(ports_.size());

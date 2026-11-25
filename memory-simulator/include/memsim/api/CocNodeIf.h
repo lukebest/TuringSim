@@ -157,6 +157,8 @@ class ICocNode {
     virtual const CocCounters &counters() const = 0;
     virtual void resetCounters() {}
     virtual void collectStats(fabric::Stats &s, const std::string &prefix) const { counters().write(s, prefix); }
+    virtual void setDfwEnabled(bool) {}
+    virtual std::uint64_t dfwL15BeatsMarked() const { return 0; }
 };
 
 // Creates COC `cocId`. Binding order: first its RING_PORTs (at least one, all

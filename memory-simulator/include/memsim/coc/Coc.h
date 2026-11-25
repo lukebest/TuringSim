@@ -37,7 +37,12 @@ class Coc final : public fabric::TlmEndpoint, public ICocNode, private ICoalesce
     // ICocNode
     std::uint32_t cocId() const override { return id_; }
     const CocCounters &counters() const override { return ctr_; }
-    void resetCounters() override { ctr_ = CocCounters{}; }
+    void resetCounters() override {
+        ctr_ = CocCounters{};
+        dfwL15BeatsMarked_ = 0;
+    }
+    void setDfwEnabled(bool en) override { dfwEnabled_ = en; }
+    std::uint64_t dfwL15BeatsMarked() const override { return dfwL15BeatsMarked_; }
 
     const CocConfig &config() const { return cfg_; }
 
@@ -60,6 +65,8 @@ class Coc final : public fabric::TlmEndpoint, public ICocNode, private ICoalesce
     int die_ = -1;
     std::uint64_t nextReq_ = 0;
     std::uint8_t lastDownCbusy_ = 0;
+    bool dfwEnabled_ = false;
+    std::uint64_t dfwL15BeatsMarked_ = 0;
     fabric::Tick upDatFree_ = 0, downDatFree_ = 0; // DAT throughput per direction
     std::map<std::pair<fabric::GlobalPortId, std::uint64_t>, CocReqPtr> upWrites_; // (core port, tag)
     std::unordered_map<std::uint64_t, DownState> down_;
@@ -74,7 +81,8 @@ class Coc final : public fabric::TlmEndpoint, public ICocNode, private ICoalesce
     void fromHome(const fabric::TxnPtr &t, fabric::Tick now);
     void maybeSendWriteData(DownState &st, fabric::Tick base);
     // Upstream response to `m`; returns its send time.
-    fabric::Tick respond(const CocReq &m, endpoints::Opcode op, fabric::Tick base, std::uint8_t cbusy);
+    fabric::Tick respond(const CocReq &m, endpoints::Opcode op, fabric::Tick base, std::uint8_t cbusy,
+                         std::uint8_t dfwLevel = 0, std::uint8_t dfwSrc = 0);
     std::size_t bestRingPort(const fabric::GlobalPortId &dst) const;
     bool isRingPort(const fabric::GlobalPortId &id) const;
     fabric::Tick edge(fabric::Tick t) const { return (t + period_ - 1) / period_ * period_; }

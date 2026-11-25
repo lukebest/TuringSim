@@ -2,33 +2,44 @@
 #include "FabricProtocol.h"
 #include "coresim/api/CoreNodeIf.h"
 #include "coresim/api/Dispatcher.h"
+#include "dio3d/Dio3d.h"
 #include "endpoints/Endpoints.h"
 #include "graphs/ring/MultiRingFabric.h"
 #include "memsim/api/CocNodeIf.h"
 #include "memsim/api/HaNodeIf.h"
 #include "memsim/api/Interleave.h"
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <iostream>
 #include <sstream>
 
 namespace {
-const std::vector<std::string> kKeys = {"workload", "corecfg", "cores",  "mem",    "memNs", "maxNs",  "mechanisms",
-                                        "gateway",  "detail",  "percore", "coc",   "coccfg", "percoc", "hacfg", "perha", "l2cfg", "hbmcfg", "intlv", "dawcfg"};
+const std::vector<std::string> kKeys = {"workload", "corecfg", "cores",  "mem",    "memNs",  "maxNs",  "mechanisms",
+                                        "gateway",  "detail",  "percore", "coc",   "coccfg", "percoc", "hacfg",
+                                        "perha",    "l2cfg",   "hbmcfg", "intlv",  "dawcfg", "dfw"};
 const std::string kCorePrefix = "core.";
 const std::string kCocPrefix = "coc.";
 const std::string kHaPrefix = "ha.";
 const std::string kL2bPrefix = "l2b.";
 const std::string kHbmPrefix = "hbm.";
 const std::string kDawPrefix = "daw.";
+const std::string kDfwPrefix = "dfw.";
 } // namespace
 
 CoreWorkloadSpec CoreWorkloadSpec::parse(const std::string &text) {
     CoreWorkloadSpec s;
-    s.kv = parseKv(text, kKeys, "CoreProtocol", {kCorePrefix, kCocPrefix, kHaPrefix, kL2bPrefix, kHbmPrefix, kDawPrefix});
+    s.kv = parseKv(text, kKeys, "CoreProtocol",
+                   {kCorePrefix, kCocPrefix, kHaPrefix, kL2bPrefix, kHbmPrefix, kDawPrefix, kDfwPrefix});
     if (!s.kv.count("workload")) throw std::runtime_error("CoreProtocol: missing key 'workload'");
     const std::string coc = s.str("coc", "off");
     if (coc != "on" && coc != "off") throw std::runtime_error("CoreProtocol: coc must be on or off");
+    const std::string dfw = s.str("dfw", "off");
+    if (dfw != "on" && dfw != "off") throw std::runtime_error("CoreProtocol: dfw must be on or off");
+    if (!s.dfwEnabled())
+        for (const auto &e : s.kv)
+            if (e.first.compare(0, kDfwPrefix.size(), kDfwPrefix) == 0)
+                throw std::runtime_error("CoreProtocol: '" + e.first + "' needs dfw=on");
     const std::string intlv = s.str("intlv", "daw");
     if (intlv != "daw" && intlv != "modulo") throw std::runtime_error("CoreProtocol: intlv must be daw or modulo");
     if (!s.dawEnabled())
@@ -50,6 +61,68 @@ CoreWorkloadSpec CoreWorkloadSpec::parse(const std::string &text) {
 bool CoreWorkloadSpec::cocEnabled() const { return str("coc", "off") == "on"; }
 
 bool CoreWorkloadSpec::dawEnabled() const { return str("intlv", "daw") == "daw"; }
+
+bool CoreWorkloadSpec::dfwEnabled() const { return str("dfw", "off") == "on"; }
+
+srcfc_dfw::Params CoreWorkloadSpec::dfwParams(double coreGHz) const {
+    srcfc_dfw::Params p{};
+    if (!dfwEnabled()) return p;
+    // v3 defaults (wq_at_dbid=true for MoonSim DBID writes; lpred=2, ltmo=64ns, ltmode=1, lsize=2).
+    p.enabled = true;
+    p.wq_at_dbid = true;
+    p.mark_reset_l15 = true;
+    p.hold_div = std::max<std::uint32_t>(1, static_cast<std::uint32_t>(std::llround(32.0 * coreGHz)));
+    p.ltmo_cycles = static_cast<std::uint32_t>(std::llround(64.0 * coreGHz));
+    p.ltmode = 1;
+    p.lsize = 2;
+    auto parseU32 = [&](const std::string &k, const std::string &v) -> std::uint32_t {
+        try {
+            const long long x = std::stoll(v);
+            if (x < 0) throw std::runtime_error("negative");
+            return static_cast<std::uint32_t>(x);
+        } catch (const std::exception &) {
+            throw std::runtime_error("CoreProtocol: bad dfw." + k + " value: " + v);
+        }
+    };
+    for (const auto &e : kv) {
+        if (e.first.compare(0, kDfwPrefix.size(), kDfwPrefix) != 0) continue;
+        const std::string k = e.first.substr(kDfwPrefix.size());
+        const std::string &v = e.second;
+        if (k == "priv") p.priv = parseU32(k, v);
+        else if (k == "pool") p.pool = parseU32(k, v);
+        else if (k == "gate") p.gate = parseU32(k, v);
+        else if (k == "hold") p.hold = parseU32(k, v);
+        else if (k == "hold_div") p.hold_div = std::max<std::uint32_t>(1, parseU32(k, v));
+        else if (k == "t1") p.t1 = parseU32(k, v);
+        else if (k == "t2") p.t2 = parseU32(k, v);
+        else if (k == "t3") p.t3 = parseU32(k, v);
+        else if (k == "wwin") p.wwin = parseU32(k, v);
+        else if (k == "wtot") p.wtot = parseU32(k, v);
+        else if (k == "wbusy") p.wbusy = parseU32(k, v);
+        else if (k == "wq_at_dbid") p.wq_at_dbid = (parseU32(k, v) != 0);
+        else if (k == "lwin") p.lwin = parseU32(k, v);
+        else if (k == "lfloor") p.lfloor = parseU32(k, v);
+        else if (k == "lpool") p.lpool = parseU32(k, v);
+        else if (k == "lpred") {
+            const std::uint32_t lp = parseU32(k, v);
+            if (lp == 1) p.mark_reset_l15 = false;
+            else if (lp == 2) p.mark_reset_l15 = true;
+            else throw std::runtime_error("CoreProtocol: dfw.lpred must be 1 or 2, got " + v);
+        } else if (k == "ltmo") {
+            try {
+                const double ns = std::stod(v);
+                p.ltmo_cycles = ns > 0.0 ? static_cast<std::uint32_t>(std::llround(ns * coreGHz)) : 0u;
+            } catch (const std::exception &) {
+                throw std::runtime_error("CoreProtocol: bad dfw.ltmo value: " + v);
+            }
+        } else if (k == "ltmo_cycles") p.ltmo_cycles = parseU32(k, v);
+        else if (k == "ltmode") p.ltmode = parseU32(k, v);
+        else if (k == "lsize") p.lsize = parseU32(k, v);
+        else if (k == "lookahead") p.lookahead = std::max<std::uint32_t>(1, parseU32(k, v));
+        else throw std::runtime_error("CoreProtocol: unknown dfw parameter: dfw." + k);
+    }
+    return p;
+}
 
 memsim::MemParams CoreWorkloadSpec::dawParams() const {
     memsim::MemParams p;
@@ -136,6 +209,12 @@ std::string CoreWorkloadSpec::tag() const {
             if (e.first.compare(0, kCocPrefix.size(), kCocPrefix) == 0)
                 os << "_" << e.first.substr(kCocPrefix.size()) << e.second;
     }
+    if (dfwEnabled()) {
+        os << "_dfw";
+        for (const auto &e : kv)
+            if (e.first.compare(0, kDfwPrefix.size(), kDfwPrefix) == 0)
+                os << "_dfw-" << e.first.substr(kDfwPrefix.size()) << e.second;
+    }
     std::string s = os.str();
     for (char &c : s)
         if (c == ',' || c == '/' || c == ' ' || c == '=') c = '-';
@@ -198,6 +277,34 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
     std::map<fabric::GlobalPortId, std::uint32_t> haIndex;
     for (std::size_t i = 0; i < mems.size(); i++) haIndex[mems[i]] = static_cast<std::uint32_t>(i);
 
+    const srcfc_dfw::Params dfw = spec.dfwParams(params.num("core_ghz", 1.5));
+    if (dfw.enabled) {
+        for (const auto &lnk : mrf->links()) {
+            if (auto *dio = dynamic_cast<dio3d::Dio3d *>(lnk.get())) dio->setDfwParams(dfw);
+        }
+    }
+    auto makeLinkGroupFn = [&](int coreDie) -> coresim::ICoreNode::LinkGroupFn {
+        const int memDie = mems.front().die;
+        std::size_t nLinks = 8;
+        if (coreDie != memDie) {
+            const auto &gws = mrf->gateways(coreDie, memDie);
+            std::vector<const fabric::DieLink *> uniq;
+            for (const ring::Bridge *g : gws) {
+                const fabric::DieLink *l = &g->gateway()->link();
+                if (std::find(uniq.begin(), uniq.end(), l) == uniq.end()) uniq.push_back(l);
+            }
+            if (!uniq.empty()) nLinks = uniq.size();
+        }
+        const bool useDaw = spec.dawEnabled();
+        return [useDaw, intlv, mems, granule, nLinks](std::uint64_t addr) -> std::uint32_t {
+            const std::size_t idx = useDaw ? (static_cast<std::size_t>(intlv->daw(addr).haId) % mems.size())
+                                           : static_cast<std::size_t>((addr / granule) % mems.size());
+            const fabric::GlobalPortId &dst = mems[idx];
+            const std::size_t g = (dst.port + static_cast<std::uint32_t>(dst.die) * 7u) % nLinks;
+            return static_cast<std::uint32_t>(g % 8u);
+        };
+    };
+
     NodeSet nodes(fab);
     std::vector<coresim::ICoreNode *> coreNodes;
     for (std::size_t i = 0; i < cores.size(); i++) {
@@ -205,6 +312,7 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
         auto &e = nodes.adopt(coresim::createCoreNode(params, static_cast<std::uint32_t>(i), amap, &cn));
         nodes.bind(e, *cores[i][0]);
         nodes.bind(e, *cores[i][1]);
+        if (dfw.enabled) cn->configureDfw(dfw, makeLinkGroupFn(cores[i][0]->info().id.die));
         coreNodes.push_back(cn);
     }
     const std::string mem = spec.str("mem", "tlm");
@@ -237,6 +345,7 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
             auto &e = nodes.adopt(memsim::createCocNode(cp, static_cast<std::uint32_t>(cocNodes.size()), &cn, intlv));
             for (std::uint32_t p : l.ports[l.topSide]) nodes.bind(e, *fab.port(fabric::GlobalPortId{die, p}));
             nodes.bind(e, *fab.port(fabric::GlobalPortId{die, *l.ioPort}));
+            if (dfw.enabled) cn->setDfwEnabled(true);
             cocNodes.push_back(cn);
         }
         if (cocNodes.empty())
@@ -312,6 +421,14 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
     if (intlv) intlvCtr->write(s, "intlv");
     s.set("inFlightAtEnd", static_cast<double>(fab.inFlight()));
     fab.collectStats(s);
+    if (dfw.enabled) {
+        coresim::DfwCoreStats dfwTotal;
+        for (auto *c : coreNodes) dfwTotal.merge(c->dfwStats());
+        dfwTotal.write(s);
+        std::uint64_t l15Marked = 0;
+        for (auto *c : cocNodes) l15Marked += c->dfwL15BeatsMarked();
+        s.set("dfwL15BeatsMarked", static_cast<double>(l15Marked));
+    }
     if (spec.num("percore", 0) != 0)
         for (auto *c : coreNodes) c->collectStats(s, "core" + std::to_string(c->coreId()) + "_");
     if (spec.num("percoc", 0) != 0)

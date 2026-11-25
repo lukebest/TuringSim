@@ -131,7 +131,9 @@ void Coc::requestIn(const TxnPtr &t, Tick now) {
     if (cfg_.tagEnable && cfg_.tagAlwaysHit && r->kind == CocKind::Read) {
         ctr_.tagHit++;
         const Tick readyAt = edge(now) + lat(cfg_.rxReqLat + cfg_.cacheRdLat);
-        const Tick at = respond(*r, endpoints::CompData, readyAt, 0);
+        const std::uint8_t src = dfwEnabled_ ? fabric::Transaction::kDfwSrcCocL15 : 0;
+        const Tick at = respond(*r, endpoints::CompData, readyAt, 0, 0, src);
+        if (dfwEnabled_) dfwL15BeatsMarked_ += std::max<std::uint32_t>(1, (r->size + 63) / 64);
         ctr_.readResidencyNs.add(fabric::ticksToNs(at - r->arrived));
         return;
     }
@@ -161,7 +163,8 @@ Tick Coc::datSlot(Tick &freeAt, Tick base, std::uint32_t bytes) const {
     return start;
 }
 
-Tick Coc::respond(const CocReq &m, Opcode op, Tick base, std::uint8_t cbusy) {
+Tick Coc::respond(const CocReq &m, Opcode op, Tick base, std::uint8_t cbusy, std::uint8_t dfwLevel,
+                  std::uint8_t dfwSrc) {
     const auto p = static_cast<std::size_t>(m.ringPort);
     const fabric::PortInfo &pi = ports_[p]->info();
     TxnPtr r;
@@ -177,6 +180,8 @@ Tick Coc::respond(const CocReq &m, Opcode op, Tick base, std::uint8_t cbusy) {
         at = edge(base) + lat(cfg_.txRspLat);
     }
     r->cbusy = cbusy;
+    r->dfwLevel = dfwLevel;
+    r->dfwSrc = dfwSrc;
     ctr_.ringTx[fabric::idx(r->channel)]++;
     submit(std::move(r), at, p);
     return at;
@@ -252,7 +257,8 @@ void Coc::fromHome(const TxnPtr &t, Tick now) {
     const Opcode want = d.kind == CocKind::Read || d.kind == CocKind::AtomicLoad ? endpoints::CompData : endpoints::Comp;
     ASSERT(t->opcode == want, name() << ": downstream request " << d.id << " completed by opcode " << t->opcode);
     for (const CocReqPtr &m : d.members) {
-        const Tick at = respond(*m, want, base, t->cbusy);
+        const std::uint8_t dlv = dfwEnabled_ ? t->dfwLevel : 0;
+        const Tick at = respond(*m, want, base, t->cbusy, dlv, 0);
         (isRead(m->kind) ? ctr_.readResidencyNs : ctr_.writeResidencyNs).add(fabric::ticksToNs(at - m->arrived));
     }
     const std::uint64_t id = d.id;

@@ -82,6 +82,7 @@ int LinkGateway::credits(Channel ch, int sub) const { return std::max(0, kInFlit
 void LinkGateway::accept(fabric::LinkFlit f, fabric::Tick) {
     fabric::Transaction &t = *f.txn;
     t.cbusy = std::max(t.cbusy, f.cbusy);
+    t.dfwLevel = std::max(t.dfwLevel, f.dfwLevel);
     if (f.total > 1) {
         auto it = arrived_.find(&t);
         if (it == arrived_.end()) it = arrived_.emplace(&t, 0).first;

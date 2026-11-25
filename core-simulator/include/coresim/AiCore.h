@@ -42,7 +42,10 @@ class AiCore : public fabric::TlmEndpoint, public ICoreNode {
     void resetCounters() override {
         ctr_ = CoreCounters{};
         trace_.clear();
+        biu_.resetDfwCounters();
     }
+    void configureDfw(const srcfc_dfw::Params &p, LinkGroupFn fn) override { biu_.configureDfw(p, std::move(fn)); }
+    DfwCoreStats dfwStats() const override { return biu_.dfwStats(); }
 
     const CoreConfig &config() const { return cfg_; }
     fabric::Tick period() const { return period_; }
@@ -77,6 +80,15 @@ class AiCore : public fabric::TlmEndpoint, public ICoreNode {
         bool ended = false;
     };
 
+    class DfwTicker : public fabric::Clocked {
+      public:
+        explicit DfwTicker(AiCore &owner) : owner_(owner) {}
+        void evaluate(fabric::Cycle cycle) override { owner_.biu_.dfwTick(cycle, owner_.kernel_->now()); }
+
+      private:
+        AiCore &owner_;
+    };
+
     fabric::Tick alignUp(fabric::Tick t) const { return (t + period_ - 1) / period_ * period_; }
     // Run `done` after `cycles` core cycles, starting on the next core edge.
     void runFor(std::int64_t cycles, std::function<void()> done);
@@ -93,6 +105,7 @@ class AiCore : public fabric::TlmEndpoint, public ICoreNode {
     AddressMap amap_;
     CoreCounters ctr_;
     Biu biu_;
+    std::unique_ptr<DfwTicker> dfwTicker_;
     std::function<void(const BlockEnd &)> onEnd_;
 
     std::deque<BlockDispatch> mailbox_;

@@ -158,6 +158,8 @@ void Bridge::inject(std::int64_t cycle) {
             f->routeSelect = a.route->selectId;
             f->routerLevel = 0;
             f->localPort = a.localPort;
+            f->dfwLevel = a.txn->dfwLevel;
+            f->dfwSrc = a.txn->dfwSrc;
             const int leg = pickNi(f, ch, sub);
             NetworkInterface *ni = nis[leg][ch][sub];
             if (ni->creditNum() <= 0) {
@@ -165,6 +167,7 @@ void Bridge::inject(std::int64_t cycle) {
                 continue;
             }
             ni->pushFlitToIn(f, cycle);
+            if (flitInjectHook_) flitInjectHook_(*a.txn);
             if (++a.next == a.total) {
                 a.txn.reset();
                 txnsInjected++;
@@ -175,53 +178,62 @@ void Bridge::inject(std::int64_t cycle) {
 
 void Bridge::drain(std::int64_t cycle) {
     const fabric::Tick now = die_.now();
-    const int credits = static_cast<int>(kOutCap) - static_cast<int>(std::max(ready_.size(), toLink_.size()));
-    for (auto &leg : nis)
-        for (int ch = 0; ch < fabric::kChannelCount; ch++)
+    // Keep ready_ / toLink_ queues and deviceCredits isolated per CHI channel
+    // (REQ/RSP/SNP/DAT) so backpressure on REQ (e.g. full HA/COC lock table)
+    // cannot head-of-line block DAT (NCBWrData) or RSP delivery.
+    for (int ch = 0; ch < fabric::kChannelCount; ch++) {
+        auto &rq = ready_[ch];
+        auto &tq = toLink_[ch];
+        const int credits = static_cast<int>(kOutCap) - static_cast<int>(std::max(rq.size(), tq.size()));
+        for (auto &leg : nis)
             for (NetworkInterface *ni : leg[ch]) {
                 ni->deviceCredits = std::max(0, credits);
-                if (ready_.size() >= kOutCap || toLink_.size() >= kOutCap) continue;
+                if (rq.size() >= kOutCap || tq.size() >= kOutCap) continue;
                 Flit *f = ni->getFlitFromOut(cycle, die_.mech);
                 if (!f) continue;
                 fabric::Transaction *t = f->txn;
                 ASSERT(t, "placeholder flit reached a device bridge");
                 t->cbusy = std::max(t->cbusy, f->cbusy);
+                t->dfwLevel = std::max(t->dfwLevel, f->dfwLevel);
+                if (f->dfwSrc != fabric::Transaction::kDfwSrcCocL15) t->dfwSrc = 0;
                 die_.pool.release(f);
                 InFlight &st = die_.inflight(t);
                 if (++st.arrived < st.total) continue;
                 TxnPtr done = st.txn;
                 die_.retire(t);
-                if (done->dst.die == die_.def.id || (sink_ && sink_->takesTransit())) ready_.push_back(std::move(done));
-                else toLink_.push_back(std::move(done));
+                if (done->dst.die == die_.def.id || (sink_ && sink_->takesTransit())) rq.push_back(std::move(done));
+                else tq.push_back(std::move(done));
             }
-    while (!ready_.empty()) {
-        TxnPtr &t = ready_.front();
-        if (sink_ && !sink_->canAccept(*t)) break;
-        t->delivered = now;
-        TxnPtr out = std::move(t);
-        ready_.pop_front();
-        txnsDelivered++;
-        die_.fabric.onDelivered(*out);
-        if (sink_) sink_->deliver(std::move(out), now);
-    }
-    while (!toLink_.empty()) {
-        ASSERT(gateway_, "transaction for die " << toLink_.front()->dst.die << " reached port " << info_.name
-                                               << " which is not a die gateway");
-        if (!gateway_->canTake(*toLink_.front())) break;
-        toLink_.front()->dieCrossings++;
-        gateway_->take(std::move(toLink_.front()));
-        toLink_.pop_front();
-        txnsForwarded++;
+        while (!rq.empty()) {
+            TxnPtr &t = rq.front();
+            if (sink_ && !sink_->canAccept(*t)) break;
+            t->delivered = now;
+            TxnPtr out = std::move(t);
+            rq.pop_front();
+            txnsDelivered++;
+            die_.fabric.onDelivered(*out);
+            if (sink_) sink_->deliver(std::move(out), now);
+        }
+        while (!tq.empty()) {
+            ASSERT(gateway_, "transaction for die " << tq.front()->dst.die << " reached port " << info_.name
+                                                   << " which is not a die gateway");
+            if (!gateway_->canTake(*tq.front())) break;
+            tq.front()->dieCrossings++;
+            gateway_->take(std::move(tq.front()));
+            tq.pop_front();
+            txnsForwarded++;
+        }
     }
 }
 
 bool Bridge::idle() const {
-    if (!ready_.empty() || !toLink_.empty()) return false;
-    for (int ch = 0; ch < fabric::kChannelCount; ch++)
+    for (int ch = 0; ch < fabric::kChannelCount; ch++) {
+        if (!ready_[ch].empty() || !toLink_[ch].empty()) return false;
         for (int sub = 0; sub < kMaxSub; sub++)
             if (active_[ch][sub].txn || !fwdIn_[ch][sub].empty() ||
                 !stage_.empty(static_cast<Channel>(ch), sub))
                 return false;
+    }
     return true;
 }
 

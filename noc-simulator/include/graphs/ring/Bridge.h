@@ -29,6 +29,7 @@ class Bridge : public fabric::NocPort {
     bool send(fabric::TxnPtr txn) override;
     void bindSink(fabric::PortSink *sink) override { sink_ = sink; }
     double costTo(const fabric::GlobalPortId &dst, fabric::Channel ch) const override;
+    void setFlitInjectHook(fabric::NocPort::FlitInjectHook h) override { flitInjectHook_ = std::move(h); }
 
     // Gateway wiring (one link port per gateway bridge).
     void setGateway(LinkGateway *gw) { gateway_ = gw; }
@@ -66,9 +67,10 @@ class Bridge : public fabric::NocPort {
     std::array<std::array<std::deque<fabric::TxnPtr>, kMaxSub>, fabric::kChannelCount> fwdIn_;
     std::array<std::array<bool, kMaxSub>, fabric::kChannelCount> lastWasFwd_{};
     std::array<std::array<int, kMaxSub>, fabric::kChannelCount> niRR_{};
-    std::deque<fabric::TxnPtr> ready_;    // complete, waiting for the sink
-    std::deque<fabric::TxnPtr> toLink_;   // complete, waiting for the gateway
+    std::array<std::deque<fabric::TxnPtr>, fabric::kChannelCount> ready_;  // per-channel complete, waiting for sink
+    std::array<std::deque<fabric::TxnPtr>, fabric::kChannelCount> toLink_; // per-channel complete, waiting for gateway
     LinkGateway *gateway_ = nullptr;
+    fabric::NocPort::FlitInjectHook flitInjectHook_;
 
     bool startNext(int ch, int sub, std::int64_t cycle);
     int pickNi(Flit *f, int ch, int sub);

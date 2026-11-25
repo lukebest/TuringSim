@@ -3,6 +3,7 @@
 
 #include "coresim/api/CoreParams.h"
 #include "coresim/api/TaskTable.h"
+#include "coresim/srcfc/SrcfcDfw.h"
 #include "fabric/Fabric.h"
 #include "fabric/Stats.h"
 #include "memsim/api/MemParams.h"
@@ -66,6 +67,9 @@ struct CoreWorkloadSpec {
     bool dawEnabled() const;
     // DAW parameters: dawcfg file (if any) plus daw.<key> overrides.
     memsim::MemParams dawParams() const;
+    bool dfwEnabled() const;
+    // srcfc_dfw parameters (v3 defaults when dfw=on) plus dfw.<key> overrides.
+    srcfc_dfw::Params dfwParams(double coreGHz) const;
     std::string tag() const;
 };
 

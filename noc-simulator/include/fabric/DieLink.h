@@ -17,7 +17,8 @@ struct LinkFlit {
     TxnPtr txn;
     std::uint32_t seq = 0, total = 1;
     std::uint32_t bytes = 0;
-    std::uint8_t cbusy = 0; // 0..3, raised by the link, never lowered
+    std::uint8_t cbusy = 0;    // 0..3, raised by the link, never lowered
+    std::uint8_t dfwLevel = 0; // 0..3, independent srcfc_dfw level from 3DIO DioMonitor
 };
 
 // NoC side of one link port (implemented by the fabric). Only called from
