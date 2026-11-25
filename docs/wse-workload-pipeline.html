@@ -1,0 +1,1517 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>WSE Workload Generator — 框架、输入、生成流程与下游消费</title>
+<style>
+  :root{
+    --bg:#f8fafc; --card:#ffffff; --text:#0f172a; --muted:#64748b; --border:#e2e8f0;
+    --in:#475569;  --in-bg:#f1f5f9;  --in-bd:#cbd5e1;
+    --s1:#1d4ed8;  --s1-bg:#eff6ff;  --s1-bd:#bfdbfe;
+    --s2:#6d28d9;  --s2-bg:#f5f3ff;  --s2-bd:#ddd6fe;
+    --dn:#047857;  --dn-bg:#ecfdf5;  --dn-bd:#a7f3d0;
+    --co:#b45309;  --co-bg:#fffbeb;  --co-bd:#fde68a;
+    --bad:#b91c1c;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0; padding:28px 28px 80px; background:var(--bg); color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Noto Sans CJK SC","Source Han Sans SC",sans-serif;
+    line-height:1.62; font-size:14px;
+  }
+  .container{max-width:1220px;margin:0 auto;}
+  h1{margin:0 0 6px;font-size:26px;letter-spacing:-0.01em;}
+  h2{margin:44px 0 14px;font-size:19px;border-bottom:2px solid #cbd5e1;padding-bottom:7px;scroll-margin-top:16px;}
+  h3{margin:26px 0 10px;font-size:15px;color:#1e293b;}
+  h4{margin:18px 0 8px;font-size:13.5px;color:#334155;}
+  p{margin:0 0 12px;}
+  .subtitle{color:var(--muted);margin-bottom:18px;font-size:13px;}
+  .pills{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:20px;}
+  .pill{padding:4px 10px;border-radius:999px;font-size:12px;font-weight:600;background:#e2e8f0;color:#334155;}
+  .pill.s1{background:var(--s1-bg);color:var(--s1);}
+  .pill.s2{background:var(--s2-bg);color:var(--s2);}
+  .pill.dn{background:var(--dn-bg);color:var(--dn);}
+  .pill.co{background:var(--co-bg);color:var(--co);}
+  code{font-family:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;font-size:12.5px;background:#f1f5f9;padding:1px 5px;border-radius:4px;}
+  pre.code{
+    font-family:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+    font-size:12.2px;line-height:1.55;background:#0f172a;color:#e2e8f0;
+    padding:13px 15px;border-radius:8px;overflow-x:auto;margin:10px 0 14px;
+  }
+  pre.code .c{color:#94a3b8;}
+  pre.code .k{color:#7dd3fc;}
+  pre.code .u{color:#fbbf24;}
+  pre.light{background:#f8fafc;color:#0f172a;border:1px solid var(--border);}
+  pre.light .c{color:#94a3b8;}
+  pre.light .u{color:#b45309;}
+  .tw{overflow-x:auto;margin:10px 0 16px;border:1px solid var(--border);border-radius:8px;background:var(--card);}
+  table{border-collapse:collapse;width:100%;font-size:13px;}
+  th,td{padding:7px 11px;text-align:left;border-bottom:1px solid var(--border);vertical-align:top;}
+  th{background:#f8fafc;font-weight:600;color:#334155;white-space:nowrap;}
+  tr:last-child td{border-bottom:none;}
+  td code{white-space:nowrap;}
+  figure{margin:16px 0 22px;padding:14px 14px 8px;background:var(--card);border:1px solid var(--border);border-radius:10px;}
+  figure svg{display:block;width:100%;height:auto;max-width:100%;}
+  figcaption{font-size:12.2px;color:var(--muted);margin-top:8px;padding-top:6px;border-top:1px dashed var(--border);}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px;}
+  .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;}
+  @media (max-width:880px){.grid2,.grid3{grid-template-columns:1fr;}}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:13px 15px;}
+  .card h4{margin-top:0;}
+  .card.in{border-left:4px solid var(--in);}
+  .card.s1{border-left:4px solid var(--s1);}
+  .card.s2{border-left:4px solid var(--s2);}
+  .card.dn{border-left:4px solid var(--dn);}
+  .card.co{border-left:4px solid var(--co);}
+  .callout{border-radius:8px;padding:11px 14px;margin:14px 0;font-size:13px;border:1px solid;}
+  .callout.note{background:var(--s1-bg);border-color:var(--s1-bd);}
+  .callout.warn{background:var(--co-bg);border-color:var(--co-bd);}
+  .callout.key{background:var(--dn-bg);border-color:var(--dn-bd);}
+  .callout b{font-weight:700;}
+  .toc{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px;margin:16px 0 8px;}
+  .toc a{display:block;padding:8px 12px;background:var(--card);border:1px solid var(--border);border-radius:7px;color:#334155;text-decoration:none;font-size:13px;}
+  .toc a:hover{border-color:#94a3b8;background:#f8fafc;}
+  .toc a span{color:var(--muted);font-weight:600;margin-right:6px;font-size:12px;}
+  .tldr{background:linear-gradient(180deg,#eff6ff,#ffffff);border:1px solid var(--s1-bd);border-radius:10px;padding:16px 18px;margin:16px 0 22px;}
+  .tldr ul{margin:6px 0 0;padding-left:20px;}
+  .tldr li{margin-bottom:6px;}
+  .foot{margin-top:48px;padding-top:14px;border-top:1px solid var(--border);color:var(--muted);font-size:12px;}
+  .nowrap{white-space:nowrap;}
+  .small{font-size:12.3px;color:var(--muted);}
+  .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;}
+</style>
+</head>
+<body>
+<div class="container">
+
+<h1>WSE Workload Generator — 框架、输入、生成流程与下游消费</h1>
+<div class="subtitle">
+  以 <code>wse-workload-generator/</code> 为主线，说明「输入是什么 → 输入如何变成输出 → 输出是什么 → 输出如何进入 simulator」。
+  文中所有格式、路径、函数名均取自本仓库源码；<code>core-simulator/</code> 是后加且不兼容的一条独立通路，仅在末尾做简短对照。
+</div>
+<div class="pills">
+  <span class="pill">Python 3 · 符号化成本模型</span>
+  <span class="pill s1">Stage 1 节点级</span>
+  <span class="pill s2">Stage 2 Core 级</span>
+  <span class="pill dn">integration 适配器</span>
+  <span class="pill dn">TraceProtocol</span>
+  <span class="pill co">core-simulator（旁路，不兼容）</span>
+</div>
+
+<div class="tldr">
+  <b>一句话结论</b>：wse-workload-generator 不是「跑模型」，而是一个<strong>符号化成本模型</strong> ——
+  它从模型 JSON 重新推导出 LLM 的算子结构，先算出「每个节点每种算子多少 MAC / 多少字节 / 多少网络流量」，
+  再把这些算子切块、落到 wafer 的 core 和 memory bank 上，产出一份<strong>不带时间戳</strong>的指令流；
+  真正的时间（延迟、排队、偏转）由下游 NoC 仿真器在消费这份指令流的依赖 DAG 时才产生。
+  <ul>
+    <li><b>输入</b>：4 份 JSON（模型结构、系统并行度、tile 尺寸、专家路由经验分布）+ 一组 CLI 标量。<span class="mono">没有任何权重、没有 ONNX/PyTorch/MLIR。</span></li>
+    <li><b>生成</b>：两段式 —— 节点级把模型拆成 per-rank 的算子表（带成本三元组与张量依赖），Core 级把每个算子按 tile 展开成 <code>READ/WRITE/GEMM/COPY/MULTICAST/BARRIER</code> 指令。</li>
+    <li><b>输出</b>：<code>nodes/*.csv</code>（成本表）、<code>graph/*.csv</code>（张量 DAG）、<code>traces/**/core_*.csv</code>（每核指令流）、<code>footprint.json</code>。</li>
+    <li><b>下游</b>：<code>integration/</code> 把指令流翻译成 <code>OP/DEP</code> 依赖 DAG，<code>noc-simulator</code> 的 <code>TraceProtocol</code> 按「前驱全部完成才发射」闭环执行，产出周期数、包延迟、偏转计数。</li>
+  </ul>
+</div>
+
+<div class="toc">
+  <a href="#overview"><span>0</span>端到端总览与两条通路</a>
+  <a href="#input"><span>1</span>输入是什么</a>
+  <a href="#transform"><span>2</span>输入如何变成输出（核心）</a>
+  <a href="#stage1"><span>3</span>Stage 1：节点级生成过程</a>
+  <a href="#out1"><span>4</span>Stage 1 的输出格式</a>
+  <a href="#stage2"><span>5</span>Stage 2：Core 级生成过程</a>
+  <a href="#out2"><span>6</span>Stage 2 的输出格式</a>
+  <a href="#adapter"><span>7</span>输出如何进入 simulator（适配器）</a>
+  <a href="#protocol"><span>8</span>TraceProtocol 如何执行 DAG</a>
+  <a href="#run"><span>9</span>一键流程与手工三段</a>
+  <a href="#bounds"><span>10</span>边界、限制与 core-simulator 对照</a>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="overview">0. 端到端总览与两条通路</h2>
+
+<p>
+整个仓库里存在<strong>两条互不相通的工作负载通路</strong>。搞清这一点，后面的细节才不会串线：
+通路 A 是本文主角（workload generator → 适配器 → <code>TraceProtocol</code>），
+通路 B 是后来加入的 DV200 microbench 通路（手写 <code>core-simulator/data/workloads/*.cfg</code> → <code>CoreProtocol</code>）。
+两者都跑在同一个 <code>noc-simulator</code> 可执行文件里，但用的协议、拓扑和输入抽象完全不同。
+</p>
+
+<figure>
+<svg viewBox="0 0 1180 470" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system,'PingFang SC','Noto Sans CJK SC',sans-serif">
+  <defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b"/>
+    </marker>
+    <marker id="ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#047857"/>
+    </marker>
+  </defs>
+
+  <!-- column headers -->
+  <text x="105" y="26" font-size="12" font-weight="700" fill="#475569" text-anchor="middle">输入</text>
+  <text x="320" y="26" font-size="12" font-weight="700" fill="#1d4ed8" text-anchor="middle">Stage 1 · 节点级</text>
+  <text x="545" y="26" font-size="12" font-weight="700" fill="#6d28d9" text-anchor="middle">Stage 2 · Core 级</text>
+  <text x="775" y="26" font-size="12" font-weight="700" fill="#047857" text-anchor="middle">integration 适配</text>
+  <text x="1010" y="26" font-size="12" font-weight="700" fill="#047857" text-anchor="middle">noc-simulator</text>
+
+  <!-- input stack -->
+  <rect x="20" y="44" width="170" height="34" rx="6" fill="#f1f5f9" stroke="#cbd5e1"/>
+  <text x="105" y="65" font-size="11.5" fill="#334155" text-anchor="middle">model_config.json（HF 结构）</text>
+  <rect x="20" y="84" width="170" height="34" rx="6" fill="#f1f5f9" stroke="#cbd5e1"/>
+  <text x="105" y="105" font-size="11.5" fill="#334155" text-anchor="middle">system.json（并行度/网格）</text>
+  <rect x="20" y="124" width="170" height="34" rx="6" fill="#f1f5f9" stroke="#cbd5e1"/>
+  <text x="105" y="145" font-size="11.5" fill="#334155" text-anchor="middle">tiling.json（tile 尺寸）</text>
+  <rect x="20" y="164" width="170" height="34" rx="6" fill="#f1f5f9" stroke="#cbd5e1"/>
+  <text x="105" y="185" font-size="11.5" fill="#334155" text-anchor="middle">bincounts.json（路由分布）</text>
+  <rect x="20" y="204" width="170" height="34" rx="6" fill="#f1f5f9" stroke="#cbd5e1"/>
+  <text x="105" y="225" font-size="11.5" fill="#334155" text-anchor="middle">CLI：bsz / len / dtype / layers</text>
+
+  <!-- stage1 -->
+  <rect x="230" y="44" width="180" height="194" rx="9" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1.5"/>
+  <text x="320" y="70" font-size="13" font-weight="700" fill="#1d4ed8" text-anchor="middle">generate_nodes.py</text>
+  <text x="320" y="92" font-size="11" fill="#334155" text-anchor="middle">SystemConfig 校验并行度</text>
+  <text x="320" y="110" font-size="11" fill="#334155" text-anchor="middle">DistInfo 生成 per-rank 视图</text>
+  <text x="320" y="128" font-size="11" fill="#334155" text-anchor="middle">MoEGateModel 采样专家路由</text>
+  <text x="320" y="146" font-size="11" fill="#334155" text-anchor="middle">逐 rank 符号化 forward</text>
+  <text x="320" y="164" font-size="11" fill="#334155" text-anchor="middle">每层记 4 个成本量 + DAG 边</text>
+  <text x="320" y="196" font-size="11" fill="#1d4ed8" text-anchor="middle">「算什么、算多少」</text>
+  <text x="320" y="214" font-size="11" fill="#1d4ed8" text-anchor="middle">MAC / 字节 / 网络流量</text>
+
+  <!-- stage2 -->
+  <rect x="455" y="44" width="180" height="194" rx="9" fill="#f5f3ff" stroke="#ddd6fe" stroke-width="1.5"/>
+  <text x="545" y="70" font-size="13" font-weight="700" fill="#6d28d9" text-anchor="middle">generate_traces.py</text>
+  <text x="545" y="92" font-size="11" fill="#334155" text-anchor="middle">读全部节点 graph → 跨节点 DAG</text>
+  <text x="545" y="110" font-size="11" fill="#334155" text-anchor="middle">Stage-1 Barrier 叠加同步门</text>
+  <text x="545" y="128" font-size="11" fill="#334155" text-anchor="middle">按 op 类型注册 core 级层</text>
+  <text x="545" y="146" font-size="11" fill="#334155" text-anchor="middle">拓扑序实例化 = 发射指令</text>
+  <text x="545" y="164" font-size="11" fill="#334155" text-anchor="middle">tile → bank → core 落位</text>
+  <text x="545" y="196" font-size="11" fill="#6d28d9" text-anchor="middle">「怎么落到硬件上」</text>
+  <text x="545" y="214" font-size="11" fill="#6d28d9" text-anchor="middle">每核指令流（无时间戳）</text>
+
+  <!-- adapters -->
+  <rect x="680" y="44" width="190" height="194" rx="9" fill="#ecfdf5" stroke="#a7f3d0" stroke-width="1.5"/>
+  <text x="775" y="70" font-size="13" font-weight="700" fill="#047857" text-anchor="middle">integration/*</text>
+  <text x="775" y="94" font-size="11" fill="#334155" text-anchor="middle">node_schedule.py</text>
+  <text x="775" y="110" font-size="10.5" fill="#64748b" text-anchor="middle">节点级 CSV → 节点级 DAG</text>
+  <text x="775" y="134" font-size="11" fill="#334155" text-anchor="middle">trace_schedule.py</text>
+  <text x="775" y="150" font-size="10.5" fill="#64748b" text-anchor="middle">指令流 → COMM/COMPUTE DAG</text>
+  <text x="775" y="174" font-size="11" fill="#334155" text-anchor="middle">topology_mapper.py</text>
+  <text x="775" y="190" font-size="10.5" fill="#64748b" text-anchor="middle">system.json → Mesh + mapping.csv</text>
+  <text x="775" y="216" font-size="10.5" fill="#047857" text-anchor="middle">补齐「谁发给谁、谁等谁」</text>
+
+  <!-- noc -->
+  <rect x="915" y="44" width="190" height="194" rx="9" fill="#ecfdf5" stroke="#a7f3d0" stroke-width="1.5"/>
+  <text x="1010" y="70" font-size="13" font-weight="700" fill="#047857" text-anchor="middle">TraceProtocol</text>
+  <text x="1010" y="94" font-size="11" fill="#334155" text-anchor="middle">COMM → 注入 1 个 packet</text>
+  <text x="1010" y="112" font-size="11" fill="#334155" text-anchor="middle">COMPUTE → 周期计时器</text>
+  <text x="1010" y="130" font-size="11" fill="#334155" text-anchor="middle">BARRIER → 零延时同步门</text>
+  <text x="1010" y="148" font-size="11" fill="#334155" text-anchor="middle">前驱全部完成才 fire</text>
+  <text x="1010" y="176" font-size="11" fill="#047857" text-anchor="middle">延迟由 deflection 涌现</text>
+  <text x="1010" y="200" font-size="10.5" fill="#64748b" text-anchor="middle">无 buffer · 偏转路由 · 周期精确</text>
+  <text x="1010" y="218" font-size="10.5" fill="#64748b" text-anchor="middle">Mesh / Graph 拓扑</text>
+
+  <!-- arrows -->
+  <line x1="192" y1="141" x2="226" y2="141" stroke="#64748b" stroke-width="1.6" marker-end="url(#ar)"/>
+  <line x1="412" y1="141" x2="451" y2="141" stroke="#64748b" stroke-width="1.6" marker-end="url(#ar)"/>
+  <line x1="637" y1="141" x2="676" y2="141" stroke="#64748b" stroke-width="1.6" marker-end="url(#ar)"/>
+  <line x1="872" y1="141" x2="911" y2="141" stroke="#64748b" stroke-width="1.6" marker-end="url(#ar)"/>
+
+  <!-- artifacts row -->
+  <text x="20" y="272" font-size="11" font-weight="700" fill="#64748b">落盘产物</text>
+
+  <rect x="230" y="284" width="180" height="86" rx="6" fill="#fff" stroke="#bfdbfe" stroke-dasharray="3 3"/>
+  <text x="320" y="303" font-size="10.5" fill="#1d4ed8" text-anchor="middle" font-family="ui-monospace,Menlo,monospace">nodes/&lt;mode&gt;/node_N/&lt;iter&gt;.csv</text>
+  <text x="320" y="321" font-size="10.5" fill="#1d4ed8" text-anchor="middle" font-family="ui-monospace,Menlo,monospace">graph/node_N/&lt;iter&gt;.csv</text>
+  <text x="320" y="339" font-size="10.5" fill="#1d4ed8" text-anchor="middle" font-family="ui-monospace,Menlo,monospace">footprint.json</text>
+  <text x="320" y="359" font-size="10" fill="#64748b" text-anchor="middle">每个节点一份；每次运行先清空</text>
+
+  <rect x="455" y="284" width="180" height="86" rx="6" fill="#fff" stroke="#ddd6fe" stroke-dasharray="3 3"/>
+  <text x="545" y="303" font-size="10.5" fill="#6d28d9" text-anchor="middle" font-family="ui-monospace,Menlo,monospace">traces/decode/node_N/</text>
+  <text x="545" y="321" font-size="10.5" fill="#6d28d9" text-anchor="middle" font-family="ui-monospace,Menlo,monospace">&lt;iter&gt;/core_C.csv</text>
+  <text x="545" y="341" font-size="10" fill="#64748b" text-anchor="middle">56 节点 × 36 核 = 2016 个文件</text>
+  <text x="545" y="359" font-size="10" fill="#64748b" text-anchor="middle">（含空文件：空闲核）</text>
+
+  <rect x="680" y="284" width="190" height="86" rx="6" fill="#fff" stroke="#a7f3d0" stroke-dasharray="3 3"/>
+  <text x="775" y="303" font-size="10.5" fill="#047857" text-anchor="middle" font-family="ui-monospace,Menlo,monospace">adapter/*.dag</text>
+  <text x="775" y="321" font-size="10.5" fill="#047857" text-anchor="middle" font-family="ui-monospace,Menlo,monospace">mapper/mapping.csv</text>
+  <text x="775" y="339" font-size="10.5" fill="#047857" text-anchor="middle" font-family="ui-monospace,Menlo,monospace">map_opt/mapping.json</text>
+  <text x="775" y="359" font-size="10" fill="#64748b" text-anchor="middle">OP/DEP 文本 + logical→physical</text>
+
+  <rect x="915" y="284" width="190" height="86" rx="6" fill="#fff" stroke="#a7f3d0" stroke-dasharray="3 3"/>
+  <text x="1010" y="303" font-size="10.5" fill="#047857" text-anchor="middle" font-family="ui-monospace,Menlo,monospace">statistics_*</text>
+  <text x="1010" y="321" font-size="10.5" fill="#047857" text-anchor="middle" font-family="ui-monospace,Menlo,monospace">trace_timing_*</text>
+  <text x="1010" y="339" font-size="10.5" fill="#047857" text-anchor="middle" font-family="ui-monospace,Menlo,monospace">trace_validation_*</text>
+  <text x="1010" y="359" font-size="10" fill="#64748b" text-anchor="middle">makespan / 延迟分布 / 偏转</text>
+
+  <!-- stage3 side branch -->
+  <rect x="455" y="392" width="180" height="52" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-dasharray="4 3"/>
+  <text x="545" y="411" font-size="11" fill="#475569" text-anchor="middle">Stage 3 · visualize_traces.py</text>
+  <text x="545" y="429" font-size="10" fill="#64748b" text-anchor="middle">旁支：PNG 箭头图 + 通信矩阵（不参与仿真）</text>
+  <line x1="545" y1="372" x2="545" y2="389" stroke="#94a3b8" stroke-width="1.3" stroke-dasharray="3 3" marker-end="url(#ar)"/>
+
+  <!-- core-simulator side -->
+  <rect x="915" y="392" width="190" height="52" rx="6" fill="#fffbeb" stroke="#fde68a" stroke-dasharray="4 3"/>
+  <text x="1010" y="411" font-size="11" fill="#b45309" text-anchor="middle">core-simulator（旁路）</text>
+  <text x="1010" y="429" font-size="10" fill="#92400e" text-anchor="middle">走 CoreProtocol，与本流水线不接线</text>
+  <path d="M 1105 392 C 1145 330 1145 250 1110 242" fill="none" stroke="#d97706" stroke-width="1.3" stroke-dasharray="4 3"/>
+  <text x="1104" y="318" font-size="9.5" fill="#b45309" text-anchor="end">同一 binary</text>
+  <text x="1104" y="332" font-size="9.5" fill="#b45309" text-anchor="end">不同协议</text>
+</svg>
+<figcaption>图 0 · 端到端主链路。灰色列为输入，蓝/紫为 generator 的两段，绿色为「把无时间戳的负载变成可仿真的依赖图」的适配层与执行器；虚线框是产物。琥珀色旁路见 §10。</figcaption>
+</figure>
+
+<div class="callout key">
+<b>为什么必须有适配器这一层？</b>
+generator 的产出是「每个核自己的一串指令」，而 NoC 仿真器需要的是「一次全局的发送/等待关系」。
+两者之间差三样东西：<b>(1) 端点统一</b>（bank id / core id 要变成 NoC 节点 id）、<b>(2) 依赖提取</b>（指令里的 <code>[deps]</code> 与 barrier 要变成显式的 <code>DEP</code> 行，并补上跨核、跨节点的隐式依赖）、
+<b>(3) 时间补齐</b>（<code>GEMM/ADD</code> 没有周期数，需要外部给定 <code>mac_rate / elem_rate</code> 折算）。
+这三件事全部由 <code>integration/</code> 完成，generator 本身对仿真器一无所知。
+</div>
+
+<!-- ============================================================ -->
+<h2 id="input">1. 输入是什么</h2>
+
+<p>
+输入全是 <strong>JSON 配置 + 命令行标量</strong>。没有模型权重文件，没有 ONNX / PyTorch checkpoint / MLIR，
+也没有任何「算子图」输入 —— 算子图是 Stage 1 <em>推导出来</em> 的，不是读进来的。
+</p>
+
+<div class="grid2">
+  <div class="card in">
+    <h4>① 模型结构 · <code>configs/deepseekv3.json</code></h4>
+    <p class="small">HuggingFace 风格的 <code>config.json</code>。只用到一个子集，<code>architectures[0]</code> 决定实例化哪个模型类。</p>
+    <p class="small mono" style="line-height:1.9">
+      num_hidden_layers · first_k_dense_replace<br/>
+      hidden_size · intermediate_size<br/>
+      num_attention_heads · n_routed_experts · n_shared_experts<br/>
+      num_experts_per_tok · vocab_size<br/>
+      q_lora_rank · kv_lora_rank<br/>
+      qk_nope_head_dim · qk_rope_head_dim · v_head_dim
+    </p>
+    <p class="small">DeepSeek-V3：61 层（3 dense + 58 MoE）、hidden 7168、256 路由专家 / 每 token 8 个、MLA 的 <code>kv_lora_rank=512</code>。同目录的 <code>llama3.json</code> 是 80 层 GQA 稠密模型。</p>
+  </div>
+
+  <div class="card in">
+    <h4>② 系统与并行度 · <code>configs/system.json</code></h4>
+    <p class="small">分 <code>prefill</code> / <code>decode</code> 两段，两段的并行策略可以不同。七个并行度维度：</p>
+    <div class="tw" style="margin:8px 0">
+      <table>
+        <tr><th>键</th><th>含义</th><th>decode 值</th></tr>
+        <tr><td><code>num_nodes</code></td><td>节点总数</td><td>56</td></tr>
+        <tr><td><code>node_grid</code></td><td>物理排布 rows×cols</td><td><code>[7,8]</code></td></tr>
+        <tr><td><code>core_grid</code></td><td>每节点核数网格</td><td><code>[6,6]</code>（36 核 + 36 bank）</td></tr>
+        <tr><td><code>dp_attn / dp_ffn</code></td><td>注意力 / FFN 数据并行</td><td>7 / 1</td></tr>
+        <tr><td><code>tp_attn / tp_ffn</code></td><td>注意力 / FFN 张量并行</td><td>4 / 1</td></tr>
+        <tr><td><code>sp</code> / <code>pp</code> / <code>ep</code></td><td>序列 / 流水 / 专家并行</td><td>2 / 1 / 56</td></tr>
+      </table>
+    </div>
+    <p class="small">另有 <code>n_redundant_shared_exp=4</code>、<code>expert_workload_model="empirical_mmlu"</code>、<code>moe_comm="alltoall"</code>。</p>
+  </div>
+
+  <div class="card in">
+    <h4>③ tile 尺寸 · <code>configs/tiling.json</code></h4>
+    <p class="small">给 Core 级切块用。键按 op 类型分 <code>defaults</code>，也能按 op uid 通配符覆盖（<code>decode*_attn_absorb_wkva</code>）；<code>null</code> 表示「用整维」。</p>
+    <div class="callout warn" style="margin:8px 0 0">
+      <b>容易踩的坑：</b>只有 <code>MLAQ / MLAKV / MHAQ / MHAKV</code> 这四个键真的被读。
+      <code>Linear</code> / <code>GroupedLinear</code> 的默认值和 <code>layers</code> 里的覆盖<strong>永远不生效</strong> ——
+      <code>generate_traces.py</code> 对它们传 <code>tile_size=None</code>，一律走自动搜索。
+    </div>
+  </div>
+
+  <div class="card in">
+    <h4>④ 专家路由经验分布 · <code>data/workload/bincounts.json</code></h4>
+    <p class="small">58 个键（<code>"0"</code>…<code>"57"</code>，对应 58 个 MoE 层）× 256 个浮点数（每个专家的 MMLU 推理 token 计数）。
+    只有 <code>expert_workload_model="empirical_mmlu"</code> 时才需要。</p>
+    <p class="small">另两种模式：<code>identical</code>（完全均衡）、<code>uniform</code>（每个专家等概率）。采样用 <code>torch.multinomial</code>，种子在模块导入时固定，因此<strong>同一份配置的路由是可复现的</strong>。</p>
+    <p class="small">路由<strong>每个迭代只采样一次</strong>，存在进程级单例里供所有 rank 共用 —— 这正是各节点 dispatch/combine 矩阵能互相自洽的原因。</p>
+  </div>
+</div>
+
+<h3>⑤ 命令行标量</h3>
+<div class="tw">
+<table>
+  <tr><th>参数</th><th>默认</th><th>作用</th></tr>
+  <tr><td><code>--model_config</code></td><td><code>configs/deepseekv3.json</code></td><td>模型结构 JSON</td></tr>
+  <tr><td><code>--system_config</code></td><td><code>configs/system.json</code></td><td>并行度与拓扑</td></tr>
+  <tr><td><code>--bsz</code></td><td>1</td><td>全局 batch size</td></tr>
+  <tr><td><code>--prefill_len</code> / <code>--decode_len</code></td><td>32 / 10</td><td>两阶段的序列长度 / 迭代数</td></tr>
+  <tr><td><code>--spec_dec</code></td><td>0</td><td>投机解码长度，令 <code>seqlen_q = 1 + spec_dec</code>；<b>仅节点级可用</b>，Stage 2 断言 <code>seqlen_q == 1</code></td></tr>
+  <tr><td><code>--simplified_decode</code></td><td>1</td><td>只跑第 0 个和最后一个 decode 迭代（中间的 KV 长度内插）</td></tr>
+  <tr><td><code>--only_decode</code> / <code>--only_prefill</code></td><td>1 / 0</td><td>选择阶段</td></tr>
+  <tr><td><code>--nodes</code> / <code>--layers</code></td><td><code>all</code></td><td>只生成部分节点 / 部分层（层名在 prefill 里也叫 <code>decode&lt;l&gt;</code>）</td></tr>
+  <tr><td><code>--dtype</code></td><td><code>fp16</code></td><td><code>fp16</code> 或 <code>fp8</code>，直接决定所有字节数</td></tr>
+  <tr><td><code>--outdir</code></td><td><code>./output</code></td><td>产物根目录</td></tr>
+</table>
+</div>
+
+<div class="callout note">
+<b>一个隐含输入：</b>输入问题形状本身也是「造」出来的 —— <code>Generator</code> 会创建
+<code>Tensor("queries", rank, [bsz, seqlen_q, hidden_size])</code> 作为整个图的根，然后按 DP 切给各 rank。
+所以严格说，输入之后的一切都是这份「形状配方」的下游。
+</div>
+
+<!-- ============================================================ -->
+<h2 id="transform">2. 输入如何变成输出（核心）</h2>
+
+<p>
+这是整条流水线最容易被误解的一段。输入里既没有权重也没有算子图，输出里却有完整的算子表和逐核指令，
+中间靠的是<strong>四次形态变换</strong>。每一次变换都只依赖前一次的「形状 + 类型 + 并行度」，不涉及任何真实数据。
+</p>
+
+<figure>
+<svg viewBox="0 0 1180 660" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system,'PingFang SC','Noto Sans CJK SC',sans-serif">
+  <defs>
+    <marker id="ar3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b"/>
+    </marker>
+  </defs>
+
+  <!-- ===== T1 ===== -->
+  <rect x="14" y="14" width="1152" height="140" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="30" y="38" font-size="13" font-weight="700" fill="#1d4ed8">T1　配置 → 并行布局</text>
+  <text x="30" y="56" font-size="10.5" fill="#64748b">SystemConfig.construct() · get_comm_groups() · DistInfo</text>
+
+  <rect x="30" y="68" width="200" height="70" rx="7" fill="#f1f5f9" stroke="#cbd5e1"/>
+  <text x="130" y="88" font-size="10.5" fill="#334155" text-anchor="middle">system.json</text>
+  <text x="130" y="105" font-size="10" fill="#64748b" text-anchor="middle">num_nodes=56 · grid 7×8</text>
+  <text x="130" y="121" font-size="10" fill="#64748b" text-anchor="middle">dp=7 tp=4 sp=2 pp=1 ep=56</text>
+
+  <line x1="236" y1="103" x2="292" y2="103" stroke="#64748b" stroke-width="1.5" marker-end="url(#ar3)"/>
+
+  <rect x="298" y="68" width="330" height="70" rx="7" fill="#eff6ff" stroke="#bfdbfe"/>
+  <text x="463" y="87" font-size="10.5" fill="#1d4ed8" text-anchor="middle">约束断言（不满足直接 assert 失败）</text>
+  <text x="463" y="105" font-size="10.5" fill="#334155" text-anchor="middle">num_nodes == dp_attn×tp_attn×sp×pp</text>
+  <text x="463" y="121" font-size="10.5" fill="#334155" text-anchor="middle">num_nodes == dp_ffn×tp_ffn×ep×pp</text>
+  <text x="463" y="134" font-size="10" fill="#64748b" text-anchor="middle">且 dp_ffn==1；ep&gt;1 时 tp_ffn 必须为 1</text>
+
+  <line x1="634" y1="103" x2="690" y2="103" stroke="#64748b" stroke-width="1.5" marker-end="url(#ar3)"/>
+
+  <rect x="696" y="68" width="452" height="70" rx="7" fill="#eff6ff" stroke="#bfdbfe"/>
+  <text x="922" y="86" font-size="10.5" fill="#1d4ed8" text-anchor="middle">混合进制 rank 分解 → 三套层级通信组（dict 顺序 = 嵌套顺序）</text>
+  <text x="712" y="104" font-size="10" fill="#334155">attention：tp_attn → sp → dp_attn → pp</text>
+  <text x="712" y="119" font-size="10" fill="#334155">FFN：tp_ffn → ep → dp_ffn → pp</text>
+  <text x="712" y="134" font-size="10" fill="#334155">dense：tp_dense(=tp_attn×sp) → dp_attn → pp</text>
+
+  <!-- ===== T2 ===== -->
+  <rect x="14" y="166" width="1152" height="126" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="30" y="190" font-size="13" font-weight="700" fill="#1d4ed8">T2　配置 → 层构造参数</text>
+  <text x="30" y="208" font-size="10.5" fill="#64748b">build_model() · DeepSeekv3.__init__ · divide_equal()</text>
+
+  <rect x="30" y="220" width="200" height="56" rx="7" fill="#f1f5f9" stroke="#cbd5e1"/>
+  <text x="130" y="240" font-size="10.5" fill="#334155" text-anchor="middle">model_config.json</text>
+  <text x="130" y="257" font-size="10" fill="#64748b" text-anchor="middle">architectures[0] 选模型类</text>
+
+  <line x1="236" y1="248" x2="292" y2="248" stroke="#64748b" stroke-width="1.5" marker-end="url(#ar3)"/>
+
+  <rect x="298" y="220" width="330" height="56" rx="7" fill="#eff6ff" stroke="#bfdbfe"/>
+  <text x="463" y="240" font-size="10.5" fill="#1d4ed8" text-anchor="middle">PP 切层：divide_equal(61 层, pp)</text>
+  <text x="463" y="258" font-size="10" fill="#334155" text-anchor="middle">本 rank 只构造属于自己那一段的层</text>
+
+  <line x1="634" y1="248" x2="690" y2="248" stroke="#64748b" stroke-width="1.5" marker-end="url(#ar3)"/>
+
+  <rect x="696" y="220" width="452" height="56" rx="7" fill="#eff6ff" stroke="#bfdbfe"/>
+  <text x="922" y="240" font-size="10.5" fill="#1d4ed8" text-anchor="middle">层 = 一组 (in_features, out_features, dtype, 并行切分)</text>
+  <text x="922" y="258" font-size="10" fill="#334155" text-anchor="middle">e.g. Linear(hidden=7168 → n_heads×v_head_dim, TP 切分后每 rank 一份)</text>
+
+  <!-- ===== T3 ===== -->
+  <rect x="14" y="304" width="1152" height="146" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="30" y="328" font-size="13" font-weight="700" fill="#1d4ed8">T3　符号化执行 → 算子序列 + 四个成本量 + 依赖边</text>
+  <text x="30" y="346" font-size="10.5" fill="#64748b">Model.forward()：不跑数据，只造张量、算形状</text>
+
+  <rect x="30" y="358" width="200" height="76" rx="7" fill="#f1f5f9" stroke="#cbd5e1"/>
+  <text x="130" y="377" font-size="10.5" fill="#334155" text-anchor="middle">形状配方</text>
+  <text x="130" y="394" font-size="10" fill="#64748b" text-anchor="middle">Tensor("queries",</text>
+  <text x="130" y="409" font-size="10" fill="#64748b" text-anchor="middle">[bsz, seqlen_q, hidden])</text>
+  <text x="130" y="426" font-size="10" fill="#64748b" text-anchor="middle">按 dp_attn 切给各 rank</text>
+
+  <line x1="236" y1="396" x2="292" y2="396" stroke="#64748b" stroke-width="1.5" marker-end="url(#ar3)"/>
+
+  <rect x="298" y="358" width="330" height="76" rx="7" fill="#eff6ff" stroke="#bfdbfe"/>
+  <text x="463" y="377" font-size="10.5" fill="#1d4ed8" text-anchor="middle">逐层 forward，每个 op 调同构的四个方法</text>
+  <text x="463" y="395" font-size="10" fill="#334155" text-anchor="middle">memory_footprint() · num_ops() · hbm_reads() · network_data()</text>
+  <text x="463" y="412" font-size="10" fill="#334155" text-anchor="middle">→ NodeStats.append(uid, op, 四个量, comm_group, dims)</text>
+  <text x="463" y="428" font-size="10" fill="#334155" text-anchor="middle">→ ComputeGraph.add_node(op, inputs, outputs)</text>
+
+  <line x1="634" y1="396" x2="690" y2="396" stroke="#64748b" stroke-width="1.5" marker-end="url(#ar3)"/>
+
+  <rect x="696" y="358" width="452" height="76" rx="7" fill="#eff6ff" stroke="#bfdbfe"/>
+  <text x="922" y="377" font-size="10.5" fill="#1d4ed8" text-anchor="middle">每个 rank 得到：一串 op 行 + 一张张量 DAG</text>
+  <text x="922" y="396" font-size="10" fill="#334155" text-anchor="middle">op 行 = (uid, 类型, MAC 数, 权重字节, 通信字节, 通信组, 维度串)</text>
+  <text x="922" y="413" font-size="10" fill="#334155" text-anchor="middle">DAG 边 = 全局张量 id "&lt;node&gt;:&lt;name&gt;" 的产出/消费关系</text>
+  <text x="922" y="430" font-size="10" fill="#64748b" text-anchor="middle">★ 跨节点依赖正是在这里被记下的（Allreduce 会读到别人的张量）</text>
+
+  <!-- ===== T4 ===== -->
+  <rect x="14" y="462" width="1152" height="182" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="30" y="486" font-size="13" font-weight="700" fill="#6d28d9">T4　算子 → tile → memory bank → core → 指令</text>
+  <text x="30" y="504" font-size="10.5" fill="#64748b">autotile() · Tensor.map_to_memory() · get_physical_address() · map_ops()</text>
+
+  <rect x="30" y="516" width="200" height="112" rx="7" fill="#f5f3ff" stroke="#ddd6fe"/>
+  <text x="130" y="536" font-size="10.5" fill="#6d28d9" text-anchor="middle">一行 op（来自 T3）</text>
+  <text x="130" y="554" font-size="10" fill="#334155" text-anchor="middle">Linear [2048,7168]×[7168,576]</text>
+  <text x="130" y="571" font-size="10" fill="#334155" text-anchor="middle">→ [2048,576]  fp16</text>
+  <text x="130" y="592" font-size="10" fill="#64748b" text-anchor="middle">Dimensions 列是</text>
+  <text x="130" y="606" font-size="10" fill="#64748b" text-anchor="middle">Stage1→Stage2 的唯一契约</text>
+
+  <line x1="236" y1="572" x2="292" y2="572" stroke="#64748b" stroke-width="1.5" marker-end="url(#ar3)"/>
+
+  <rect x="298" y="516" width="240" height="112" rx="7" fill="#f5f3ff" stroke="#ddd6fe"/>
+  <text x="418" y="536" font-size="10.5" fill="#6d28d9" text-anchor="middle">① 切块 autotile()</text>
+  <text x="418" y="554" font-size="10" fill="#334155" text-anchor="middle">在 range(6) 的逐维减半空间搜索</text>
+  <text x="418" y="571" font-size="10" fill="#334155" text-anchor="middle">最小化 mem_overhead / core_occupancy</text>
+  <text x="418" y="590" font-size="10" fill="#64748b" text-anchor="middle">注意力类改用 tiling.json</text>
+  <text x="418" y="606" font-size="10" fill="#64748b" text-anchor="middle">（MLAQ / MLAKV …）</text>
+
+  <line x1="544" y1="572" x2="580" y2="572" stroke="#64748b" stroke-width="1.5" marker-end="url(#ar3)"/>
+
+  <rect x="586" y="516" width="240" height="112" rx="7" fill="#f5f3ff" stroke="#ddd6fe"/>
+  <text x="706" y="536" font-size="10.5" fill="#6d28d9" text-anchor="middle">② 落 bank（FRACTAL_Z）</text>
+  <text x="706" y="554" font-size="10" fill="#334155" text-anchor="middle">tile 行主序遍历，轮转分配 bank</text>
+  <text x="706" y="571" font-size="10" fill="#334155" text-anchor="middle">bank = (addr_offset + i) % 该节点 bank 数</text>
+  <text x="706" y="590" font-size="10" fill="#64748b" text-anchor="middle">get_physical_address() 是</text>
+  <text x="706" y="606" font-size="10" fill="#64748b" text-anchor="middle">所有 READ/WRITE 字节数的唯一来源</text>
+
+  <line x1="832" y1="572" x2="868" y2="572" stroke="#64748b" stroke-width="1.5" marker-end="url(#ar3)"/>
+
+  <rect x="874" y="516" width="274" height="112" rx="7" fill="#f5f3ff" stroke="#ddd6fe"/>
+  <text x="1011" y="536" font-size="10.5" fill="#6d28d9" text-anchor="middle">③ 选 core + 发射指令</text>
+  <text x="1011" y="554" font-size="10" fill="#334155" text-anchor="middle">按「权重局部性」把 tile 钉到持有权重 tile 的核</text>
+  <text x="1011" y="571" font-size="10" fill="#334155" text-anchor="middle">split-K 部分和与产出核同 bank（addr_offset=核号）</text>
+  <text x="1011" y="590" font-size="10" fill="#64748b" text-anchor="middle">通信统一在源节点 core 0（DMA 抽象）</text>
+  <text x="1011" y="606" font-size="10" fill="#64748b" text-anchor="middle">每核得到一个连续编号的指令流</text>
+</svg>
+<figcaption>图 1 · 四次形态变换。T1/T2 只碰配置，T3 产生「算什么、算多少、谁给谁」，T4 产生「怎么落到核上」。全程不读任何权重或真实数据。</figcaption>
+</figure>
+
+<h3>2.1 成本模型：每个算子只有四个数</h3>
+
+<p>
+节点级所有 op 类都实现同样四个方法。这套约定决定了 CSV 里每一列的物理含义，也是理解后面所有数字的钥匙。
+</p>
+
+<div class="grid3">
+  <div class="card s1">
+    <h4>memory_footprint()</h4>
+    <p class="small">权重（MoE 里是本地分到的专家权重）占的字节。用于 <code>footprint.json</code> 的 HBM 占用核算。</p>
+  </div>
+  <div class="card s1">
+    <h4>num_ops()</h4>
+    <p class="small"><b>MAC 数，不是 FLOPs。</b>要看 FLOPs 得自己乘 2。元素级运算（Add/Sum/激活）在这里恒为 0。</p>
+  </div>
+  <div class="card s1">
+    <h4>hbm_reads()</h4>
+    <p class="small"><b>只算权重 + KV cache</b>，激活流量在节点级<b>不建模</b>。Attention 的读取量是每一步的整份（本地分片）KV cache。</p>
+  </div>
+  <div class="card s1">
+    <h4>network_data()</h4>
+    <p class="small"><b>发送侧</b>字节。简化模型：<code>Allreduce</code> 每节点记 1×张量（不含 ring 的 2(N−1)/N 因子）；<code>Multicast</code> 无论几个目的都记 1×张量；<code>Unicast</code> 在 src==dst 时记 0。</p>
+  </div>
+  <div class="card s1">
+    <h4>以 Linear 为例</h4>
+    <pre class="code light" style="margin:0">footprint = in × out × dtype_byte
+num_ops   = total_batch × in × out
+hbm_reads = in × out × dtype_byte
+network   = 0</pre>
+  </div>
+  <div class="card s1">
+    <h4>零成本的东西</h4>
+    <p class="small"><code>Add</code> / <code>Sum</code> / SiLU 等激活、gate×up 的逐元素乘 —— 节点级全部记 0。
+    零 token 的专家<b>整段跳过</b>：既不算 FLOPs 也不读权重，于是 <code>empirical_mmlu</code> 的路由不均衡会真实体现在 per-node 差异上。</p>
+  </div>
+</div>
+
+<div class="callout warn">
+<b>字节数从哪里来，一以贯之：</b>节点级的 <code>network_data</code> 是「张量形状 × dtype 字节数」直接算出来的；
+Core 级的 READ/WRITE/COPY 字节数则全部由 <code>Tensor.get_physical_address()</code> 从 FRACTAL_Z 布局解析出来。
+两者是两条独立的算法，只有在模型正确时才互相对得上 —— 这也正是 <code>Stats</code> 里 <code>memory_overhead</code> 指标的用途。
+</div>
+
+<h3>2.2 一次完整的塌缩：从 JSON 到 4 行指令</h3>
+
+<p>
+把四个变换串起来看一个最小的例子。假设 <code>decode10_attn_absorb_wo</code> 这个算子（absorb 路径的输出投影）：
+</p>
+
+<div class="tw">
+<table>
+  <tr><th style="width:150px">层</th><th>发生了什么</th><th style="width:300px">形态</th></tr>
+  <tr>
+    <td><b>T1</b> 并行布局</td>
+    <td><code>system.json</code> 断言 <code>7×4×2×1 = 56</code>；<code>wo</code> 的输入维按 <code>tp_attn=4</code> 切成 4 份，每 rank 一份；输出需要一次 TP Allreduce。</td>
+    <td class="mono small">每 rank 看到 [B, 7168] → [B, n_heads×v_head/4]</td>
+  </tr>
+  <tr>
+    <td><b>T2</b> 层参数</td>
+    <td><code>DeepSeekv3</code> 从 JSON 取 <code>hidden_size</code>、<code>num_attention_heads</code>、<code>v_head_dim</code>、<code>dtype</code>，构造 <code>Linear</code>，并把并行度切成 <code>in_features / tp</code>。</td>
+    <td class="mono small">Linear(in=7168, out=n_heads×128/tp, fp16)</td>
+  </tr>
+  <tr>
+    <td><b>T3</b> 符号执行</td>
+    <td><code>forward()</code> 造出输出张量、算出 MAC 与字节、把 <code>(inputs, outputs)</code> 记进 DAG。此时得到一行 CSV：</td>
+    <td><pre class="code light" style="margin:0;font-size:11px">decode10_attn_absorb_wo;Linear;…;num_ops;hbm_reads;0;N/A;[B, 7168] x [7168, N] -&gt; [B, N]</pre></td>
+  </tr>
+  <tr>
+    <td><b>T4</b> 切块落核</td>
+    <td>autotile 定出 tile；张量按 FRACTAL_Z 映射到 36 个 bank；每个 (m,k,n) tile 三元组生成一个 <code>TileGemmOp</code>，钉到持有其权重 tile 的核上；然后渲染成指令。</td>
+    <td><pre class="code light" style="margin:0;font-size:11px">0 READ 36 4096        ;…_gemm_0_0_0
+1 READ 0 64           ;…_gemm_0_0_0
+2 GEMM 128 512 64 [0 1]
+3 WRITE 36 8192 [2]</pre></td>
+  </tr>
+</table>
+</div>
+<p class="small">
+上表的指令行只用于解释<strong>形态</strong>（bank 号、字节数、依赖编号随实际 tile 与布局而变）。真实的编号规则是：
+一条 <code>TileGemmOp</code> 恰好产出「输入 tile 每个 bank 一条 READ」+「权重 tile 每个 bank 一条 READ」+「一条带全部 READ 依赖的 GEMM」+「输出 tile 每个 bank 一条带 GEMM 依赖的 WRITE」。
+</p>
+
+<!-- ============================================================ -->
+<h2 id="stage1">3. Stage 1：节点级生成过程</h2>
+
+<p>
+入口 <code>src/generate_nodes.py</code>。它的职责是回答「<b>每个节点上有哪些算子、每个算子多少开销</b>」，
+不关心这些算子最终落到哪个核。整段是<strong>纯 Python 的符号推演</strong>，跑一遍 DeepSeek-V3 全部 61 层大约几分钟量级。
+</p>
+
+<figure>
+<svg viewBox="0 0 1180 400" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system,'PingFang SC','Noto Sans CJK SC',sans-serif">
+  <defs>
+    <marker id="ar4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#1d4ed8"/>
+    </marker>
+  </defs>
+
+  <rect x="20" y="20" width="190" height="52" rx="7" fill="#f1f5f9" stroke="#cbd5e1"/>
+  <text x="115" y="41" font-size="11" fill="#334155" text-anchor="middle">解析 CLI + 载入 JSON</text>
+  <text x="115" y="58" font-size="10" fill="#64748b" text-anchor="middle">清空并重建 nodes/ graph/</text>
+
+  <line x1="214" y1="46" x2="254" y2="46" stroke="#1d4ed8" stroke-width="1.5" marker-end="url(#ar4)"/>
+
+  <rect x="258" y="20" width="200" height="52" rx="7" fill="#eff6ff" stroke="#bfdbfe"/>
+  <text x="358" y="41" font-size="11" fill="#1d4ed8" text-anchor="middle">for mode in {prefill, decode}</text>
+  <text x="358" y="58" font-size="10" fill="#64748b" text-anchor="middle">各自读 system.json 对应段</text>
+
+  <line x1="462" y1="46" x2="502" y2="46" stroke="#1d4ed8" stroke-width="1.5" marker-end="url(#ar4)"/>
+
+  <rect x="506" y="20" width="240" height="52" rx="7" fill="#eff6ff" stroke="#bfdbfe"/>
+  <text x="626" y="41" font-size="11" fill="#1d4ed8" text-anchor="middle">for rank in 0..num_nodes-1</text>
+  <text x="626" y="58" font-size="10" fill="#64748b" text-anchor="middle">build_model() → DeepSeekv3 / Llama</text>
+
+  <line x1="750" y1="46" x2="790" y2="46" stroke="#1d4ed8" stroke-width="1.5" marker-end="url(#ar4)"/>
+
+  <rect x="794" y="20" width="366" height="52" rx="7" fill="#eff6ff" stroke="#bfdbfe"/>
+  <text x="977" y="41" font-size="11" fill="#1d4ed8" text-anchor="middle">Generator.decode() 迭代循环</text>
+  <text x="977" y="58" font-size="10" fill="#64748b" text-anchor="middle">simplified_decode=1 → 只跑 iter 0 与 decode_len-1</text>
+
+  <!-- forward detail -->
+  <rect x="120" y="106" width="940" height="150" rx="9" fill="#fff" stroke="#bfdbfe"/>
+  <text x="136" y="128" font-size="11.5" font-weight="700" fill="#1d4ed8">Model.forward() 一次迭代内部的顺序</text>
+
+  <rect x="136" y="142" width="160" height="46" rx="6" fill="#eff6ff" stroke="#bfdbfe"/>
+  <text x="216" y="161" font-size="10" fill="#334155" text-anchor="middle">batch_mapping(bsz)</text>
+  <text x="216" y="176" font-size="9.5" fill="#64748b" text-anchor="middle">batch → DP rank / 共享专家</text>
+
+  <rect x="310" y="142" width="180" height="46" rx="6" fill="#eff6ff" stroke="#bfdbfe"/>
+  <text x="400" y="161" font-size="10" fill="#334155" text-anchor="middle">new_iter()</text>
+  <text x="400" y="176" font-size="9.5" fill="#64748b" text-anchor="middle">重置张量注册表 + 采样 MoE 路由</text>
+
+  <rect x="504" y="142" width="150" height="46" rx="6" fill="#eff6ff" stroke="#bfdbfe"/>
+  <text x="579" y="161" font-size="10" fill="#334155" text-anchor="middle">Slice 出本地 batch</text>
+  <text x="579" y="176" font-size="9.5" fill="#64748b" text-anchor="middle">DP 切分</text>
+
+  <rect x="668" y="142" width="180" height="46" rx="6" fill="#eff6ff" stroke="#bfdbfe"/>
+  <text x="758" y="161" font-size="10" fill="#334155" text-anchor="middle">逐层 layer.forward()</text>
+  <text x="758" y="176" font-size="9.5" fill="#64748b" text-anchor="middle">每层向 stats / graph 记账</text>
+
+  <rect x="862" y="142" width="180" height="46" rx="6" fill="#eff6ff" stroke="#bfdbfe"/>
+  <text x="952" y="161" font-size="10" fill="#334155" text-anchor="middle">LMHead + 落盘</text>
+  <text x="952" y="176" font-size="9.5" fill="#64748b" text-anchor="middle">两个 CSV 各写一份</text>
+
+  <line x1="296" y1="165" x2="306" y2="165" stroke="#1d4ed8" stroke-width="1.3" marker-end="url(#ar4)"/>
+  <line x1="490" y1="165" x2="500" y2="165" stroke="#1d4ed8" stroke-width="1.3" marker-end="url(#ar4)"/>
+  <line x1="654" y1="165" x2="664" y2="165" stroke="#1d4ed8" stroke-width="1.3" marker-end="url(#ar4)"/>
+  <line x1="848" y1="165" x2="858" y2="165" stroke="#1d4ed8" stroke-width="1.3" marker-end="url(#ar4)"/>
+
+  <text x="216" y="212" font-size="9.5" fill="#64748b" text-anchor="middle">纯查表</text>
+  <text x="400" y="212" font-size="9.5" fill="#64748b" text-anchor="middle">全 rank 共用同一份路由</text>
+  <text x="758" y="212" font-size="9.5" fill="#64748b" text-anchor="middle">MLA / MoE / FFN 各自展开</text>
+  <text x="952" y="212" font-size="9.5" fill="#64748b" text-anchor="middle">文件以 0 为起点编号</text>
+
+  <text x="136" y="238" font-size="10" fill="#64748b">注意：迭代号传进去是 1-based（iter_id = i+1），但写出的文件名是 0-based（decode0.csv 是第一个 decode 迭代）。</text>
+
+  <!-- outputs -->
+  <rect x="120" y="278" width="300" height="94" rx="8" fill="#fff" stroke="#bfdbfe" stroke-dasharray="3 3"/>
+  <text x="270" y="299" font-size="10.5" fill="#1d4ed8" text-anchor="middle" font-family="ui-monospace,Menlo,monospace">output/nodes/&lt;mode&gt;/node_N/&lt;iter&gt;.csv</text>
+  <text x="270" y="318" font-size="10" fill="#334155" text-anchor="middle">每个算子的成本表（8 列）</text>
+  <text x="270" y="335" font-size="10" fill="#64748b" text-anchor="middle">「算什么、算多少、跟谁通信」</text>
+  <text x="270" y="356" font-size="9.5" fill="#64748b" text-anchor="middle">一个 rank 一个文件，一个迭代一个文件</text>
+
+  <rect x="440" y="278" width="300" height="94" rx="8" fill="#fff" stroke="#bfdbfe" stroke-dasharray="3 3"/>
+  <text x="590" y="299" font-size="10.5" fill="#1d4ed8" text-anchor="middle" font-family="ui-monospace,Menlo,monospace">output/graph/node_N/&lt;iter&gt;.csv</text>
+  <text x="590" y="318" font-size="10" fill="#334155" text-anchor="middle">算子级张量依赖 DAG</text>
+  <text x="590" y="335" font-size="10" fill="#64748b" text-anchor="middle">没有 Barrier 行（Barrier 只在 nodes 里）</text>
+  <text x="590" y="356" font-size="9.5" fill="#64748b" text-anchor="middle">Inputs/Outputs 是全局张量 id</text>
+
+  <rect x="760" y="278" width="300" height="94" rx="8" fill="#fff" stroke="#bfdbfe" stroke-dasharray="3 3"/>
+  <text x="910" y="299" font-size="10.5" fill="#1d4ed8" text-anchor="middle" font-family="ui-monospace,Menlo,monospace">output/footprint.json</text>
+  <text x="910" y="318" font-size="10" fill="#334155" text-anchor="middle">按 rank 顺序的 HBM 字节数组</text>
+  <text x="910" y="335" font-size="10" fill="#64748b" text-anchor="middle">只有 decode 阶段写</text>
+  <text x="910" y="356" font-size="9.5" fill="#64748b" text-anchor="middle">用来判断权重放不放得下</text>
+</svg>
+<figcaption>图 2 · Stage 1 控制流与产物。三个产物是同一个 forward 的三个视角：成本、依赖、内存占用。</figcaption>
+</figure>
+
+<h3>3.1 一次 decode 迭代里，某层到底展开了什么</h3>
+
+<p>DeepSeek-V3 的 decode 层由「MLA absorb 注意力块」+「MoE（或 dense FFN）」组成。展开后是这样一串算子：</p>
+
+<figure>
+<svg viewBox="0 0 1160 250" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system,'PingFang SC','Noto Sans CJK SC',sans-serif">
+  <defs>
+    <marker id="ar5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#94a3b8"/>
+    </marker>
+  </defs>
+  <text x="16" y="24" font-size="11.5" font-weight="700" fill="#1d4ed8">注意力块（MLA absorb）</text>
+  <rect x="16" y="36" width="96" height="40" rx="5" fill="#eff6ff" stroke="#bfdbfe"/>
+  <text x="64" y="60" font-size="10" fill="#334155" text-anchor="middle">wq_a</text>
+  <rect x="120" y="36" width="96" height="40" rx="5" fill="#eff6ff" stroke="#bfdbfe"/>
+  <text x="168" y="60" font-size="10" fill="#334155" text-anchor="middle">wq_b</text>
+  <rect x="224" y="36" width="96" height="40" rx="5" fill="#eff6ff" stroke="#bfdbfe"/>
+  <text x="272" y="60" font-size="10" fill="#334155" text-anchor="middle">wkv_a</text>
+  <rect x="328" y="36" width="110" height="40" rx="5" fill="#eff6ff" stroke="#bfdbfe"/>
+  <text x="383" y="55" font-size="10" fill="#334155" text-anchor="middle">wkv_b1</text>
+  <text x="383" y="69" font-size="8.5" fill="#64748b" text-anchor="middle">GroupedLinear</text>
+  <rect x="446" y="36" width="110" height="40" rx="5" fill="#f5f3ff" stroke="#ddd6fe"/>
+  <text x="501" y="55" font-size="10" fill="#6d28d9" text-anchor="middle">absorb attn</text>
+  <text x="501" y="69" font-size="8.5" fill="#64748b" text-anchor="middle">读 KV latent cache</text>
+  <rect x="564" y="36" width="110" height="40" rx="5" fill="#eff6ff" stroke="#bfdbfe"/>
+  <text x="619" y="55" font-size="10" fill="#334155" text-anchor="middle">wkv_b2</text>
+  <text x="619" y="69" font-size="8.5" fill="#64748b" text-anchor="middle">GroupedLinear</text>
+  <rect x="682" y="36" width="96" height="40" rx="5" fill="#eff6ff" stroke="#bfdbfe"/>
+  <text x="730" y="60" font-size="10" fill="#334155" text-anchor="middle">wo</text>
+  <rect x="786" y="28" width="120" height="56" rx="5" fill="#ecfdf5" stroke="#a7f3d0"/>
+  <text x="846" y="50" font-size="10" fill="#047857" text-anchor="middle">AllReduce (SP)</text>
+  <text x="846" y="65" font-size="10" fill="#047857" text-anchor="middle">AllReduce (TP)</text>
+
+  <line x1="112" y1="56" x2="118" y2="56" stroke="#94a3b8" marker-end="url(#ar5)"/>
+  <line x1="216" y1="56" x2="222" y2="56" stroke="#94a3b8" marker-end="url(#ar5)"/>
+  <line x1="320" y1="56" x2="326" y2="56" stroke="#94a3b8" marker-end="url(#ar5)"/>
+  <line x1="438" y1="56" x2="444" y2="56" stroke="#94a3b8" marker-end="url(#ar5)"/>
+  <line x1="556" y1="56" x2="562" y2="56" stroke="#94a3b8" marker-end="url(#ar5)"/>
+  <line x1="674" y1="56" x2="680" y2="56" stroke="#94a3b8" marker-end="url(#ar5)"/>
+  <line x1="778" y1="56" x2="784" y2="56" stroke="#94a3b8" marker-end="url(#ar5)"/>
+
+  <text x="16" y="112" font-size="11.5" font-weight="700" fill="#1d4ed8">MoE 块</text>
+  <rect x="16" y="124" width="86" height="40" rx="5" fill="#eff6ff" stroke="#bfdbfe"/>
+  <text x="59" y="148" font-size="10" fill="#334155" text-anchor="middle">gate</text>
+  <rect x="110" y="124" width="112" height="40" rx="5" fill="#ecfdf5" stroke="#a7f3d0"/>
+  <text x="166" y="143" font-size="10" fill="#047857" text-anchor="middle">dispatch</text>
+  <text x="166" y="157" font-size="8.5" fill="#64748b" text-anchor="middle">AlltoAll / AG / MC</text>
+  <rect x="230" y="124" width="130" height="40" rx="5" fill="#eff6ff" stroke="#bfdbfe"/>
+  <text x="295" y="143" font-size="10" fill="#334155" text-anchor="middle">专家 FFN × 本地专家</text>
+  <text x="295" y="157" font-size="8.5" fill="#64748b" text-anchor="middle">零 token 的整段跳过</text>
+  <rect x="368" y="124" width="112" height="40" rx="5" fill="#ecfdf5" stroke="#a7f3d0"/>
+  <text x="424" y="143" font-size="10" fill="#047857" text-anchor="middle">combine</text>
+  <text x="424" y="157" font-size="8.5" fill="#64748b" text-anchor="middle">AlltoAll / AG / MC</text>
+  <rect x="488" y="124" width="86" height="40" rx="5" fill="#eff6ff" stroke="#bfdbfe"/>
+  <text x="531" y="143" font-size="10" fill="#334155" text-anchor="middle">Sum</text>
+  <text x="531" y="157" font-size="8.5" fill="#64748b" text-anchor="middle">加权求和</text>
+  <rect x="582" y="124" width="112" height="40" rx="5" fill="#ecfdf5" stroke="#a7f3d0"/>
+  <text x="638" y="143" font-size="10" fill="#047857" text-anchor="middle">DP distribute</text>
+  <text x="638" y="157" font-size="8.5" fill="#64748b" text-anchor="middle">Multicast</text>
+
+  <line x1="102" y1="144" x2="108" y2="144" stroke="#94a3b8" marker-end="url(#ar5)"/>
+  <line x1="222" y1="144" x2="228" y2="144" stroke="#94a3b8" marker-end="url(#ar5)"/>
+  <line x1="360" y1="144" x2="366" y2="144" stroke="#94a3b8" marker-end="url(#ar5)"/>
+  <line x1="480" y1="144" x2="486" y2="144" stroke="#94a3b8" marker-end="url(#ar5)"/>
+  <line x1="574" y1="144" x2="580" y2="144" stroke="#94a3b8" marker-end="url(#ar5)"/>
+
+  <text x="760" y="132" font-size="10" fill="#64748b">每个矩形 = CSV 里的一行（或几行），</text>
+  <text x="760" y="148" font-size="10" fill="#64748b">带自己的 uid：</text>
+  <text x="760" y="166" font-size="9.5" fill="#b45309" font-family="ui-monospace,Menlo,monospace">decode10_attn_absorb_wo</text>
+  <text x="760" y="182" font-size="9.5" fill="#b45309" font-family="ui-monospace,Menlo,monospace">decode10_moe_dispatch</text>
+  <text x="760" y="198" font-size="10" fill="#64748b">这个 uid 会被写进 Core 级 trace 的注释里，</text>
+  <text x="760" y="214" font-size="10" fill="#64748b">是两级之间最重要的命名契约。</text>
+</svg>
+<figcaption>图 3 · 一个 DeepSeek-V3 decode 层的算子展开。蓝色为计算，绿色为通信；<code>moe_comm</code> 决定 dispatch/combine 用哪种集合通信。</figcaption>
+</figure>
+
+<div class="callout note">
+<b>Barrier 的特殊地位：</b>它在 <code>nodes/*.csv</code> 里有一行（因此参与「通信组」信息），但<b>不会</b>出现在 <code>graph/*.csv</code> 里 ——
+因为它不是张量运算，只是同步语义。<code>integration/node_level/node_schedule.py</code> 会显式断言
+<code>graph 的算子集合 == nodes 的算子集合 − {Barrier}</code>，这个恒等式一旦破坏就是上游改错了。
+</div>
+
+<!-- ============================================================ -->
+<h2 id="out1">4. Stage 1 的输出格式</h2>
+
+<h3>4.1 成本表 <code>output/nodes/&lt;mode&gt;/node_&lt;N&gt;/&lt;iter&gt;.csv</code></h3>
+
+<p>分号分隔，第一行是<strong>人类可读的表头</strong>（不是列名本身），一行一个算子。</p>
+
+<pre class="code"><span class="c"># 表头（源码里是两条不同的字符串：DictWriter 的 fieldnames 与写出的 label）</span>
+uid;operation;memory_footprint (B);num_ops (MAC);hbm_reads (B);network_data (B);comm. group;Dimensions
+
+<span class="c"># 真实样例行（README 原文：某节点把 [4,1,32] 的 fp16 张量 unicast 给 node 5）</span>
+*_unicast;Unicast;0;0;0;256;5;[4, 1, 32]</pre>
+
+<div class="tw">
+<table>
+  <tr><th>列</th><th>含义</th><th>注意</th></tr>
+  <tr><td><code>uid</code></td><td>全局算子 id，形如 <code>decode10_attn_absorb_wo</code></td><td>同节点内唯一；<b>这个串会被一路带到 trace 的注释里</b></td></tr>
+  <tr><td><code>operation</code></td><td>算子类型</td><td>取值集合见下表</td></tr>
+  <tr><td><code>memory_footprint (B)</code></td><td>权重字节</td><td>MoE 里是本地分到的专家权重</td></tr>
+  <tr><td><code>num_ops (MAC)</code></td><td>MAC 数</td><td><b>不是 FLOPs</b>，FLOPs = 2×</td></tr>
+  <tr><td><code>hbm_reads (B)</code></td><td>权重 + KV cache 字节</td><td>激活流量不计</td></tr>
+  <tr><td><code>network_data (B)</code></td><td>发送侧通信字节</td><td>简单模型，见 §2.1</td></tr>
+  <tr><td><code>comm. group</code></td><td>通信组</td><td><code>N/A</code> / Python 列表 / <code>Unicast</code> 时是一个裸整数（目的节点）</td></tr>
+  <tr><td><code>Dimensions</code></td><td>维度串</td><td><b>Stage1→Stage2 的唯一契约</b>，每种算子一套迷你语法</td></tr>
+</table>
+</div>
+
+<div class="tw">
+<table>
+  <tr><th><code>operation</code> 取值</th><th>类别</th><th><code>Dimensions</code> 迷你语法</th></tr>
+  <tr><td><code>Linear</code></td><td>计算</td><td><code>[M, K] x [K, N] -&gt; [M, N]</code></td></tr>
+  <tr><td><code>GroupedLinear</code></td><td>计算</td><td><code>[B, M, K] x [B, K, N] -&gt; [B, M, N]</code></td></tr>
+  <tr><td><code>MLAAbsorbAttention</code></td><td>计算</td><td><code>Q: […], KV: […], PE: […] -&gt; […]</code></td></tr>
+  <tr><td><code>MLANaiveAttention</code> / <code>SelfAttention</code></td><td>计算</td><td><code>Q: […], K: […], V: […] -&gt; […]</code></td></tr>
+  <tr><td><code>Add</code> / <code>Sum</code></td><td>计算</td><td><code>[d0, d1, …]</code>（<code>Sum</code> 额外带 <code>-&gt; axis -&gt; […]</code>）</td></tr>
+  <tr><td><code>AllReduce</code> / <code>Multicast</code> / <code>Unicast</code></td><td>通信</td><td><code>[d0, d1, …]</code></td></tr>
+  <tr><td><code>AlltoAll</code></td><td>通信</td><td><code>[dims] -&gt; [send_split…] -&gt; [recv_split…]</code></td></tr>
+  <tr><td><code>AllGather</code></td><td>通信</td><td>（Core 级未实现，见 §10）</td></tr>
+  <tr><td><code>View</code> / <code>Split</code> / <code>Transpose</code> / <code>Concat</code> / <code>Slice</code></td><td>元数据</td><td>各自一套：<code>[a,b]-&gt;[c,d]</code>、<code>axis -&gt; [s0,s1] -&gt; [dims]</code>、<code>[d…] -&gt; axis -&gt; start:end</code> 等</td></tr>
+  <tr><td><code>Barrier</code></td><td>同步</td><td><code>N/A</code>，参与节点列表放在 <code>comm. group</code> 列</td></tr>
+</table>
+</div>
+
+<div class="callout warn">
+<b>解析是位置化的，不是按列名。</b><code>integration/node_level/node_schedule.py</code> 直接按下标取值：
+<code>r[0]</code>=uid、<code>r[1]</code>=operation、<code>r[3]</code>=num_ops、<code>r[5]</code>=network_data、<code>r[6]</code>=comm. group、<code>r[7]</code>=Dimensions。
+所以表头文字可以改，<strong>列顺序不能动</strong>。
+</div>
+
+<h3>4.2 张量依赖图 <code>output/graph/node_&lt;N&gt;/&lt;iter&gt;.csv</code></h3>
+
+<pre class="code">uid;Op Type;Inputs;Outputs;Attributes
+decode10_attn_absorb_wq_a;Linear;['3:queries'];['3:decode10_attn_absorb_wq_a_out'];None</pre>
+<p class="small">（上面这一行用于说明形态：列名固定，具体张量名随算子而定。）</p>
+
+<ul>
+  <li><code>Inputs</code> / <code>Outputs</code> 是 <strong>全局张量 id</strong> <code>"&lt;node_id&gt;:&lt;tensor_name&gt;"</code> 的 Python 字面量列表。
+  正因为 id 里带节点号，Stage 2 才能把 56 个节点的图合并成<strong>一张跨节点 DAG</strong> —— 跨节点依赖就是这么被发现的。</li>
+  <li><code>Attributes</code> 目前恒为 <code>None</code>。</li>
+  <li><b>没有 Barrier 行</b>：Barrier 不是张量运算，只在 <code>nodes/</code> 里出现。</li>
+</ul>
+
+<h3>4.3 内存足迹 <code>output/footprint.json</code></h3>
+<pre class="code">[41234567890, 41234567890, ...]   <span class="c"># 按 rank 顺序，每项是该节点的 HBM 占用（字节）</span></pre>
+<p class="small">只在 decode 阶段写出。<code>generate_nodes.py</code> 每次运行都会先 <b>删除并重建</b> <code>output/nodes</code> 与 <code>output/graph</code>，所以不要指望两次运行的结果叠加。</p>
+
+<!-- ============================================================ -->
+<h2 id="stage2">5. Stage 2：Core 级生成过程</h2>
+
+<p>
+入口 <code>src/generate_traces.py</code>。它回答的是「<b>这些算子怎么落到 2016 个核和 2016 个 memory bank 上</b>」。
+这是整条流水线最重的一段（全模型 DeepSeek-V3 decode 单迭代实测约 50 分钟到 2 小时，取决于是否开启增量注册）。
+</p>
+
+<figure>
+<svg viewBox="0 0 1180 500" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system,'PingFang SC','Noto Sans CJK SC',sans-serif">
+  <defs>
+    <marker id="ar6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#6d28d9"/>
+    </marker>
+  </defs>
+
+  <rect x="18" y="18" width="180" height="60" rx="7" fill="#f5f3ff" stroke="#ddd6fe"/>
+  <text x="108" y="38" font-size="10.5" fill="#6d28d9" text-anchor="middle">① 载入跨节点 DAG</text>
+  <text x="108" y="54" font-size="9.5" fill="#64748b" text-anchor="middle">读全部 graph/node_N/&lt;iter&gt;.csv</text>
+  <text x="108" y="69" font-size="9.5" fill="#64748b" text-anchor="middle">按全局张量 id 建 networkx 图</text>
+
+  <line x1="202" y1="48" x2="234" y2="48" stroke="#6d28d9" stroke-width="1.4" marker-end="url(#ar6)"/>
+
+  <rect x="238" y="18" width="190" height="60" rx="7" fill="#f5f3ff" stroke="#ddd6fe"/>
+  <text x="333" y="38" font-size="10.5" fill="#6d28d9" text-anchor="middle">② 校验 + 叠加同步门</text>
+  <text x="333" y="54" font-size="9.5" fill="#64748b" text-anchor="middle">单根 "queries" · 全可达 · 无环</text>
+  <text x="333" y="69" font-size="9.5" fill="#64748b" text-anchor="middle">Stage-1 Barrier → 阶段门</text>
+
+  <line x1="432" y1="48" x2="464" y2="48" stroke="#6d28d9" stroke-width="1.4" marker-end="url(#ar6)"/>
+
+  <rect x="468" y="18" width="200" height="60" rx="7" fill="#f5f3ff" stroke="#ddd6fe"/>
+  <text x="568" y="38" font-size="10.5" fill="#6d28d9" text-anchor="middle">③ 扫描成本表并「注册」</text>
+  <text x="568" y="54" font-size="9.5" fill="#64748b" text-anchor="middle">op 类型 → core 级层类</text>
+  <text x="568" y="69" font-size="9.5" fill="#64748b" text-anchor="middle">此阶段<b>不</b>实例化，只记 attrs</text>
+
+  <line x1="672" y1="48" x2="704" y2="48" stroke="#6d28d9" stroke-width="1.4" marker-end="url(#ar6)"/>
+
+  <rect x="708" y="18" width="210" height="60" rx="7" fill="#f5f3ff" stroke="#ddd6fe"/>
+  <text x="813" y="38" font-size="10.5" fill="#6d28d9" text-anchor="middle">④ 拓扑序遍历并实例化</text>
+  <text x="813" y="54" font-size="9.5" fill="#64748b" text-anchor="middle">层构造函数里发射指令</text>
+  <text x="813" y="69" font-size="9.5" fill="#64748b" text-anchor="middle">层间插全核 Barrier</text>
+
+  <line x1="922" y1="48" x2="954" y2="48" stroke="#6d28d9" stroke-width="1.4" marker-end="url(#ar6)"/>
+
+  <rect x="958" y="18" width="204" height="60" rx="7" fill="#f5f3ff" stroke="#ddd6fe"/>
+  <text x="1060" y="38" font-size="10.5" fill="#6d28d9" text-anchor="middle">⑤ 流式写出 trace</text>
+  <text x="1060" y="54" font-size="9.5" fill="#64748b" text-anchor="middle">每核一个文件（含空文件）</text>
+  <text x="1060" y="69" font-size="9.5" fill="#64748b" text-anchor="middle">全部成功后才原子发布</text>
+
+  <!-- layer mapping -->
+  <rect x="18" y="104" width="400" height="196" rx="8" fill="#fff" stroke="#ddd6fe"/>
+  <text x="34" y="126" font-size="11" font-weight="700" fill="#6d28d9">③ 中的类型分派表</text>
+  <text x="34" y="146" font-size="9.5" fill="#334155">Linear → LinearLayer（永远 autotile）</text>
+  <text x="34" y="163" font-size="9.5" fill="#334155">GroupedLinear → GroupedLinearLayer（永远 autotile）</text>
+  <text x="34" y="180" font-size="9.5" fill="#334155">MLAAbsorbAttention → MLALayer（tile 来自 tiling.json）</text>
+  <text x="34" y="197" font-size="9.5" fill="#334155">SelfAttention → MHALayer（<b>已知破损</b>，见 §10）</text>
+  <text x="34" y="214" font-size="9.5" fill="#334155">Multicast / Unicast / AllReduce / AlltoAll → 对应通信层</text>
+  <text x="34" y="231" font-size="9.5" fill="#334155">Sum / Add → 归约与逐元素层</text>
+  <text x="34" y="248" font-size="9.5" fill="#334155">View / Split / Transpose / Concat / Slice → 元数据层（不发射指令）</text>
+  <text x="34" y="265" font-size="9.5" fill="#334155">Barrier → 不做层，交给 ② 的同步叠加</text>
+  <text x="34" y="286" font-size="9.5" fill="#b91c1c">AllGather / 任何未知类型 → NotImplementedError（带 uid/节点/文件路径）</text>
+
+  <rect x="434" y="104" width="380" height="196" rx="8" fill="#fff" stroke="#ddd6fe"/>
+  <text x="450" y="126" font-size="11" font-weight="700" fill="#6d28d9">④ 中的层内三步</text>
+  <text x="450" y="148" font-size="9.5" fill="#334155">create_tiles()</text>
+  <text x="466" y="164" font-size="9.5" fill="#64748b">输入/权重/输出张量各自 map_to_memory()，得到「逻辑下标 → bank 字节」映射；split-K 还要为部分和建独立张量</text>
+  <text x="450" y="186" font-size="9.5" fill="#334155">create_ops()</text>
+  <text x="466" y="202" font-size="9.5" fill="#64748b">每个 (m,k,n) tile 三元组建一个 TileGemmOp；split-K 再为每个 (m,n) 建一个 TileReduceOp</text>
+  <text x="450" y="224" font-size="9.5" fill="#334155">map_ops()</text>
+  <text x="466" y="240" font-size="9.5" fill="#64748b">把 op 钉到核上（权重局部性），在 GEMM 与 reduce 之间插 Barrier，再把 reduce 钉到持有输出 tile 的核</text>
+  <text x="450" y="262" font-size="9.5" fill="#b45309">指令是在 map_to_core() → Core.add_instruction() 里才真正渲染出来的</text>
+  <text x="450" y="280" font-size="9.5" fill="#64748b">局部 id 在这里被重定位为全核连续 id</text>
+
+  <rect x="830" y="104" width="332" height="196" rx="8" fill="#fff" stroke="#ddd6fe"/>
+  <text x="846" y="126" font-size="11" font-weight="700" fill="#6d28d9">指令语义一览</text>
+  <text x="846" y="148" font-size="9.5" fill="#334155" font-family="ui-monospace,Menlo,monospace">READ   bank_id size</text>
+  <text x="846" y="165" font-size="9.5" fill="#334155" font-family="ui-monospace,Menlo,monospace">WRITE  bank_id size</text>
+  <text x="846" y="182" font-size="9.5" fill="#334155" font-family="ui-monospace,Menlo,monospace">GEMM   M K N</text>
+  <text x="846" y="199" font-size="9.5" fill="#334155" font-family="ui-monospace,Menlo,monospace">ADD    dims…</text>
+  <text x="846" y="216" font-size="9.5" fill="#334155" font-family="ui-monospace,Menlo,monospace">COPY   src_bank dst_bank size</text>
+  <text x="846" y="233" font-size="9.5" fill="#334155" font-family="ui-monospace,Menlo,monospace">MULTICAST src dst… size</text>
+  <text x="846" y="250" font-size="9.5" fill="#334155" font-family="ui-monospace,Menlo,monospace">BARRIER hash</text>
+  <text x="846" y="274" font-size="9.5" fill="#64748b">bank id 是<b>全局</b>编号：</text>
+  <text x="846" y="289" font-size="9.5" fill="#64748b">node_id × banks_per_node + local_id</text>
+
+  <text x="18" y="330" font-size="10.5" fill="#64748b">★ 独立于这五步的两条后台机制：</text>
+  <text x="18" y="350" font-size="10" fill="#334155"><tspan font-weight="700">张量生命周期</tspan>：从 DAG 预计算消费者计数，一个张量的所有消费者与它的「出生层」都完成后立刻从注册表摘除 —— 否则全模型会 OOM（历史上曾达 63 GB RSS）。</text>
+  <text x="18" y="370" font-size="10" fill="#334155"><tspan font-weight="700">流式写出</tspan>：默认 <tspan font-family="ui-monospace,Menlo,monospace">--trace_storage stream</tspan>，用 64 个句柄 × 64 KiB 缓冲的 LRU 写文件，整棵树最后一次性原子发布；旧实现是把指令全留在内存里。</text>
+
+  <rect x="18" y="396" width="1144" height="86" rx="8" fill="#fffbeb" stroke="#fde68a"/>
+  <text x="36" y="418" font-size="11" font-weight="700" fill="#b45309">这一层刻意不做的事</text>
+  <text x="36" y="438" font-size="10" fill="#334155">× 不算时间：没有延迟、没有带宽延迟积、没有排队模型。<tspan font-weight="700">trace 是无时间戳的</tspan>，只保留依赖顺序。</text>
+  <text x="36" y="456" font-size="10" fill="#334155">× 不打包成 NoC 包：通信只是源节点 core 0 上的一条 COPY / MULTICAST（DMA 抽象），拆包成 flit 是下游的事。</text>
+  <text x="36" y="474" font-size="10" fill="#334155">× 不做数值计算：GEMM 只记 M/K/N，不产生任何真实矩阵乘；ADD 只记维度。</text>
+</svg>
+<figcaption>图 4 · Stage 2 的五个步骤与层内三步。<b>注册</b>与<b>实例化</b>被刻意拆开，因为只有走到拓扑序才知道某个张量是否已被生产者建好。</figcaption>
+</figure>
+
+<h3>5.1 tile → bank → core 的三层落位（以 Linear 为例）</h3>
+
+<p>
+这是「输入如何变成输出」里最物理的一步。三个阶段各自回答一个问题：<b>切成多大？放到哪块 SRAM？谁来算？</b>
+</p>
+
+<figure>
+<svg viewBox="0 0 1160 330" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system,'PingFang SC','Noto Sans CJK SC',sans-serif">
+  <!-- panel 1: logical matrix with tiles -->
+  <text x="20" y="22" font-size="11" font-weight="700" fill="#334155">① 逻辑矩阵按 tile 切分</text>
+  <rect x="20" y="34" width="240" height="160" fill="#f8fafc" stroke="#94a3b8"/>
+  <line x1="20" y1="74" x2="260" y2="74" stroke="#cbd5e1"/>
+  <line x1="20" y1="114" x2="260" y2="114" stroke="#cbd5e1"/>
+  <line x1="20" y1="154" x2="260" y2="154" stroke="#cbd5e1"/>
+  <line x1="80" y1="34" x2="80" y2="194" stroke="#cbd5e1"/>
+  <line x1="140" y1="34" x2="140" y2="194" stroke="#cbd5e1"/>
+  <line x1="200" y1="34" x2="200" y2="194" stroke="#cbd5e1"/>
+  <rect x="20" y="34" width="60" height="40" fill="#dbeafe" stroke="#60a5fa"/>
+  <text x="50" y="59" font-size="9" fill="#1d4ed8" text-anchor="middle">T0</text>
+  <rect x="80" y="34" width="60" height="40" fill="#ede9fe" stroke="#a78bfa"/>
+  <text x="110" y="59" font-size="9" fill="#6d28d9" text-anchor="middle">T1</text>
+  <rect x="140" y="34" width="60" height="40" fill="#dbeafe" stroke="#60a5fa"/>
+  <text x="170" y="59" font-size="9" fill="#1d4ed8" text-anchor="middle">T2</text>
+  <text x="20" y="214" font-size="9.5" fill="#64748b">M × K 的输入 tile：[Tm, Tk]</text>
+  <text x="20" y="230" font-size="9.5" fill="#64748b">维度不能整除时，边缘 tile 被裁剪</text>
+
+  <!-- panel 2: banks -->
+  <text x="300" y="22" font-size="11" font-weight="700" fill="#334155">② 行主序轮转写入 36 个 bank</text>
+  <g font-size="8.5">
+    <rect x="300" y="34" width="46" height="34" fill="#dbeafe" stroke="#60a5fa"/><text x="323" y="55" text-anchor="middle" fill="#1d4ed8">B0·T0</text>
+    <rect x="350" y="34" width="46" height="34" fill="#ede9fe" stroke="#a78bfa"/><text x="373" y="55" text-anchor="middle" fill="#6d28d9">B1·T1</text>
+    <rect x="400" y="34" width="46" height="34" fill="#dbeafe" stroke="#60a5fa"/><text x="423" y="55" text-anchor="middle" fill="#1d4ed8">B2·T2</text>
+    <rect x="450" y="34" width="46" height="34" fill="#f1f5f9" stroke="#cbd5e1"/><text x="473" y="55" text-anchor="middle" fill="#94a3b8">B3</text>
+    <rect x="500" y="34" width="46" height="34" fill="#f1f5f9" stroke="#cbd5e1"/><text x="523" y="55" text-anchor="middle" fill="#94a3b8">B4</text>
+    <rect x="550" y="34" width="46" height="34" fill="#f1f5f9" stroke="#cbd5e1"/><text x="573" y="55" text-anchor="middle" fill="#94a3b8">…</text>
+    <rect x="600" y="34" width="46" height="34" fill="#dbeafe" stroke="#60a5fa"/><text x="623" y="55" text-anchor="middle" fill="#1d4ed8">B35·T35</text>
+    <rect x="650" y="34" width="46" height="34" fill="#f8fafc" stroke="#60a5fa" stroke-dasharray="3 2"/><text x="673" y="55" text-anchor="middle" fill="#1d4ed8">B0·T36</text>
+  </g>
+  <text x="300" y="88" font-size="9.5" fill="#64748b">bank = (addr_offset + tile_index) % banks_per_node，用完绕回</text>
+  <text x="300" y="104" font-size="9.5" fill="#64748b">一个 bank 可以叠多个 tile（虚线框就是绕回后的第二个）</text>
+  <rect x="300" y="118" width="396" height="76" rx="6" fill="#fffbeb" stroke="#fde68a"/>
+  <text x="316" y="137" font-size="9.5" font-weight="700" fill="#b45309">get_physical_address(下标区间) → {bank: 字节数}</text>
+  <text x="316" y="155" font-size="9.5" fill="#334155">这是所有 READ / WRITE / COPY 尺寸的唯一来源。</text>
+  <text x="316" y="171" font-size="9.5" fill="#334155">1D/2D/3D/4D 各有专门实现，并断言总字节数自洽。</text>
+  <text x="316" y="187" font-size="9.5" fill="#64748b">split-K 的部分和用 addr_offset=核号 故意与产出核同 bank。</text>
+
+  <!-- panel 3: cores -->
+  <text x="740" y="22" font-size="11" font-weight="700" fill="#334155">③ 按「权重局部性」选核</text>
+  <g>
+    <rect x="740" y="34" width="54" height="44" fill="#eff6ff" stroke="#bfdbfe"/><text x="767" y="53" font-size="8.5" fill="#1d4ed8" text-anchor="middle">core0</text><text x="767" y="68" font-size="8" fill="#64748b" text-anchor="middle">B0</text>
+    <rect x="798" y="34" width="54" height="44" fill="#eff6ff" stroke="#bfdbfe"/><text x="825" y="53" font-size="8.5" fill="#1d4ed8" text-anchor="middle">core1</text><text x="825" y="68" font-size="8" fill="#64748b" text-anchor="middle">B1</text>
+    <rect x="856" y="34" width="54" height="44" fill="#eff6ff" stroke="#bfdbfe"/><text x="883" y="53" font-size="8.5" fill="#1d4ed8" text-anchor="middle">core2</text><text x="883" y="68" font-size="8" fill="#64748b" text-anchor="middle">B2</text>
+    <rect x="914" y="34" width="54" height="44" fill="#f8fafc" stroke="#cbd5e1"/><text x="941" y="53" font-size="8.5" fill="#94a3b8" text-anchor="middle">core3</text><text x="941" y="68" font-size="8" fill="#94a3b8" text-anchor="middle">B3</text>
+    <rect x="972" y="34" width="54" height="44" fill="#f8fafc" stroke="#cbd5e1"/><text x="999" y="53" font-size="8.5" fill="#94a3b8" text-anchor="middle">…</text><text x="999" y="68" font-size="8" fill="#94a3b8" text-anchor="middle">…</text>
+    <rect x="1030" y="34" width="54" height="44" fill="#eff6ff" stroke="#bfdbfe"/><text x="1057" y="53" font-size="8.5" fill="#1d4ed8" text-anchor="middle">core35</text><text x="1057" y="68" font-size="8" fill="#64748b" text-anchor="middle">B35</text>
+  </g>
+  <text x="740" y="98" font-size="9.5" fill="#64748b">核与 bank 一一共址：core i 直接访问 bank i。</text>
+  <text x="740" y="114" font-size="9.5" fill="#64748b">一个 GEMM tile 被钉在「持有它权重 tile 的那个核」上，</text>
+  <text x="740" y="130" font-size="9.5" fill="#64748b">以最大化权重复用、减少重复搬运。</text>
+  <text x="740" y="152" font-size="9.5" fill="#334155">通信不走这套落位：</text>
+  <text x="740" y="168" font-size="9.5" fill="#334155">Unicast / Multicast / AllReduce / AlltoAll</text>
+  <text x="740" y="184" font-size="9.5" fill="#334155">全部在<b>源节点的 core 0</b> 上发 COPY，</text>
+  <text x="740" y="200" font-size="9.5" fill="#64748b">这是代码里的 DMA 引擎抽象。</text>
+
+  <rect x="20" y="250" width="1064" height="60" rx="6" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="36" y="270" font-size="10" fill="#334155"><tspan font-weight="700">autotile 的目标函数</tspan>：cost = mem_overhead ÷ core_occupancy，其中 mem_overhead = 实际访存 ÷ 理想访存（冗余搬运），</text>
+  <text x="36" y="288" font-size="10" fill="#334155">core_occupancy = 各核负载均值 ÷ 最大值（1.0 表示完美均衡）。搜索空间是每个维度向下减半，最多 6 档。</text>
+  <text x="36" y="303" font-size="9.5" fill="#64748b">注意力类不走这个搜索，直接读 tiling.json 的 MLAQ / MLAKV / MHAQ / MHAKV。</text>
+</svg>
+<figcaption>图 5 · 一个算子的物理落位。三层面板对应 create_tiles 的两个动作与 map_ops 的决策。</figcaption>
+</figure>
+
+<!-- ============================================================ -->
+<h2 id="out2">6. Stage 2 的输出格式</h2>
+
+<p>
+产物是一棵<strong>三层的目录树</strong>：<code>traces/decode/node_&lt;N&gt;/&lt;iter&gt;/core_&lt;C&gt;.csv</code>。
+56 节点 × 36 核 = <b>2016 个文件</b>，文件名严格覆盖全部 (node, core)，<b>空闲核也会得到一个空文件</b> ——
+下游适配器靠文件数来判断生成的完整性。
+</p>
+
+<h3>6.1 指令行的五段式结构</h3>
+
+<figure>
+<svg viewBox="0 0 1140 240" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system,'PingFang SC','Noto Sans CJK SC',sans-serif">
+  <!-- the line -->
+  <rect x="20" y="26" width="52" height="34" rx="4" fill="#dbeafe" stroke="#60a5fa"/>
+  <text x="46" y="49" font-size="14" fill="#1d4ed8" text-anchor="middle" font-family="ui-monospace,Menlo,monospace">2</text>
+
+  <rect x="78" y="26" width="76" height="34" rx="4" fill="#ede9fe" stroke="#a78bfa"/>
+  <text x="116" y="49" font-size="14" fill="#6d28d9" text-anchor="middle" font-family="ui-monospace,Menlo,monospace">GEMM</text>
+
+  <rect x="160" y="26" width="132" height="34" rx="4" fill="#dcfce7" stroke="#86efac"/>
+  <text x="226" y="49" font-size="14" fill="#047857" text-anchor="middle" font-family="ui-monospace,Menlo,monospace">128 512 64</text>
+
+  <rect x="298" y="26" width="80" height="34" rx="4" fill="#fef3c7" stroke="#fcd34d"/>
+  <text x="338" y="49" font-size="14" fill="#b45309" text-anchor="middle" font-family="ui-monospace,Menlo,monospace">[0 1]</text>
+
+  <rect x="384" y="26" width="290" height="34" rx="4" fill="#f1f5f9" stroke="#cbd5e1"/>
+  <text x="529" y="49" font-size="13" fill="#334155" text-anchor="middle" font-family="ui-monospace,Menlo,monospace">;decode10_attn_absorb_wo_gemm_0_0_0</text>
+
+  <!-- brackets / labels -->
+  <text x="46" y="80" font-size="10" fill="#1d4ed8" text-anchor="middle">gid</text>
+  <text x="46" y="94" font-size="9" fill="#64748b" text-anchor="middle">核内全局编号</text>
+  <text x="46" y="107" font-size="9" fill="#64748b" text-anchor="middle">从 0 连续</text>
+
+  <text x="116" y="80" font-size="10" fill="#6d28d9" text-anchor="middle">OPCODE</text>
+  <text x="116" y="94" font-size="9" fill="#64748b" text-anchor="middle">7 种之一</text>
+
+  <text x="226" y="80" font-size="10" fill="#047857" text-anchor="middle">args</text>
+  <text x="226" y="94" font-size="9" fill="#64748b" text-anchor="middle">每个 opcode 自己的</text>
+  <text x="226" y="107" font-size="9" fill="#64748b" text-anchor="middle">参数形状</text>
+
+  <text x="338" y="80" font-size="10" fill="#b45309" text-anchor="middle">[deps]</text>
+  <text x="338" y="94" font-size="9" fill="#64748b" text-anchor="middle">本 op 内部的生产者</text>
+  <text x="338" y="107" font-size="9" fill="#64748b" text-anchor="middle">为空时整段省略</text>
+
+  <text x="529" y="80" font-size="10" fill="#475569" text-anchor="middle">; comment = op uid</text>
+  <text x="529" y="94" font-size="9" fill="#64748b" text-anchor="middle">Stage-1 算子名，承重字段</text>
+
+  <!-- separator note -->
+  <text x="529" y="112" font-size="9" fill="#b45309" text-anchor="middle">前面是两个 Tab（\t\t），不是空格</text>
+
+  <!-- rules -->
+  <rect x="20" y="132" width="1100" height="90" rx="7" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="36" y="152" font-size="10.5" font-weight="700" fill="#334155">四条硬规则</text>
+  <text x="36" y="172" font-size="10" fill="#334155">1. gid 是<b>核内</b>连续编号：每个 op 从 0 开始给自己的指令编号，追加到核时再统一重定位成全局 id。</text>
+  <text x="36" y="190" font-size="10" fill="#334155">2. deps 只指向<b>同一个 op 内部</b>的生产者；跨 op 的顺序<b>只靠 BARRIER</b>，不靠依赖边。</text>
+  <text x="36" y="208" font-size="10" fill="#334155">3. COPY 一律不带 deps：它们的前后顺序完全由周围的 barrier 决定。</text>
+  <text x="36" y="226" font-size="10" fill="#334155">4. bank_id 是全局编号（node_id × banks_per_node + local_id），下游取用时再「去全局化」。</text>
+</svg>
+<figcaption>图 6 · 一条指令的解剖。渲染函数是 <code>Instruction.render()</code>；<code>[deps]</code> 为空时该段整体消失，所以解析端必须容忍变长行。</figcaption>
+</figure>
+
+<h3>6.2 每个 opcode 的参数形状</h3>
+<div class="tw">
+<table>
+  <tr><th>opcode</th><th>参数</th><th>语义</th></tr>
+  <tr><td><code>READ</code></td><td><code>bank_id size</code></td><td>从 bank 读到核</td></tr>
+  <tr><td><code>WRITE</code></td><td><code>bank_id size</code></td><td>从核写到 bank</td></tr>
+  <tr><td><code>GEMM</code></td><td><code>M K N</code></td><td>一次矩阵乘（只记形状，不算数）</td></tr>
+  <tr><td><code>ADD</code></td><td><code>d1 d2 …</code></td><td>逐元素加（归约、split-K 收尾、注意力 epilogue）</td></tr>
+  <tr><td><code>COPY</code></td><td><code>src_bank dst_bank size</code></td><td>bank 到 bank 搬数据（节点内）</td></tr>
+  <tr><td><code>MULTICAST</code></td><td><code>src_bank dst_bank… size</code></td><td>一写多（多播）</td></tr>
+  <tr><td><code>BARRIER</code></td><td><code>hash</code></td><td>跨核同步点，hash 由 uid + 排序后的参与组算出（16 位十六进制）</td></tr>
+</table>
+</div>
+
+<h3>6.3 一个 GEMM tile 展开后的样子</h3>
+<pre class="code"><span class="c"># 示意：一条 TileGemmOp 恰好产出「输入 tile 每 bank 一条 READ」+「权重 tile 每 bank 一条 READ」
+#       +「一条带全部 READ 依赖的 GEMM」+「输出 tile 每 bank 一条带 GEMM 依赖的 WRITE」</span>
+0 READ 36 4096<span class="c">		;decode10_attn_absorb_wo_gemm_0_0_0</span>
+1 READ 0 64<span class="c">		;decode10_attn_absorb_wo_gemm_0_0_0</span>
+2 GEMM 128 512 64 [0 1]<span class="c">		;decode10_attn_absorb_wo_gemm_0_0_0</span>
+3 WRITE 36 8192 [2]<span class="c">		;decode10_attn_absorb_wo_gemm_0_0_0</span></pre>
+<p class="small">行数由「tile 跨了几个 bank」决定，所以同一份代码在不同 tiling 下行数不同。bank 号和字节数随布局而变；<b>语法与依赖形状是固定的</b>。</p>
+
+<div class="callout note">
+<b>为什么注释里的 uid 不能丢：</b>Stage 3 的可视化靠 <code>load_traces(filter_by_uid=…)</code> 过滤，
+适配器靠 <code>(core, gid)</code> 反查回 uid 做逐算子指标，wrapper 的校验也拿它对齐。
+它同时是「Stage 1 的算子」和「Stage 2 的指令」之间唯一的人可读纽带。
+</div>
+
+<!-- ============================================================ -->
+<h2 id="adapter">7. 输出如何进入 simulator（适配器）</h2>
+
+<p>
+到了这里，generator 的工作已经结束 —— 它甚至不知道有仿真器存在。
+把「每核一串指令」变成「仿真器能闭环执行的事件图」，需要 <code>integration/</code> 里的三个程序。
+它们有两个精度档：<b>节点级</b>（一 WSE 节点 = 一个 NoC 节点）和 <b>Core 级</b>（一个 core+bank = 一个 NoC 节点）。
+</p>
+
+<figure>
+<svg viewBox="0 0 1160 300" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system,'PingFang SC','Noto Sans CJK SC',sans-serif">
+  <defs>
+    <marker id="ar7" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#047857"/>
+    </marker>
+  </defs>
+
+  <!-- level A -->
+  <text x="16" y="22" font-size="11.5" font-weight="700" fill="#047857">精度档 A · 节点级（粗）</text>
+  <rect x="16" y="34" width="210" height="72" rx="7" fill="#f8fafc" stroke="#cbd5e1"/>
+  <text x="121" y="53" font-size="10" fill="#334155" text-anchor="middle" font-family="ui-monospace,Menlo,monospace">nodes/&lt;mode&gt;/node_N/…</text>
+  <text x="121" y="69" font-size="10" fill="#334155" text-anchor="middle" font-family="ui-monospace,Menlo,monospace">graph/node_N/…</text>
+  <text x="121" y="88" font-size="9.5" fill="#64748b" text-anchor="middle">成本表 + 张量依赖</text>
+
+  <line x1="230" y1="70" x2="262" y2="70" stroke="#047857" stroke-width="1.5" marker-end="url(#ar7)"/>
+
+  <rect x="266" y="34" width="230" height="72" rx="7" fill="#ecfdf5" stroke="#a7f3d0"/>
+  <text x="381" y="53" font-size="10.5" fill="#047857" text-anchor="middle">node_schedule.py</text>
+  <text x="381" y="70" font-size="9.5" fill="#334155" text-anchor="middle">按 uid 把两张表 join 起来</text>
+  <text x="381" y="86" font-size="9.5" fill="#334155" text-anchor="middle">集合通信展开成单播对</text>
+  <text x="381" y="100" font-size="9.5" fill="#64748b" text-anchor="middle">MAC → 周期数（外部给定速率）</text>
+
+  <line x1="500" y1="70" x2="532" y2="70" stroke="#047857" stroke-width="1.5" marker-end="url(#ar7)"/>
+
+  <rect x="536" y="34" width="200" height="72" rx="7" fill="#fff" stroke="#a7f3d0" stroke-dasharray="3 3"/>
+  <text x="636" y="53" font-size="10" fill="#047857" text-anchor="middle" font-family="ui-monospace,Menlo,monospace">adapter/wafer56_…dag</text>
+  <text x="636" y="72" font-size="9.5" fill="#64748b" text-anchor="middle">56 个 NoC 节点</text>
+  <text x="636" y="89" font-size="9.5" fill="#64748b" text-anchor="middle">+ .transfers.jsonl（字节证据）</text>
+
+  <!-- level B -->
+  <text x="16" y="146" font-size="11.5" font-weight="700" fill="#047857">精度档 B · Core 级（细）</text>
+  <rect x="16" y="158" width="210" height="72" rx="7" fill="#f8fafc" stroke="#cbd5e1"/>
+  <text x="121" y="177" font-size="10" fill="#334155" text-anchor="middle" font-family="ui-monospace,Menlo,monospace">traces/decode/node_N/</text>
+  <text x="121" y="193" font-size="10" fill="#334155" text-anchor="middle" font-family="ui-monospace,Menlo,monospace">&lt;iter&gt;/core_C.csv</text>
+  <text x="121" y="212" font-size="9.5" fill="#64748b" text-anchor="middle">2016 个指令流文件</text>
+
+  <line x1="230" y1="194" x2="262" y2="194" stroke="#047857" stroke-width="1.5" marker-end="url(#ar7)"/>
+
+  <rect x="266" y="158" width="230" height="72" rx="7" fill="#ecfdf5" stroke="#a7f3d0"/>
+  <text x="381" y="177" font-size="10.5" fill="#047857" text-anchor="middle">trace_schedule.py</text>
+  <text x="381" y="194" font-size="9.5" fill="#334155" text-anchor="middle">READ/WRITE/COPY/MULTICAST → COMM</text>
+  <text x="381" y="210" font-size="9.5" fill="#334155" text-anchor="middle">GEMM/ADD → COMPUTE，BARRIER → 门</text>
+  <text x="381" y="226" font-size="9.5" fill="#64748b" text-anchor="middle">自环与零字节传输被丢弃并做边收缩</text>
+
+  <line x1="500" y1="194" x2="532" y2="194" stroke="#047857" stroke-width="1.5" marker-end="url(#ar7)"/>
+
+  <rect x="536" y="158" width="200" height="72" rx="7" fill="#fff" stroke="#a7f3d0" stroke-dasharray="3 3"/>
+  <text x="636" y="177" font-size="10" fill="#047857" text-anchor="middle" font-family="ui-monospace,Menlo,monospace">adapter/cores2016_…dag</text>
+  <text x="636" y="196" font-size="9.5" fill="#64748b" text-anchor="middle">2016 个 NoC 节点</text>
+  <text x="636" y="213" font-size="9.5" fill="#64748b" text-anchor="middle">可选 --numeric_ids 压缩体积</text>
+
+  <!-- mapping -->
+  <rect x="800" y="34" width="344" height="196" rx="8" fill="#fff" stroke="#a7f3d0"/>
+  <text x="818" y="55" font-size="11" font-weight="700" fill="#047857">拓扑映射与落位</text>
+  <text x="818" y="76" font-size="9.5" fill="#334155">topology_mapper.py：system.json → Mesh 尺寸</text>
+  <text x="834" y="92" font-size="9.5" fill="#64748b">节点级：Mesh cols × rows</text>
+  <text x="834" y="108" font-size="9.5" fill="#64748b">Core 级：Mesh (cols×6) × (rows×6)</text>
+  <text x="818" y="130" font-size="9.5" fill="#334155">输出 mapper/mapping.csv：</text>
+  <text x="834" y="146" font-size="9.5" fill="#b45309" font-family="ui-monospace,Menlo,monospace">logical,physical</text>
+  <text x="834" y="161" font-size="9.5" fill="#b45309" font-family="ui-monospace,Menlo,monospace">0,0   1,1   2,2  …</text>
+  <text x="818" y="182" font-size="9.5" fill="#334155">mapping_optimizer.py（可选）：</text>
+  <text x="834" y="198" font-size="9.5" fill="#64748b">读 DAG 得到 packet 权重矩阵，</text>
+  <text x="834" y="213" font-size="9.5" fill="#64748b">最小化 Σ W·曼哈顿距离 → mapping.json</text>
+
+  <!-- protocol -->
+  <line x1="738" y1="70" x2="762" y2="70" stroke="#047857" stroke-width="1.4" marker-end="url(#ar7)"/>
+  <line x1="738" y1="194" x2="762" y2="194" stroke="#047857" stroke-width="1.4" marker-end="url(#ar7)"/>
+  <path d="M 972 232 L 972 252 L 400 252" fill="none" stroke="#047857" stroke-width="1.4" marker-end="url(#ar7)"/>
+  <text x="700" y="268" font-size="9.5" fill="#047857" text-anchor="middle">DAG + mapping 一起交给 TraceProtocol</text>
+
+  <!-- note -->
+  <text x="16" y="270" font-size="9.5" fill="#64748b">两档共用同一个 <tspan font-family="ui-monospace,Menlo,monospace">OP/DEP</tspan> 文本格式、同一个 mapping CSV 格式、同一个协议实现 —— 差别只在「一个逻辑单元代表多大一块硬件」。</text>
+</svg>
+<figcaption>图 7 · 两条精度档。节点级适合快速评估「通信量够不够用」，Core 级才看得到 per-core 的拥塞与偏转。</figcaption>
+</figure>
+
+<h3>7.1 Core 级适配器的翻译规则</h3>
+<div class="tw">
+<table>
+  <tr><th>trace 指令</th><th>变成 DAG 里的</th><th>端点</th></tr>
+  <tr><td><code>READ bank size</code></td><td>COMM</td><td><code>bank → core</code></td></tr>
+  <tr><td><code>WRITE bank size</code></td><td>COMM</td><td><code>core → bank</code></td></tr>
+  <tr><td><code>COPY src dst size</code></td><td>COMM</td><td><code>src → dst</code></td></tr>
+  <tr><td><code>MULTICAST src dst… size</code></td><td>COMM（多份，每份一个 <code>_d{dst}</code>）</td><td><code>src → 每个 dst</code></td></tr>
+  <tr><td><code>GEMM M K N</code> / <code>ADD …</code></td><td>COMPUTE</td><td>只带周期数 <code>ceil(MAC / gemm_rate)</code></td></tr>
+  <tr><td><code>BARRIER hash</code></td><td>BARRIER（零延时门）</td><td>同 hash 的第 <i>o</i> 次出现绑定所有参与核的第 <i>o</i> 次</td></tr>
+</table>
+</div>
+
+<p><b>关键一步是端点空间</b>：适配器把「全局 core / bank 编号」直接当作 NoC 节点编号，
+因为每个 core 和它的 bank 是共址的（core <i>i</i> ↔ bank <i>i</i> 是同一个 NoC 节点、零跳）。
+于是<b>恰好自己发给自己的传输会被丢弃</b>，零字节传输也丢弃，两者都做<b>边收缩</b>（后继直接继承被丢节点的前驱）。
+不做这一步，DAG 里会塞满根本不上网的事件。</p>
+
+<p>另外两条依赖规则值得记住：</p>
+<ul>
+  <li><b>COMM 不互相链</b>：只挂 <code>dep_ids</code> 和该核最近的一道门。理由是同一条 DMA 队列本身保序。</li>
+  <li><b>COMPUTE 在同一个 barrier 段内按程序序串起来</b>，并挂上本段起始的门 —— 这样既保证单核顺序，又不让不同段互相等待。</li>
+</ul>
+
+<h3>7.2 DAG 文件长什么样</h3>
+<pre class="code"><span class="c"># 两个适配器写出的格式相同（trace_schedule.py 的写头）</span>
+# OP &lt;uid&gt; COMM &lt;src&gt; &lt;dst&gt; | OP &lt;uid&gt; COMPUTE &lt;cycles&gt; | OP &lt;uid&gt; BARRIER ; DEP &lt;uid&gt; &lt;pred...&gt;
+OP c0_i0 COMM 0 36
+OP c0_i1 COMM 0 0
+OP c0_i2 COMPUTE 64
+OP c0_i3 COMM 36 0
+OP b_3f2a91c07d4e5b68_0 BARRIER
+DEP c0_i1 c0_i0
+DEP c0_i2 c0_i1
+DEP c0_i3 c0_i2
+DEP b_3f2a91c07d4e5b68_0 c0_i3</pre>
+
+<div class="tw">
+<table>
+  <tr><th>字段</th><th>说明</th></tr>
+  <tr><td><code>c{core}_i{gid}</code></td><td>Core 级 DAG 的算子 id：核号 + 该核内的指令全局编号</td></tr>
+  <tr><td><code>…_d{dst}</code> / <code>…#{i}</code></td><td>多播的每个目的、以及 <code>bytes_per_packet&gt;0</code> 时拆出的每个包各占一个 uid</td></tr>
+  <tr><td><code>b_{hash}_{occ}</code></td><td>同步门：同一 hash 的第 <i>occ</i> 次出现</td></tr>
+  <tr><td><code>DAG_IDS 1</code> + <code>DEPID</code></td><td><code>--numeric_ids</code> 模式：把 uid 换成整数，用于超大图（bpp=0 的规模路径），文件显著变小</td></tr>
+</table>
+</div>
+
+<p class="small">
+节点级适配器的 uid 规则不同：<code>{wg_uid}@n{node}</code>（计算）与 <code>{wg_uid}@n{node}_d{dst}#{i}</code>（通信），并且把
+<code>AllReduce</code> 按环逐步拆成单播、<code>AllToAll</code> 按 <code>Dimensions</code> 的第二段括号切分、<code>AllGather</code> 跳过自身。
+COMPUTE 的周期数在这里也由外部速率折算：<code>macs / mac_rate</code> 或 <code>prod(shape) / elem_rate</code>。
+</p>
+
+<!-- ============================================================ -->
+<h2 id="protocol">8. TraceProtocol 如何执行 DAG</h2>
+
+<p>
+<code>noc-simulator</code> 一旦在 <code>config.txt</code> 里看到 <code>TraceProtocol &lt;dag&gt; [&lt;mapping&gt;]</code>，
+就停用所有合成流量发生器（通常配 <code>NoOpGenerator</code>），网络上的每一个包都来自 DAG。
+</p>
+
+<pre class="code"><span class="c"># wrapper 生成的 config.txt 骨架</span>
+TraceProtocol /abs/…/adapter/wafer56_decode0.dag /abs/…/mapper/mapping.csv
+Mesh 8 7
+DijkstraRouting
+MinimumAverageArbiter
+numRepeats 1
+NoOpGenerator</pre>
+
+<h3>8.1 三类算子的执行语义</h3>
+<div class="grid3">
+  <div class="card dn">
+    <h4>COMM → 一个包</h4>
+    <p class="small">fire 时注入<b>恰好一个</b> packet，起终点按 mapping 换成物理节点。该 op 一直处于「未完成」，直到这个包真正送达。</p>
+  </div>
+  <div class="card dn">
+    <h4>COMPUTE → 计时器</h4>
+    <p class="small">fire 时记下当前周期，加 <code>cycles</code> 后完成。不消耗网络资源，只占住这个逻辑节点的执行位。</p>
+  </div>
+  <div class="card dn">
+    <h4>BARRIER → 同周期完成</h4>
+    <p class="small">零延时，纯粹表达「等所有参与者到齐」。它是把各核的段与段之间对齐的唯一手段。</p>
+  </div>
+</div>
+
+<p>
+调度规则只有一条：<b>一个 op 的前驱全部完成后才能 fire</b>。
+所以一个 COMM 的后继要等到<b>所有</b>前驱包都送达。这就是「闭环」的含义 —— 网络的拥塞会反过来推迟后续计算，
+而网络的延迟本身由无缓冲、偏转式路由在每个周期涌现，没有任何预设的延迟参数。
+</p>
+
+<figure>
+<svg viewBox="0 0 1140 300" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system,'PingFang SC','Noto Sans CJK SC',sans-serif">
+  <!-- time axis -->
+  <line x1="60" y1="250" x2="1100" y2="250" stroke="#94a3b8" stroke-width="1.2"/>
+  <text x="60" y="270" font-size="9.5" fill="#64748b">cycle 0</text>
+  <text x="330" y="270" font-size="9.5" fill="#64748b">t1</text>
+  <text x="600" y="270" font-size="9.5" fill="#64748b">t2</text>
+  <text x="870" y="270" font-size="9.5" fill="#64748b">t3</text>
+  <text x="1080" y="270" font-size="9.5" fill="#64748b">makespan</text>
+
+  <!-- node A -->
+  <text x="16" y="46" font-size="10.5" fill="#334155">节点 A</text>
+  <rect x="60" y="30" width="150" height="26" rx="4" fill="#dbeafe" stroke="#60a5fa"/>
+  <text x="135" y="48" font-size="9.5" fill="#1d4ed8" text-anchor="middle">COMPUTE（GEMM 周期）</text>
+  <rect x="216" y="30" width="110" height="26" rx="4" fill="#dcfce7" stroke="#86efac"/>
+  <text x="271" y="48" font-size="9.5" fill="#047857" text-anchor="middle">COMM 发出包</text>
+  <rect x="600" y="30" width="140" height="26" rx="4" fill="#f1f5f9" stroke="#cbd5e1"/>
+  <text x="670" y="48" font-size="9.5" fill="#475569" text-anchor="middle">等包送达</text>
+
+  <!-- packet travel -->
+  <path d="M 326 43 C 420 10 520 10 596 43" fill="none" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="4 3"/>
+  <text x="460" y="18" font-size="9" fill="#b45309" text-anchor="middle">包在网络里：每周期一跳，竞争时被偏转</text>
+
+  <!-- node B -->
+  <text x="16" y="106" font-size="10.5" fill="#334155">节点 B</text>
+  <rect x="600" y="90" width="140" height="26" rx="4" fill="#dcfce7" stroke="#86efac"/>
+  <text x="670" y="108" font-size="9.5" fill="#047857" text-anchor="middle">COMM 完成</text>
+  <rect x="746" y="90" width="200" height="26" rx="4" fill="#dbeafe" stroke="#60a5fa"/>
+  <text x="846" y="108" font-size="9.5" fill="#1d4ed8" text-anchor="middle">后继 COMPUTE 才能 fire</text>
+
+  <!-- barrier -->
+  <text x="16" y="166" font-size="10.5" fill="#334155">同步门</text>
+  <line x1="946" y1="60" x2="946" y2="250" stroke="#6d28d9" stroke-width="1.6" stroke-dasharray="5 4"/>
+  <text x="954" y="166" font-size="9.5" fill="#6d28d9">BARRIER</text>
+  <text x="954" y="181" font-size="9" fill="#6d28d9">所有参与核到齐的</text>
+  <text x="954" y="194" font-size="9" fill="#6d28d9">那个周期</text>
+
+  <!-- annotation -->
+  <text x="60" y="126" font-size="9.5" fill="#64748b">COMPUTE 的周期数是外部给的（gemm_rate / elem_rate），不是模型算出来的。</text>
+  <text x="60" y="144" font-size="9.5" fill="#64748b">包的真实延迟来自网络本身：偏转次数越多，到达越晚，后继越晚 fire。</text>
+  <text x="60" y="220" font-size="9.5" fill="#b45309">这正是「workload 无时间戳、时间由仿真涌现」的具体含义。</text>
+</svg>
+<figcaption>图 8 · 闭环时序。无缓冲偏转路由下没有排队延迟，拥塞表现为<b>偏转</b>与<b>到达时刻</b>。</figcaption>
+</figure>
+
+<h3>8.3 仿真器写出什么</h3>
+<div class="tw">
+<table>
+  <tr><th>文件</th><th>内容</th></tr>
+  <tr><td><code>trace_timing_*</code></td><td>逐 op 的时序表：<code>uid type src dst fireCycle endCycle</code></td></tr>
+  <tr><td><code>trace_validation_*</code></td><td><code>key value</code> 形式的计数器，含 <code>status PASS/FAIL</code> 与 <code>makespan</code></td></tr>
+  <tr><td><code>statistics_*</code></td><td>总周期、投递包数、网络/包延迟的均值与极值、偏转总数与极值</td></tr>
+  <tr><td><code>heatmap_*</code></td><td>节点对之间的流量热图数据</td></tr>
+</table>
+</div>
+<p class="small">wrapper 会把 <code>trace_timing_*</code> 与 DAG 做流式逐行对齐校验，并用 <code>trace_validation_*</code> 的计数与 COMM 算子数、makespan 交叉核对。</p>
+
+<!-- ============================================================ -->
+<h2 id="run">9. 一键流程与手工三段</h2>
+
+<p>有两种跑法：直接调三个 Python 入口（最容易理解），或用 <code>wrapper/</code> 一条命令跑完整链路（工程上更常用）。</p>
+
+<h3>9.1 手工三段</h3>
+<pre class="code"><span class="c"># 前置（缺一不可，代码不会自己创建这些目录）</span>
+pip install -e . &amp;&amp; pip install pandas torch
+mkdir -p logs logs/core_level
+
+<span class="c"># Stage 1：节点级（几分钟）</span>
+python src/generate_nodes.py \
+    --model_config configs/deepseekv3.json --system_config configs/system.json \
+    --bsz 1024 --prefill_len 2048 --decode_len 10 \
+    --only_decode 1 --simplified_decode 1 --layers decode10 --dtype fp16
+
+<span class="c"># Stage 2：Core 级（全模型数十分钟到数小时）</span>
+python src/generate_traces.py \
+    --system_config configs/system.json --layers decode10 --iter decode0 --dtype fp16
+
+<span class="c"># Stage 3：可视化（旁支）</span>
+python src/visualize_traces.py \
+    --system_config configs/system.json --layers decode10 --iter decode0</pre>
+
+<p class="small">
+三段必须在仓库根目录运行（源码里是 <code>from src.node_level…</code> 这样的绝对导入）。
+<code>scripts/deepseekv3.sh</code> 就是把上面三条串起来。
+</p>
+
+<h3>9.2 wrapper 一键</h3>
+
+<figure>
+<svg viewBox="0 0 1140 200" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system,'PingFang SC','Noto Sans CJK SC',sans-serif">
+  <defs>
+    <marker id="ar9" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#047857"/>
+    </marker>
+  </defs>
+  <rect x="10" y="52" width="120" height="52" rx="6" fill="#f1f5f9" stroke="#cbd5e1"/>
+  <text x="70" y="74" font-size="10" fill="#334155" text-anchor="middle">config.toml</text>
+  <text x="70" y="90" font-size="9" fill="#64748b" text-anchor="middle">一份配置</text>
+
+  <line x1="134" y1="78" x2="156" y2="78" stroke="#047857" stroke-width="1.4" marker-end="url(#ar9)"/>
+
+  <rect x="160" y="52" width="112" height="52" rx="6" fill="#ecfdf5" stroke="#a7f3d0"/>
+  <text x="216" y="74" font-size="10" fill="#047857" text-anchor="middle">validate</text>
+  <text x="216" y="90" font-size="8.5" fill="#64748b" text-anchor="middle">并行度/网格/限制</text>
+
+  <line x1="276" y1="78" x2="298" y2="78" stroke="#047857" stroke-width="1.4" marker-end="url(#ar9)"/>
+
+  <rect x="302" y="52" width="132" height="52" rx="6" fill="#ecfdf5" stroke="#a7f3d0"/>
+  <text x="368" y="74" font-size="10" fill="#047857" text-anchor="middle">generate</text>
+  <text x="368" y="90" font-size="8.5" fill="#64748b" text-anchor="middle">Stage 1 (+ Stage 2)</text>
+
+  <line x1="438" y1="78" x2="460" y2="78" stroke="#047857" stroke-width="1.4" marker-end="url(#ar9)"/>
+
+  <rect x="464" y="52" width="112" height="52" rx="6" fill="#ecfdf5" stroke="#a7f3d0"/>
+  <text x="520" y="74" font-size="10" fill="#047857" text-anchor="middle">adapt</text>
+  <text x="520" y="90" font-size="8.5" fill="#64748b" text-anchor="middle">CSV/trace → DAG</text>
+
+  <line x1="580" y1="78" x2="602" y2="78" stroke="#047857" stroke-width="1.4" marker-end="url(#ar9)"/>
+
+  <rect x="606" y="52" width="120" height="52" rx="6" fill="#ecfdf5" stroke="#a7f3d0"/>
+  <text x="666" y="74" font-size="10" fill="#047857" text-anchor="middle">optimize</text>
+  <text x="666" y="90" font-size="8.5" fill="#64748b" text-anchor="middle">落位搜索（可关）</text>
+
+  <line x1="730" y1="78" x2="752" y2="78" stroke="#047857" stroke-width="1.4" marker-end="url(#ar9)"/>
+
+  <rect x="756" y="52" width="112" height="52" rx="6" fill="#ecfdf5" stroke="#a7f3d0"/>
+  <text x="812" y="74" font-size="10" fill="#047857" text-anchor="middle">map</text>
+  <text x="812" y="90" font-size="8.5" fill="#64748b" text-anchor="middle">Mesh + mapping.csv</text>
+
+  <line x1="872" y1="78" x2="894" y2="78" stroke="#047857" stroke-width="1.4" marker-end="url(#ar9)"/>
+
+  <rect x="898" y="52" width="112" height="52" rx="6" fill="#ecfdf5" stroke="#a7f3d0"/>
+  <text x="954" y="74" font-size="10" fill="#047857" text-anchor="middle">noc</text>
+  <text x="954" y="90" font-size="8.5" fill="#64748b" text-anchor="middle">跑仿真</text>
+
+  <line x1="1014" y1="78" x2="1036" y2="78" stroke="#047857" stroke-width="1.4" marker-end="url(#ar9)"/>
+
+  <rect x="1040" y="52" width="90" height="52" rx="6" fill="#ecfdf5" stroke="#a7f3d0"/>
+  <text x="1085" y="74" font-size="10" fill="#047857" text-anchor="middle">validate</text>
+  <text x="1085" y="90" font-size="8.5" fill="#64748b" text-anchor="middle">对账汇总</text>
+
+  <text x="10" y="140" font-size="9.5" fill="#334155">产物目录：</text>
+  <text x="10" y="158" font-size="9.5" fill="#b45309" font-family="ui-monospace,Menlo,monospace">wrapper/run/{model}_{iter}_{moe_comm}_bpp{B}/{node_level|core_level}/</text>
+  <text x="10" y="178" font-size="9.5" fill="#64748b" font-family="ui-monospace,Menlo,monospace">    wse_wg/{in,out}/   adapter/   map_opt/   mapper/   noc_sim/{in,out}/   wrapper.log</text>
+</svg>
+<figcaption>图 9 · wrapper 的六个阶段。<code>level</code> 决定用哪一档精度：<code>node_level</code>（默认，走节点级适配器）或 <code>core_level</code>（额外跑 Stage 2）。</figcaption>
+</figure>
+
+<pre class="code"><span class="c"># wrapper/config.toml 里真正决定链路形态的几项</span>
+[run]
+<span class="c"># level = "core_level"      # 默认 node_level；core_level 才跑 Stage 2</span>
+
+[workload]
+model_config = "deepseekv3"  <span class="c"># deepseekv3 | llama3</span>
+bsz = 1024
+decode_len = 10
+simplified_decode = 1
+
+[adapter]
+bytes_per_packet = 0         <span class="c"># 0 = 一次传输一个包；&gt;0 = ceil(bytes/value) 个包</span>
+mac_rate = 1024              <span class="c"># 节点级：MAC/cycle</span>
+elem_rate = 64               <span class="c"># 节点级：元素/cycle</span>
+
+[core_level]
+gemm_rate = 1024             <span class="c"># Core 级：每核 MAC/cycle</span>
+elem_rate = 64               <span class="c"># Core 级：每核元素/cycle</span>
+trace_layers = "decode10"
+
+[noc]
+routing = ["DijkstraRouting"]
+arbiters = ["MinimumAverageArbiter"]</pre>
+
+<div class="callout warn">
+<b>wrapper 里写死的东西：</b><code>pp = 1</code>、<code>core_grid = [6,6]</code>（每节点 36 核）、<code>ep = num_nodes</code>、
+协议固定 <code>TraceProtocol</code>、流量发生器固定 <code>NoOpGenerator</code>。
+Core 级还会把拓扑拉平成 <code>Mesh (cols×6) × (rows×6)</code>。
+换句话说，wrapper 覆盖的是「Mesh 上的 WSE 抽象」，不是任意拓扑。
+</div>
+
+<!-- ============================================================ -->
+<h2 id="bounds">10. 边界、限制与 core-simulator 对照</h2>
+
+<h3>10.1 这套流程今天真正能跑到哪</h3>
+<div class="grid2">
+  <div class="card s1">
+    <h4>跑得通的路径</h4>
+    <ul class="small" style="margin:0;padding-left:18px">
+      <li>DeepSeek-V3 <b>decode</b>，<code>moe_comm</code> 为 <code>alltoall</code> 或 <code>multicast</code>，端到端到 Core 级 trace。</li>
+      <li>节点级 prefill 可以生成（有 12 组端到端测试），但<b>无法转成 trace</b>。</li>
+      <li>Llama3 只在节点级有意义；Core 级因 <code>MHALayer</code> 破损而不可用。</li>
+    </ul>
+  </div>
+  <div class="card co">
+    <h4>已知破损 / 未实现</h4>
+    <ul class="small" style="margin:0;padding-left:18px">
+      <li><b>Core 级 AllGather 未实现</b>：注册阶段直接抛 <code>NotImplementedError</code>（带 uid、节点、文件名）。</li>
+      <li><b><code>MHALayer</code> 三处问题</b>：<code>TileAttnOp</code> 调 <code>InstructionSet</code> 时漏了必需的 <code>local_id</code> 参数；该层不在「产生指令的层」集合里，因此拿不到层间 Barrier；GQA 的头→KV 头映射只在 Q、KV 各自塞进一个 tile 时才成立。</li>
+      <li><b>Stage 2 硬编码 decode 路径</b>：读入与写出都写死 <code>decode</code>，prefill 追不了。</li>
+      <li><code>--spec_dec &gt; 0</code> 只支持节点级；Stage 2 断言 <code>seqlen_q == 1</code>。</li>
+    </ul>
+  </div>
+  <div class="card co">
+    <h4>环境坑（会直接崩）</h4>
+    <ul class="small" style="margin:0;padding-left:18px">
+      <li><code>logs/</code> 与 <code>logs/core_level/</code> 代码从不创建，必须手工 <code>mkdir</code>。</li>
+      <li><code>pandas</code> 与 <code>torch</code> 在模块级被导入，但不在 <code>setup.py</code> 里。</li>
+      <li><code>output/visuals/</code> 与 <code>output/comm_matrices/</code> 也不创建，Stage 3 会抛异常。</li>
+      <li><code>output/</code> 被 gitignore，<b>仓库里没有任何现成产物</b> —— 想用适配器必须先自己生成一遍。</li>
+    </ul>
+  </div>
+  <div class="card s1">
+    <h4>模型侧的简化（不是 bug，但要知道）</h4>
+    <ul class="small" style="margin:0;padding-left:18px">
+      <li><code>num_ops</code> 是 MAC，不是 FLOPs。</li>
+      <li><code>hbm_reads</code> 不含激活流量。</li>
+      <li><code>Allreduce</code> 记 1× 张量，不含 ring 的 2(N−1)/N 因子。</li>
+      <li><code>Multicast</code> 与扇出无关，恒记 1× 张量。</li>
+      <li>注意力里的 softmax 重缩放不建模，reduce 是纯求和。</li>
+      <li><code>dp_ffn</code> 必须为 1；<code>ep&gt;1</code> 时 <code>tp_ffn</code> 必须为 1。</li>
+    </ul>
+  </div>
+</div>
+
+<h3>10.2 <code>core-simulator</code> 为什么不在这条线上</h3>
+
+<p>
+<code>core-simulator/</code> 是后加的（首次提交 2026-11-18，workload generator 是 2026-09-03），
+它是一个 <b>DV200 AI Core 的事务级模型</b>：没有自己的 <code>main</code>，作为 <code>noc_fabric</code> 的子目录被编进 <code>noc-simulator</code>，
+通过 <code>CoreProtocol</code> 驱动。它跑的是另一条通路（图 0 里的琥珀色旁路）。
+</p>
+
+<div class="tw">
+<table>
+  <tr><th>维度</th><th>wse-workload-generator 这一套</th><th>core-simulator</th></tr>
+  <tr><td>输入抽象</td><td>模型 JSON + 并行度 JSON，算子图由工具推导</td><td>手写 <code>task</code> / <code>microbench</code> 描述（如 <code>M=512 N=512 K=256 tm/tn/tk</code>、<code>kernel=aic_access req=256 stride=4096</code>）</td></tr>
+  <tr><td>粒度</td><td>指令级：每核一串 <code>READ/WRITE/GEMM/…</code>，带显式 <code>[deps]</code></td><td>算子级：一个 <code>TaskDesc</code> = 一整个 matmul，内部自己展开 k-step</td></tr>
+  <tr><td>地址</td><td>bank id + 字节数，没有字节地址</td><td>绝对 64 位地址 <code>a/b/c</code>，按 burst 列表切分</td></tr>
+  <tr><td>拓扑</td><td><code>system.json</code> 的 7×8 节点网格，经映射拉平成 Mesh</td><td>DV200 七 die 多环，只在 <code>MultiRing</code> 上运行</td></tr>
+  <tr><td>并发表达</td><td>指令级依赖 + 全局 Barrier，跨核生产者/消费者显式建模</td><td>只有 block / wave 结构，barrier 的效果仅是「开始下一波」</td></tr>
+  <tr><td>时间从哪来</td><td>trace <b>无时间戳</b>；周期数由适配器用 <code>gemm_rate/elem_rate</code> 补</td><td>结构性推导：<code>frac³ × cycle_ratio</code>、L1/L0 槽位、MTE 字节率、ROB/STB 在途窗口、CHI 延迟</td></tr>
+  <tr><td>协议</td><td><code>TraceProtocol</code></td><td><code>CoreProtocol</code></td></tr>
+  <tr><td>适配器</td><td><code>integration/</code> 三个程序</td><td><b>不存在</b></td></tr>
+</table>
+</div>
+
+<div class="callout warn">
+<b>不是「被禁用的 loader」，而是根本没有解析器。</b><code>TaskTable</code> 的语法只接受 <code>task</code> 与 <code>microbench</code> 两类关键字，
+一行 <code>0 READ 12 4096</code> 会直接被拒。要把 generator 的 trace 送进 core 模型，
+需要的不只是一个转换器，而是一整套「芯片级地址映射 + 每核 tiling 决策 + 时间结构重建」——
+本质上相当于重写 generator 的 Core 级层，而不是写个 parser。
+</div>
+
+<h3>10.3 一句话记住整条链</h3>
+<div class="callout key">
+<b>配置 →（符号推演）→ 每节点的算子成本表 + 张量 DAG →（切块落核）→ 每核无时间戳指令流 →（适配）→ OP/DEP 依赖图 →（闭环仿真）→ 周期数与拥塞指标。</b><br/>
+中间任何一步都不涉及真实数据；整条链的价值在于「在没有任何模型权重的情况下，评估并行策略的通信代价与网络表现」。
+</div>
+
+<div class="foot">
+本文所有路径、函数名、字段名与格式均取自本仓库当前工作树（分支 <code>dv2xx</code>）：
+<code>wse-workload-generator/src/**</code>、<code>wse-workload-generator/configs/*.json</code>、
+<code>integration/{node_level,core_level}/*.py</code>、<code>wrapper/run.py</code>、
+<code>noc-simulator/include/protocols/TraceProtocol.h</code>、<code>core-simulator/include/coresim/api/TaskTable.h</code>。
+示意性指令行的数字仅用于说明形态，不代表任何一次真实生成的取值。
+</div>
+
+</div>
+</body>
+</html>
