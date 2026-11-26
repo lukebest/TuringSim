@@ -62,10 +62,13 @@ class DieEngine : public fabric::Clocked {
     }
     void collect(fabric::Stats &s, const std::string &prefix) const;
     void resetStats();
+    void setFlitTrace(fabric::FlitTrace *t);
+    fabric::FlitTrace *flitTrace() const { return flitTrace_; }
     void writeLinkLoad(std::ostream &out, std::int64_t cycles) const;
     std::int64_t cycles = 0;
 
   private:
+    fabric::FlitTrace *flitTrace_ = nullptr;
     // nets_[ring][ch][sub]
     std::vector<std::array<std::vector<std::unique_ptr<RingNet>>, fabric::kChannelCount>> nets_;
     std::vector<std::unique_ptr<Bridge>> bridges_;

@@ -65,6 +65,9 @@ struct HaConfig {
     HbmConfig hbm;                     // hbm.<key>
     double dmcLatencyNs = 60;          // dmc_latency_ns: stub read latency
     bool l2AllocOnReadMiss = true;     // l2_alloc_on_read_miss
+    // ESL CHI alignment options (DMT/DCT proxy + strict-order CompDBIDResp/CompAck).
+    bool strictOrderEn = false;        // p_strict_order_en
+    bool d2dUseSnpChannel = true;      // p_d2d_use_snp_channel
 
     std::uint32_t sectorBytes() const { return cachelineBytes / static_cast<std::uint32_t>(sectors); }
     std::uint32_t dmcBytesPerCycle() const { return dmcBusBits / 8; }

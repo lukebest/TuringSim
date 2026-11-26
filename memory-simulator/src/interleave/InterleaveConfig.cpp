@@ -13,7 +13,8 @@ const std::string kRowPrefix = "ipoly_bit_config_";
 
 const std::set<std::string> kKeys = {
     "interleave_log_size", "hha_intlv_mode", "hha_intlv_mod_bits", "zhuque_en", "cob_intlv_vh_seperate",
-    "HApartitionNum", "msd_size_msb", "msd_window_base", "dmc_per_hha", "intlv_seed",
+    "HApartitionNum", "mem_die_num", "port_partition_map", "ipoly_clip",
+    "msd_size_msb", "msd_window_base", "dmc_per_hha", "intlv_seed",
 };
 // Parsed but unused by TDaw (doc 3.2): accepted, ignored.
 const std::set<std::string> kInformational = {"hha_intlv_hash_opt"};
@@ -107,12 +108,17 @@ InterleaveConfig InterleaveConfig::from(const MemParams &p, int hhaNum) {
     c.zhuque = p.flag("zhuque_en", c.zhuque);
     c.cobVhSeparate = p.flag("cob_intlv_vh_seperate", c.cobVhSeparate);
     c.partitionNum = intOf(p, "HApartitionNum", c.partitionNum, 1, 1 << 16);
+    c.memDieNum = intOf(p, "mem_die_num", c.memDieNum, 1, 2);
+    c.usePortPartitionMap = p.flag("port_partition_map", c.usePortPartitionMap);
+    c.ipolyClip = p.flag("ipoly_clip", c.ipolyClip);
     c.msdSizeMsb = intOf(p, "msd_size_msb", c.msdSizeMsb, 12, 62);
     c.msdWindowBase = uint64Of(p, "msd_window_base", c.msdWindowBase);
     c.dmcPerHha = intOf(p, "dmc_per_hha", c.dmcPerHha, 1, 64);
     c.seed = static_cast<std::uint64_t>(intOf(p, "intlv_seed", static_cast<int>(c.seed), 0, 1 << 30));
 
     if (hhaNum < 1) throw std::runtime_error("interleaver: needs at least one HHA");
+    if (c.memDieNum == 2 && (hhaNum % 2 != 0))
+        throw std::runtime_error("interleaver: mem_die_num=2 requires an even hhaNum");
     c.hhaNum = hhaNum;
     c.nWays = hhaNum;
     c.localHaBits = 0;
@@ -133,7 +139,7 @@ InterleaveConfig InterleaveConfig::from(const MemParams &p, int hhaNum) {
         if (c.ipolyRows.size() != 8)
             throw std::runtime_error("daw params: ipoly_bit_config needs exactly 8 rows (ipoly_bit_config_0..7)");
         c.ipoly = intlv::IPoly(c.ipolyRows);
-        if (c.ipoly.maxInputBit() >= c.lowBits())
+        if (!c.ipolyClip && c.ipoly.maxInputBit() >= c.lowBits())
             throw std::runtime_error("daw params: ipoly_bit_config uses bit " + std::to_string(c.ipoly.maxInputBit()) +
                                      " but the MSD window leaves " + std::to_string(c.lowBits()) +
                                      " bits (sizeLsb - interleave_log_size)");

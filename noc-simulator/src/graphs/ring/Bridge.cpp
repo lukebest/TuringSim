@@ -1,5 +1,6 @@
 #include "graphs/ring/Bridge.h"
 #include "Utils.h"
+#include "endpoints/Protocol.h"
 #include "graphs/ring/DieEngine.h"
 #include "graphs/ring/LinkGateway.h"
 #include "graphs/ring/MultiRingFabric.h"
@@ -10,6 +11,21 @@ namespace ring {
 
 using fabric::Channel;
 using fabric::TxnPtr;
+
+namespace {
+int excDevTypeFor(DeviceKind k) {
+    switch (k) {
+    case DeviceKind::D2D:   return fabric::exc_dev::SLLC_D2D;
+    case DeviceKind::RBRG:  return fabric::exc_dev::RBRG;
+    case DeviceKind::IO3D:  return fabric::exc_dev::T_3DIO;
+    case DeviceKind::AIC:   return fabric::exc_dev::AIC;
+    case DeviceKind::COC:   return fabric::exc_dev::COC;
+    case DeviceKind::HA:    return fabric::exc_dev::HA;
+    case DeviceKind::STARS: return fabric::exc_dev::STARS;
+    default:                return -1;
+    }
+}
+} // namespace
 
 Bridge::Bridge(DieEngine &die, const DeviceAttach &d, fabric::PortInfo info)
     : dev(d), die_(die), info_(std::move(info)) {}
@@ -41,7 +57,8 @@ double Bridge::costTo(const fabric::GlobalPortId &dst, Channel ch) const {
     }
     const Route &r = die_.mr.route(ch, dev.portId, tgt);
     if (!r.reachable) return -1;
-    double c = r.priDist[r.selectId];
+    const int ringHops = static_cast<int>(r.paths[r.selectId].size()) / 2 - 1;
+    double c = static_cast<double>(ringHops) * 1000.0 + r.priDist[r.selectId];
     if (dst.die != die_.def.id) c += die_.fabric.linkCostHint();
     return c;
 }
@@ -81,7 +98,10 @@ bool Bridge::startNext(int ch, int sub, std::int64_t) {
         throw std::runtime_error("no ring route on die " + std::to_string(die_.def.id) + " from port " +
                                  std::to_string(dev.portId) + " to port " + std::to_string(a.localPort) +
                                  " for " + fabric::channelName(static_cast<Channel>(ch)));
-    const std::uint32_t fb = static_cast<std::uint32_t>(die_.def.flitBytes);
+    const std::uint32_t fb =
+        (!die_.def.topDie && t->opcode == endpoints::NCBWrData)
+            ? std::max<std::uint32_t>(static_cast<std::uint32_t>(die_.def.flitBytes), 128u)
+            : static_cast<std::uint32_t>(die_.def.flitBytes);
     a.total = ch == fabric::idx(Channel::DAT) ? std::max<std::uint32_t>(1, (t->sizeBytes + fb - 1) / fb) : 1;
     a.next = 0;
     if (t->injected < 0) t->injected = now;
@@ -171,6 +191,11 @@ void Bridge::inject(std::int64_t cycle) {
                 die_.pool.release(f);
                 continue;
             }
+            if (fabric::FlitTrace *tr = die_.flitTrace()) {
+                f->flitId = tr->nextFlitId();
+                const fabric::Tick now = die_.now();
+                tr->recordDevIn(now, die_.def.id, static_cast<int>(nis.size()), dev.portId, *a.txn, f->flitId);
+            }
             ni->pushFlitToIn(f, cycle);
             if (flitInjectHook_) flitInjectHook_(*a.txn);
             if (++a.next == a.total) {
@@ -198,6 +223,28 @@ void Bridge::drain(std::int64_t cycle) {
                 if (!f) continue;
                 fabric::Transaction *t = f->txn;
                 ASSERT(t, "placeholder flit reached a device bridge");
+                if (fabric::FlitTrace *tr = die_.flitTrace()) {
+                    const int dt = excDevTypeFor(dev.deviceKind);
+                    if (dt >= 0) {
+                        // SLLC D2D links carry 128 B DAT flits (2 link flits per 256 B CompData).
+                        const bool emit =
+                            !(dt == fabric::exc_dev::SLLC_D2D && t->channel == Channel::DAT && f->total >= 4 &&
+                              (f->seq & 1u) != 0);
+                        if (emit) {
+                            std::uint32_t eb = 0;
+                            if (dt == fabric::exc_dev::COC && t->channel == Channel::REQ)
+                                eb = t->traceZeroSize ? 0u : t->reqSizeBytes;
+                            else if (dt == fabric::exc_dev::HA && (t->channel == Channel::REQ || t->channel == Channel::SNP))
+                                eb = t->traceZeroSize ? 0u : t->reqSizeBytes;
+                            else if (dt == fabric::exc_dev::SLLC_D2D && t->channel == Channel::REQ)
+                                eb = t->traceZeroSize ? 0u : t->reqSizeBytes;
+                            tr->recordExc(now, dt, die_.def.id, dev.portId, *t, eb);
+                            // HA REQ/SNP excites both the HHA front-end and L2/HBM back-end.
+                            if (dt == fabric::exc_dev::HA && (t->channel == Channel::REQ || t->channel == Channel::SNP))
+                                tr->recordExc(now, dt, die_.def.id, dev.portId, *t, 0u);
+                        }
+                    }
+                }
                 t->cbusy = std::max(t->cbusy, f->cbusy);
                 t->dfwLevel = std::max(t->dfwLevel, f->dfwLevel);
                 if (f->dfwSrc != fabric::Transaction::kDfwSrcCocL15) t->dfwSrc = 0;
@@ -219,13 +266,24 @@ void Bridge::drain(std::int64_t cycle) {
             die_.fabric.onDelivered(*out);
             if (sink_) sink_->deliver(std::move(out), now);
         }
-        while (!tq.empty()) {
-            ASSERT(gateway_, "transaction for die " << tq.front()->dst.die << " reached port " << info_.name
+        bool subBlocked[kMaxSub] = {};
+        for (auto it = tq.begin(); it != tq.end();) {
+            TxnPtr &t = *it;
+            ASSERT(gateway_, "transaction for die " << t->dst.die << " reached port " << info_.name
                                                    << " which is not a die gateway");
-            if (!gateway_->canTake(*tq.front())) break;
-            tq.front()->dieCrossings++;
-            gateway_->take(std::move(tq.front()));
-            tq.pop_front();
+            const int sub = std::clamp(static_cast<int>(t->subChannel), 0, kMaxSub - 1);
+            if (subBlocked[sub]) {
+                ++it;
+                continue;
+            }
+            if (!gateway_->canTake(*t)) {
+                subBlocked[sub] = true;
+                ++it;
+                continue;
+            }
+            t->dieCrossings++;
+            gateway_->take(std::move(t));
+            it = tq.erase(it);
             txnsForwarded++;
         }
     }

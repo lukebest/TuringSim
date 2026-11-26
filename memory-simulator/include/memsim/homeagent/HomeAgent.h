@@ -76,12 +76,21 @@ class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
         std::uint32_t size = 64;
         fabric::GlobalPortId src;
         std::uint64_t tag = 0;
+        fabric::GlobalPortId dataPeer; // COC IO port for DMT/DCT direct data (defaults to src)
+        std::uint64_t dataTag = 0;     // COC downstream tag for DMT/DCT (defaults to tag)
+        bool isD2d = false;            // forwarded from remote proxy HA (ReadShared / MakeUnique)
         int datSlot = -1;
         int pipe = 0;
         std::uint64_t lineB = 0, lineE = 0; // locked lines [lineB, lineE)
         fabric::Tick arrived = 0;
         int pending = 0;                    // outstanding L2 / DMC accesses
         fabric::Tick ready = 0;             // latest completion of those accesses
+    };
+    struct ProxyReq {
+        fabric::GlobalPortId remoteHome;
+        fabric::GlobalPortId requester;
+        std::uint64_t reqTag = 0;
+        Kind kind = Kind::Read;
     };
     struct Refusal {
         int count = 0;
@@ -104,12 +113,15 @@ class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
     std::vector<IDmc *> dmc_;
     std::vector<RateLimiter> datLimiter_;         // per DAT sub-channel, in TX periods
     std::unordered_map<std::uint64_t, Req> reqs_;
+    std::unordered_map<std::uint64_t, ProxyReq> proxyReqs_;
     std::deque<std::uint64_t> rx_;                // rx REQ buffer
     std::deque<std::uint64_t> mergeWait_;         // writes holding a lock, waiting for a merge entry
     std::map<std::pair<fabric::GlobalPortId, std::uint64_t>, std::uint64_t> waitData_; // (src, tag) -> req
+    std::map<std::pair<fabric::GlobalPortId, std::uint64_t>, fabric::Tick> earlyWriteData_; // D2D DCT race buffer
     std::map<fabric::GlobalPortId, Refusal> refused_;
     std::vector<fabric::Cycle> pipeFree_;         // next HHA cycle each pipeline can start a request
     std::vector<fabric::Tick> rspFree_, datFree_; // TX slots per sub-channel
+    fabric::Tick reqFree_ = 0, snpFree_ = 0;      // TX slots for D2D proxy REQ/SNP forwarding
     std::uint64_t nextId_ = 0;
     std::set<fabric::Cycle> wakeups_;             // scheduled pump cycles
     fabric::Cycle lastPump_ = -1;
@@ -123,6 +135,9 @@ class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
     IDmc &dmcOf(std::uint64_t line);
 
     void requestIn(const fabric::TxnPtr &t, fabric::Tick now);
+    void proxyForward(const fabric::TxnPtr &t, const std::shared_ptr<endpoints::ReqInfo> &info, Kind kind,
+                      fabric::Tick now);
+    void rspIn(const fabric::TxnPtr &t, fabric::Tick now);
     void writeDataIn(const fabric::TxnPtr &t, fabric::Tick now);
     void kick(fabric::Tick now);
     void pump(fabric::Cycle c);
@@ -144,6 +159,8 @@ class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
 
     // TX: returns the send time.
     fabric::Tick sendRsp(const Req &r, endpoints::Opcode op, fabric::Tick base);
+    fabric::Tick sendRspTo(fabric::GlobalPortId dst, std::uint64_t tag, endpoints::Opcode op, fabric::Tick base,
+                           std::shared_ptr<void> payload = nullptr);
     fabric::Tick sendData(const Req &r, fabric::Tick base);
 };
 

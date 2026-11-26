@@ -13,8 +13,8 @@ const std::set<std::string> kKeys = {
     "core_ghz",      "frac",          "cycle_ratio",        "l1_buffers",          "l0ab_buffers",
     "l0c_buffers",   "mte1_bytes_per_cycle", "mte3_bytes_per_cycle", "vec_elems_per_cycle", "rd_burst",
     "wr_burst",      "read_ostd_64b", "rob_depth",          "stb_depth",           "task_ostd_num",
-    "kick_latency",  "interleave",    "cbusy_en",           "cbusy_update_win_num", "cbusy_rd_ostd_waterline",
-    "cbusy_rd_ostd_most_en", "cbusy_ostd_most_step"};
+    "kick_latency",  "boot_probe_cycles", "boot_probe_addr", "interleave", "cbusy_en", "cbusy_update_win_num",
+    "cbusy_rd_ostd_waterline", "cbusy_rd_ostd_most_en", "cbusy_ostd_most_step"};
 
 int positiveInt(const CoreParams &p, const std::string &k, int def) {
     double v = p.num(k, def);
@@ -82,6 +82,13 @@ CoreConfig CoreConfig::from(const CoreParams &p) {
     c.stbDepth = positiveInt(p, "stb_depth", c.stbDepth);
     c.taskOstd = positiveInt(p, "task_ostd_num", c.taskOstd);
     c.kickLatency = positiveInt(p, "kick_latency", c.kickLatency);
+    if (p.has("boot_probe_cycles")) {
+        const double v = p.num("boot_probe_cycles", 0);
+        if (v < 0 || v != std::floor(v))
+            throw std::runtime_error("core param 'boot_probe_cycles' must be a non-negative integer");
+        c.bootProbeCycles = static_cast<int>(v);
+    }
+    if (p.has("boot_probe_addr")) c.bootProbeAddr = parseUint(p.str("boot_probe_addr", "0"), "boot_probe_addr");
     c.interleave = static_cast<std::uint64_t>(positiveInt(p, "interleave", static_cast<int>(c.interleave)));
     c.cbusyEn = flag(p, "cbusy_en", c.cbusyEn);
     c.cbusyWindow = positiveInt(p, "cbusy_update_win_num", c.cbusyWindow);

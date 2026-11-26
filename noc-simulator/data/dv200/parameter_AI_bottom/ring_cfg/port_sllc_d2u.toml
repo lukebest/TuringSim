@@ -42,6 +42,6 @@ sllc_special_routing = false
 [dat]
 shareBufferDepth = 14
 outputBufferDepth = 11
-maxSplitNum = 1
-l1SwapDirection = 0
+maxSplitNum = 2
+l1SwapDirection = 2
 sllc_special_routing = false

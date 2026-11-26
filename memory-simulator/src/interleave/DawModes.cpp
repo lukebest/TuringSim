@@ -5,13 +5,38 @@ namespace intlv {
 
 namespace {
 
-int bit(std::uint64_t a, int i) { return static_cast<int>((a >> i) & 1); }
+int bit(std::uint64_t a, int i) { return static_cast<int>((a >> i) & 1ULL); }
 std::uint64_t lowMask(int bits) { return bits >= 64 ? ~std::uint64_t(0) : (std::uint64_t(1) << bits) - 1; }
 
-// IO port and COC local pipe from the HA's partition (doc 3.4 step 9).
+// Exact 188-HA ha_id -> partition_id table from ESL export_dv200_12top_2bot
+// (daw.cfg portId_to_partition_map + cross-domain map; verified 1:1 against
+// trace/log/trace_af01/report.json.gz).
+constexpr int kHaToPartition188[188] = {
+    // die0: ha_id 0..93 (ports 0x200..0x25f excluding 0x254, 0x255)
+    0,  0,  0,  0,  0,  0,  1,  1,  1,  1,  1,  1,  2,  2,  2,  2,  2,  2,  3,  3,  3,  3,  3,  3,
+    4,  4,  4,  4,  4,  4,  5,  5,  5,  5,  5,  5,  6,  6,  6,  6,  6,  6,  7,  7,  7,  7,  7,  7,
+    8,  8,  8,  8,  8,  8,  9,  9,  9,  9,  9,  9,  10, 10, 10, 10, 10, 10, 11, 11, 11, 11, 11, 11,
+    12, 12, 12, 12, 12, 12, 13, 13, 13, 13, 13, 13, 14, 14, 14, 14, 15, 15, 15, 15, 15, 15,
+    // die7: ha_id 94..187
+    14, 15, 15, 10, 14, 12, 15, 14, 14, 15, 14, 15, 12, 13, 13, 12, 13, 12, 15, 7,
+    13, 13, 12, 12, 11, 11, 10, 10, 11, 8,  11, 10, 10, 14, 11, 10, 9,  8,  8,  9,
+    9,  8,  11, 9,  8,  3,  8,  9,  6,  7,  7,  6,  6,  6,  13, 6,  7,  7,  7,  5,
+    6,  4,  5,  4,  5,  4,  4,  4,  5,  5,  5,  4,  2,  3,  2,  3,  2,  3,  3,  2,
+    3,  2,  9,  1,  2,  1,  0,  1,  0,  1,  1,  0,  0,  1,
+};
+
+// IO port, COC super pipe / ring port / local pipe from the HA's partition (doc 3.4 step 9).
 void coc(const InterleaveConfig &c, DawResult &d) {
-    const int partition = d.haId % c.partitionNum;
-    d.ioPortId = partition & 1;
+    if (c.usePortPartitionMap && c.hhaNum == 188 && d.haId >= 0 && d.haId < 188) {
+        d.partitionId = kHaToPartition188[d.haId];
+        d.ioPortId = (d.partitionId < 8) ? 1 : 0;
+    } else {
+        d.partitionId = d.haId % c.partitionNum;
+        d.ioPortId = d.partitionId & 1;
+    }
+    const int p = d.partitionId % 8;
+    d.cobSuperPipeId = (p % 2 == 0) ? (p / 2) : (7 - p / 2);
+    d.cobRingPortIdx = d.cobSuperPipeId * 2 + d.ioPortId;
     d.cobLocalPipeId = c.cobVhSeparate ? ((d.symIdDMC & 1) | (d.ioPortId << 1)) : (d.symIdBA & 3);
     d.cobLocalBankId = (d.symIdBA >> 2) & 1;
 }
@@ -26,10 +51,17 @@ DawResult dawMode4(const InterleaveConfig &c, std::uint64_t pa) {
     const std::uint64_t mod = c.modBits == 0 ? p : ((p & lowMask(lb)) >> c.modBits) | (high << (lb - c.modBits));
     DawResult d;
     d.asymId = static_cast<int>(mod % static_cast<std::uint64_t>(c.nWays));
-    const int local = static_cast<int>(p & lowMask(c.localHaBits));
+    if (c.memDieNum == 2 && c.localHaBits >= 1) {
+        const int homeMemDie = static_cast<int>(p & 1ULL);
+        const int local = static_cast<int>((p >> 1) & lowMask(c.localHaBits - 1));
+        const int haPerDie = c.hhaNum / 2;
+        d.haId = homeMemDie * haPerDie + d.asymId * (1 << (c.localHaBits - 1)) + local;
+    } else {
+        const int local = static_cast<int>(p & lowMask(c.localHaBits));
+        d.haId = d.asymId * (1 << c.localHaBits) + local;
+    }
     d.symIdDMC = static_cast<int>((p >> c.localHaBits) & lowMask(c.dmcBits));
     d.symIdBA = static_cast<int>((p >> (c.localHaBits + c.dmcBits)) & lowMask(c.baBits));
-    d.haId = d.asymId * (1 << c.localHaBits) + local;
     d.haPipId = d.symIdDMC;
     coc(c, d);
     return d;

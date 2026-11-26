@@ -40,6 +40,10 @@ const std::set<std::string> kKeys = {
     "p_tag_enable",
     "p_tag_always_hit",
     "p_cache_rd_lat",
+    "p_top_use_snp_channel_for_req",
+    "p_channel_interleave_bit",
+    "p_xor_interleave_loop_cnt",
+    "p_strict_order_en",
 };
 
 // Features the model does not implement: accepted only with the value that
@@ -49,7 +53,6 @@ const std::map<std::string, std::string> kNotModelled = {
     {"p_didt_monitor_enable", "DIDT monitor"},
     {"p_lock_table_timeout_cycle", "lock table timeout / RETRY"},
     {"p_schd_buf_timeout_cycle", "schedule buffer timeout"},
-    {"p_top_use_snp_channel_for_req", "REQ on the SNP channel"},
     {"p_coalesce_parallel_enable", "parallel coalescing"},
 };
 
@@ -118,6 +121,10 @@ CocConfig CocConfig::from(const MemParams &p) {
     c.tagEnable = p.flag("p_tag_enable", c.tagEnable);
     c.tagAlwaysHit = p.flag("p_tag_always_hit", c.tagAlwaysHit);
     c.cacheRdLat = nonNegativeInt(p, "p_cache_rd_lat", c.cacheRdLat);
+    c.topUseSnpForReq = p.flag("p_top_use_snp_channel_for_req", c.topUseSnpForReq);
+    c.channelIntlvBit = nonNegativeInt(p, "p_channel_interleave_bit", c.channelIntlvBit);
+    c.xorIntlvLoopCnt = positiveInt(p, "p_xor_interleave_loop_cnt", c.xorIntlvLoopCnt);
+    c.strictOrderEn = p.flag("p_strict_order_en", c.strictOrderEn);
 
     if (c.tagEnable && !c.tagAlwaysHit)
         throw std::runtime_error(

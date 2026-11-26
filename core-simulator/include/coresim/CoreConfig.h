@@ -25,6 +25,8 @@ struct CoreConfig {
     int stbDepth = 720;            // bwif_stb_depth (writes in flight)
     int taskOstd = 1;              // task_ostd_num
     int kickLatency = 1;           // core cycles from kickstart to block start
+    int bootProbeCycles = 0;       // optional pre-kernel 64B para-fetch time (0 = disabled)
+    std::uint64_t bootProbeAddr = 0; // optional pre-kernel para-fetch physical address
     std::uint64_t interleave = 512; // used by the driver for the AddressMap
 
     // cbusy based read throttling (BIF_REV_LIMIT). Waterlines in 64B units,

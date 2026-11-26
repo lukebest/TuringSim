@@ -46,6 +46,8 @@ const std::set<std::string> kKeys = {
     "l2_alloc_on_read_miss",
     "l2_model",
     "dmc_model",
+    "p_strict_order_en",
+    "p_d2d_use_snp_channel",
 };
 
 const std::string kL2bPrefix = "l2b.";
@@ -161,6 +163,8 @@ HaConfig HaConfig::from(const MemParams &p) {
     c.dmcLatencyNs = p.num("dmc_latency_ns", c.dmcLatencyNs);
     if (c.dmcLatencyNs < 0) throw std::runtime_error("ha param 'dmc_latency_ns' must not be negative");
     c.l2AllocOnReadMiss = p.flag("l2_alloc_on_read_miss", c.l2AllocOnReadMiss);
+    c.strictOrderEn = p.flag("p_strict_order_en", c.strictOrderEn);
+    c.d2dUseSnpChannel = p.flag("p_d2d_use_snp_channel", c.d2dUseSnpChannel);
     const std::string model = p.str("l2_model", "l2buffer");
     if (model == "l2buffer") c.l2Model = L2Model::L2Buffer;
     else if (model == "stub") c.l2Model = L2Model::Stub;

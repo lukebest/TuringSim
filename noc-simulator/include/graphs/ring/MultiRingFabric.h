@@ -3,6 +3,7 @@
 
 #include "fabric/DieLink.h"
 #include "fabric/Fabric.h"
+#include "fabric/FlitTrace.h"
 #include "graphs/ring/DieEngine.h"
 #include "graphs/ring/LinkGateway.h"
 #include "graphs/ring/MultiDieTopology.h"
@@ -53,12 +54,15 @@ class MultiRingFabric : public fabric::Fabric {
     void onAccepted(const fabric::Transaction &) { inFlight_++; }
     void onDelivered(const fabric::Transaction &) { inFlight_--; }
     std::int64_t liveFlits() const { return pool_.live(); }
+    void setFlitTrace(fabric::FlitTrace *t);
+    fabric::FlitTrace *flitTrace() const { return flitTrace_; }
 
   private:
     std::shared_ptr<const MultiDieTopology> topo_;
     Mechanisms mech_;
     GatewaySelect gw_;
     FlitPool pool_;
+    fabric::FlitTrace *flitTrace_ = nullptr;
     std::vector<std::unique_ptr<DieEngine>> dies_;
     std::vector<std::unique_ptr<fabric::DieLink>> links_;
     std::vector<std::unique_ptr<LinkGateway>> linkGateways_;

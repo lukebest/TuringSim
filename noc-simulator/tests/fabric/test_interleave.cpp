@@ -12,6 +12,7 @@
 #include "test_main.h"
 #include "test_paths.h"
 #include <random>
+#include <set>
 #include <sstream>
 
 using memsim::DawResult;
@@ -283,4 +284,58 @@ TEST(intlv_protocol_and_loop) {
     std::cout << "   loop (4 cores): DAW " << daw.stats.get("simulatedNs") << " ns, haId cv "
               << daw.stats.get("intlvHaIdCv") << ", HBM row hit " << daw.stats.get("haHbmRowHit") << " | modulo "
               << mod.stats.get("simulatedNs") << " ns, HBM row hit " << mod.stats.get("haHbmRowHit") << std::endl;
+}
+
+TEST(intlv_188ha_esl_anchors) {
+    // Verified ESL export_dv200_12top_2bot anchors (188 HAs, nWays=47, 8-row IPoly).
+    const auto cfg = MemParams::load(std::string(MEMSIM_DATA_DIR) + "/dv200_2bot_188ha_daw.cfg");
+    const Interleaver hi(cfg, 188);
+    CHECK_EQ(hi.memDieNum(), 2);
+    CHECK_EQ(hi.config().nWays, 47);
+    CHECK_EQ(hi.config().lowBits(), 23);
+
+    const DawResult a0 = hi.daw(0x90C0000000ULL);
+    CHECK_EQ(a0.haId, 141);
+    CHECK_EQ(a0.partitionId, 9);
+    CHECK_EQ(a0.ioPortId, 0);
+    CHECK_EQ(a0.cobSuperPipeId, 7);
+    CHECK_EQ(a0.cobRingPortIdx, 14);
+
+    CHECK_EQ(hi.daw(0x9C00000000ULL).haId, 56);
+    CHECK_EQ(hi.daw(0x9C00000200ULL).haId, 152);
+    CHECK_EQ(hi.daw(0x9080000000ULL).haId, 79);
+
+    // Lower 32 GB window anchor (msd_window_base=0, msd_size_msb=35): 0x9D9D70000 -> HA 47.
+    MemParams loCfg = cfg;
+    loCfg.set("msd_window_base", "0x0");
+    loCfg.set("msd_size_msb", "35");
+    const Interleaver lo(loCfg, 188);
+    const DawResult aLo = lo.daw(0x9D9D70000ULL);
+    CHECK_EQ(aLo.haId, 47);
+    CHECK_EQ(aLo.partitionId, 7);
+    CHECK_EQ(aLo.ioPortId, 1);
+    CHECK_EQ(aLo.cobSuperPipeId, 4);
+    CHECK_EQ(aLo.cobRingPortIdx, 9);
+
+    // Routing fields cover full ESL distinct sets across af01 address sweep.
+    std::set<int> haIds, parts, pipes, ringPorts, cocSets, banks, cqs, ios;
+    for (std::uint64_t i = 0; i < 4096; ++i) {
+        const DawResult d = hi.daw(0x90C0000000ULL + i * 512ULL);
+        haIds.insert(d.haId);
+        parts.insert(d.partitionId);
+        pipes.insert(d.cobSuperPipeId);
+        ringPorts.insert(d.cobRingPortIdx);
+        cocSets.insert(d.cocLocalSetId);
+        banks.insert(d.hhaBank);
+        cqs.insert(d.l3tCqId);
+        ios.insert(d.ioPortId);
+    }
+    CHECK_EQ(haIds.size(), std::size_t(188));
+    CHECK_EQ(parts.size(), std::size_t(16));
+    CHECK_EQ(pipes.size(), std::size_t(8));
+    CHECK_EQ(ringPorts.size(), std::size_t(16));
+    CHECK_EQ(cocSets.size(), std::size_t(64));
+    CHECK_EQ(banks.size(), std::size_t(8));
+    CHECK_EQ(cqs.size(), std::size_t(4));
+    CHECK_EQ(ios.size(), std::size_t(2));
 }

@@ -56,8 +56,8 @@ class Bridge : public fabric::NocPort {
         const Route *route = nullptr;
     };
     static constexpr int kMaxSub = fabric::TxStage::kMaxSub;
-    static constexpr std::size_t kFwdDepth = 4;
-    static constexpr std::size_t kOutCap = 2;
+    static constexpr std::size_t kFwdDepth = 32;
+    static constexpr std::size_t kOutCap = 32;
 
     DieEngine &die_;
     fabric::PortInfo info_;

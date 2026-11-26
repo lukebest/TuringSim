@@ -134,7 +134,8 @@ void RingNet::wayToLocal(CrossStation &c, int dir, std::int64_t now) {
     NetworkInterface *ni = c.ni[f->outport - O_UP];
     ASSERT(ni, "flit targets an empty NI slot: ring " << ring << " cs " << c.id);
     const PortParams &p = ni->cfg;
-    Flit *cand = ni->peekCandidate(dir);
+    const int swapDir = (c.neighbour[dir] == c.id) ? (dir ^ 1) : dir;
+    Flit *cand = ni->peekCandidate(swapDir);
     const bool l1 = ni->swap.l1;
     const bool allow = !l1 || (dir == ni->swap.l1CurrDir && p.maxSplitNum < 2) ||
                        (p.maxSplitNum >= 2 && cand &&

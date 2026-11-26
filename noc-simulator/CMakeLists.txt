@@ -91,7 +91,8 @@ add_library(noc_fabric STATIC
     src/Utils.cpp
     src/fabric/Kernel.cpp
     src/fabric/Endpoint.cpp
-    src/fabric/Fabric.cpp)
+    src/fabric/Fabric.cpp
+    src/fabric/FlitTrace.cpp)
 target_include_directories(noc_fabric PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 if(NOT MSVC)
     target_compile_options(noc_fabric PRIVATE -Wall -Wextra -Wpedantic)

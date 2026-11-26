@@ -43,6 +43,10 @@ class Coc final : public fabric::TlmEndpoint, public ICocNode, private ICoalesce
     }
     void setDfwEnabled(bool en) override { dfwEnabled_ = en; }
     std::uint64_t dfwL15BeatsMarked() const override { return dfwL15BeatsMarked_; }
+    void setProxyRouter(int localBottomDie, ProxyRouterFn fn) override {
+        localBottomDie_ = localBottomDie;
+        proxyRouter_ = std::move(fn);
+    }
 
     const CocConfig &config() const { return cfg_; }
 
@@ -67,6 +71,8 @@ class Coc final : public fabric::TlmEndpoint, public ICocNode, private ICoalesce
     std::uint8_t lastDownCbusy_ = 0;
     bool dfwEnabled_ = false;
     std::uint64_t dfwL15BeatsMarked_ = 0;
+    int localBottomDie_ = -1;
+    ProxyRouterFn proxyRouter_;
     fabric::Tick upDatFree_ = 0, downDatFree_ = 0; // DAT throughput per direction
     std::map<std::pair<fabric::GlobalPortId, std::uint64_t>, CocReqPtr> upWrites_; // (core port, tag)
     std::unordered_map<std::uint64_t, DownState> down_;

@@ -45,6 +45,10 @@ struct Transaction {
     std::uint8_t subChannel = 0;
     std::uint16_t opcode = 0;
     std::uint32_t sizeBytes = 0; // payload size; only DAT uses it for flit count
+    std::uint32_t reqSizeBytes = 0; // request byte size for REQ/SNP tracing
+    std::uint64_t addr = 0;      // byte address (populated for REQ/SNP)
+    bool traceZeroSize = false;  // ESL D2D SNP quirk: size reported as 0 in trace
+    GlobalPortId traceSrc;       // optional trace srcid override (e.g. AIC write passthrough)
     std::shared_ptr<void> payload; // node-private
 
     // Congestion level (0 free .. 3 heavy) written by the fabric. Nodes may

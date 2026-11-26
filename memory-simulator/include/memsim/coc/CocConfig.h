@@ -43,6 +43,11 @@ struct CocConfig {
     bool tagEnable = false;            // p_tag_enable
     bool tagAlwaysHit = false;         // p_tag_always_hit
     int cacheRdLat = 9;                // p_cache_rd_lat (cycles)
+    // ESL CHI alignment options (docs/external_impl/03_coc_coalesce_buffer.md 4.5).
+    bool topUseSnpForReq = false;      // p_top_use_snp_channel_for_req
+    int channelIntlvBit = 10;          // p_channel_interleave_bit
+    int xorIntlvLoopCnt = 3;           // p_xor_interleave_loop_cnt
+    bool strictOrderEn = false;        // p_strict_order_en (CompDBIDResp, CompAck, WriteNoSnpFull)
 
     std::uint32_t datFlitBytes() const { return busBits / 8; }
     std::uint32_t sectorBytes() const { return cachelineBytes / static_cast<std::uint32_t>(sectors); }

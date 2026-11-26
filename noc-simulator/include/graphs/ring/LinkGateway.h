@@ -79,8 +79,8 @@ class LinkGateway : public fabric::LinkPeer {
 
   private:
     static constexpr int kMaxSub = fabric::TxStage::kMaxSub;
-    static constexpr std::size_t kOutTxns = 2; // complete transactions waiting for the link
-    static constexpr int kInFlits = 4;         // flits of complete transactions waiting for a bridge
+    static constexpr std::size_t kOutTxns = 64; // complete transactions waiting for the link (prevents bidirectional SLLC deadlock)
+    static constexpr int kInFlits = 256;        // flits of complete transactions waiting for a bridge
     struct Active {
         fabric::TxnPtr txn;
         std::uint32_t next = 0, total = 0;

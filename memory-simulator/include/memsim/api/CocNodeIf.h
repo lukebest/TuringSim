@@ -20,6 +20,7 @@
 #include "memsim/api/MemParams.h"
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
@@ -159,6 +160,8 @@ class ICocNode {
     virtual void collectStats(fabric::Stats &s, const std::string &prefix) const { counters().write(s, prefix); }
     virtual void setDfwEnabled(bool) {}
     virtual std::uint64_t dfwL15BeatsMarked() const { return 0; }
+    using ProxyRouterFn = std::function<fabric::GlobalPortId(const fabric::GlobalPortId &home)>;
+    virtual void setProxyRouter(int /*localBottomDie*/, ProxyRouterFn /*fn*/) {}
 };
 
 // Creates COC `cocId`. Binding order: first its RING_PORTs (at least one, all

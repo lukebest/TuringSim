@@ -1,4 +1,5 @@
 #include "memsim/coc/Coc.h"
+#include "memsim/api/Interleave.h"
 #include "Utils.h"
 #include <algorithm>
 #include <limits>
@@ -16,18 +17,22 @@ namespace {
 
 bool kindOf(std::uint16_t opcode, CocKind &k) {
     switch (opcode) {
-    case endpoints::ReadNoSnp: k = CocKind::Read; return true;
-    case endpoints::WriteNoSnp: k = CocKind::Write; return true;
+    case endpoints::ReadNoSnp:
+    case endpoints::ReadShared:
+    case endpoints::ReadOnce: k = CocKind::Read; return true;
+    case endpoints::WriteNoSnp:
+    case endpoints::WriteNoSnpFull:
+    case endpoints::MakeUnique: k = CocKind::Write; return true;
     case endpoints::AtomicStore: k = CocKind::AtomicStore; return true;
     case endpoints::AtomicLoad: k = CocKind::AtomicLoad; return true;
     default: return false;
     }
 }
 
-Opcode requestOpcode(CocKind k) {
+Opcode requestOpcode(CocKind k, bool strictOrder) {
     switch (k) {
     case CocKind::Read: return endpoints::ReadNoSnp;
-    case CocKind::Write: return endpoints::WriteNoSnp;
+    case CocKind::Write: return strictOrder ? endpoints::WriteNoSnpFull : endpoints::WriteNoSnp;
     case CocKind::AtomicStore: return endpoints::AtomicStore;
     default: return endpoints::AtomicLoad;
     }
@@ -199,13 +204,38 @@ void Coc::onGrant(const CocReq &req, const DownReqPtr &down, Tick when) {
         st.info->kind = reqKind(down->kind);
         st.info->addr = down->addr;
     }
-    if (!isRead(req.kind)) respond(req, endpoints::DBIDResp, when, lastDownCbusy_);
+    if (!isRead(req.kind)) {
+        const Opcode rspOp = (cfg_.strictOrderEn && req.kind == CocKind::Write) ? endpoints::CompDBIDResp
+                                                                                : endpoints::DBIDResp;
+        const Tick at = respond(req, rspOp, when, lastDownCbusy_);
+        if (rspOp == endpoints::CompDBIDResp)
+            ctr_.writeResidencyNs.add(fabric::ticksToNs(at - req.arrived));
+    }
 }
 
 void Coc::onIssue(const DownReqPtr &down, Tick when) {
     DownState &st = down_.at(down->id);
-    auto t = endpoints::makeTxn(Channel::REQ, requestOpcode(down->kind), ports_[io_]->info().id, down->home, down->id,
-                                0, st.info);
+    const fabric::GlobalPortId ioId = ports_[io_]->info().id;
+    fabric::GlobalPortId dst = down->home;
+    st.info->origRequester = ioId;
+    st.info->origTag = down->id;
+    st.info->remoteHome = fabric::GlobalPortId{};
+    if (proxyRouter_ && localBottomDie_ >= 0 && down->home.die != localBottomDie_) {
+        const fabric::GlobalPortId proxy = proxyRouter_(down->home);
+        if (proxy.valid()) {
+            st.info->remoteHome = down->home;
+            dst = proxy;
+        }
+    }
+    Channel ch = Channel::REQ;
+    if (cfg_.topUseSnpForReq &&
+        Interleaver::cocChannelBit(down->addr, cfg_.channelIntlvBit, cfg_.xorIntlvLoopCnt, 5) == 1) {
+        ch = Channel::SNP;
+    }
+    auto t = endpoints::makeTxn(ch, requestOpcode(down->kind, cfg_.strictOrderEn), ioId, dst, down->id, 0, st.info);
+    if (cfg_.strictOrderEn && down->kind == CocKind::Write && !down->members.empty()) {
+        t->traceSrc = down->members.front()->requester;
+    }
     switch (down->kind) {
     case CocKind::Read:
         ctr_.readsOut++;
@@ -217,7 +247,7 @@ void Coc::onIssue(const DownReqPtr &down, Tick when) {
         break;
     default: ctr_.atomicsOut++; break;
     }
-    ctr_.ioTx[fabric::idx(Channel::REQ)]++;
+    ctr_.ioTx[fabric::idx(ch)]++;
     submit(std::move(t), when + lat(cfg_.txReqLat), io_);
 }
 
@@ -235,7 +265,18 @@ void Coc::maybeSendWriteData(DownState &st, Tick base) {
     const Tick at = datSlot(downDatFree_, base, st.down->size) + lat(cfg_.txDatLat);
     ctr_.ioTx[fabric::idx(Channel::DAT)]++;
     st.dataSent = true;
+    const std::uint64_t doneId = st.down->id;
+    const bool retireNow = cfg_.strictOrderEn && st.down->kind == CocKind::Write;
     submit(std::move(d), at, io_);
+    if (retireNow) {
+        // Keep the lock-table/schedule entry occupied until NCBWrData is actually
+        // emitted onto the IO link so write bursts cannot outrun downDatFree_ and
+        // overflow the HA's merge/lock buffers.
+        const Tick retAt = std::max(at, kernel_->now());
+        kernel_->scheduleAt(retAt, [this, doneId, retAt] {
+            if (down_.erase(doneId)) cb_->retire(doneId, retAt);
+        });
+    }
 }
 
 void Coc::fromHome(const TxnPtr &t, Tick now) {
@@ -247,15 +288,23 @@ void Coc::fromHome(const TxnPtr &t, Tick now) {
     const DownReq &d = *st.down;
     const int rx = t->channel == Channel::DAT ? cfg_.rxDatLat : cfg_.rxRspLat;
     const Tick base = edge(now) + lat(rx);
-    if (t->opcode == endpoints::DBIDResp) {
+    if (t->opcode == endpoints::DBIDResp || t->opcode == endpoints::CompDBIDResp) {
         ASSERT(!isRead(d.kind), name() << ": DBIDResp for a read");
         st.dbid = true;
-        st.dbidSrc = t->src;
+        // For remote writes via proxy HA, CompDBIDResp payload carries remoteHome for direct DCT data.
+        auto rinfo = std::static_pointer_cast<ReqInfo>(t->payload);
+        st.dbidSrc = (rinfo && rinfo->remoteHome.valid()) ? rinfo->remoteHome : t->src;
         maybeSendWriteData(st, base);
         return;
     }
     const Opcode want = d.kind == CocKind::Read || d.kind == CocKind::AtomicLoad ? endpoints::CompData : endpoints::Comp;
     ASSERT(t->opcode == want, name() << ": downstream request " << d.id << " completed by opcode " << t->opcode);
+    if (cfg_.strictOrderEn && d.kind == CocKind::Read &&
+        (localBottomDie_ < 0 || t->src.die == localBottomDie_)) {
+        auto ack = endpoints::makeTxn(Channel::RSP, endpoints::CompAck, ports_[io_]->info().id, t->src, d.id, 0);
+        ctr_.ioTx[fabric::idx(Channel::RSP)]++;
+        submit(std::move(ack), base + lat(cfg_.txRspLat), io_);
+    }
     for (const CocReqPtr &m : d.members) {
         const std::uint8_t dlv = dfwEnabled_ ? t->dfwLevel : 0;
         const Tick at = respond(*m, want, base, t->cbusy, dlv, 0);

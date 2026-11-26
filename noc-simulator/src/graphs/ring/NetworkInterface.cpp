@@ -229,6 +229,9 @@ Flit *NetworkInterface::peekCandidate(int hwDir) const {
 void NetworkInterface::popCandidate(int hwDir, std::int64_t) {
     ASSERT(candVld[hwDir], "popCandidate without candidate");
     int bd = candBufDir[hwDir];
+    Flit *f = head[bd].front();
+    if (net.flitTrace && f && f->valid && f->txn)
+        net.flitTrace->recordRingEvent(net.currentTick, net.die, net.ring, "flit_in", *f->txn, f->flitId);
     head[bd].pop_front();
     candVld[hwDir] = false;
     swap.onInject();
@@ -387,6 +390,8 @@ void NetworkInterface::reinitForNextRing(Flit *f) {
 
 void NetworkInterface::pushFlitToOut(Flit *f, int dir, std::int64_t now, const Mechanisms &m) {
     (void)dir;
+    if (net.flitTrace && f && f->valid && f->txn)
+        net.flitTrace->recordRingEvent(net.currentTick, net.die, net.ring, "flit_ejt", *f->txn, f->flitId);
     if (f->txn) f->txn->ejectFails += f->ejectFailed;
     f->ejectFailed = 0;
     if (isRbrg) {
@@ -470,6 +475,16 @@ void NetworkInterface::xferRbrg(std::int64_t now, const Mechanisms &m) {
         rbrgUsed--;
         popFromOut(now, m);
         if (f->txn) f->txn->ringChanges++;
+        if (net.flitTrace && f && f->valid && f->txn) {
+            net.flitTrace->recordRingEvent(net.currentTick, net.die, net.ring, "rbrg", *f->txn, f->flitId);
+            net.flitTrace->recordRingEvent(net.currentTick, peer->net.die, peer->net.ring, "rbrg_idx", *f->txn, f->flitId);
+            const std::uint32_t eb =
+                (f->txn->channel == Channel::REQ || f->txn->channel == Channel::SNP)
+                    ? (f->txn->traceZeroSize ? 0u : f->txn->reqSizeBytes)
+                    : 0u;
+            net.flitTrace->recordExc(net.currentTick, fabric::exc_dev::RBRG, net.die,
+                                     static_cast<std::uint32_t>(net.ring), *f->txn, eb);
+        }
         peer->pushToInBuffer(f, d, now);
     }
     swap.update(cfg, outSlotsWithCrd(), m.l1Swap, m.l2Swap);

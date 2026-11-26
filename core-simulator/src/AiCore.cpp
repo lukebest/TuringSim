@@ -54,6 +54,20 @@ void AiCore::kickstart(const BlockDispatch &b) {
     mailbox_.push_back(b);
     queuedOrRunning_++;
     eventsPending_++;
+    if (cfg_.bootProbeCycles > 0 && cfg_.bootProbeAddr != 0) {
+        eventsPending_++;
+        kernel_->scheduleIn(cfg_.bootProbeCycles * period_, [this] {
+            eventsPending_--;
+            MemOp op;
+            op.kind = MemOp::Kind::Read;
+            op.addr = cfg_.bootProbeAddr;
+            op.size = 64;
+            op.partial = false;
+            op.owner = UINT32_MAX;
+            biu_.pushRead(op);
+            biu_.issueReads(kernel_->now());
+        });
+    }
     kernel_->scheduleIn(cfg_.kickLatency * period_, [this] {
         eventsPending_--;
         readyBlocks_++;
@@ -236,6 +250,7 @@ void AiCore::onReceive(TxnPtr txn, Tick now) {
 }
 
 void AiCore::onMemDone(const MemOp &op, Tick now) {
+    if (op.owner == UINT32_MAX) return;
     ASSERT(run_, name() << ": memory completion without a running block");
     Running &r = *run_;
     BlockTrace &tr = trace_.back();

@@ -68,6 +68,8 @@ static ReqKind reqKind(MemOp::Kind k) {
 TxnPtr Biu::request(std::uint64_t tag, const Inflight &f, std::uint16_t opcode) const {
     const fabric::PortInfo &pi = *chan_[f.chan].second;
     auto t = endpoints::makeTxn(Channel::REQ, static_cast<endpoints::Opcode>(opcode), pi.id, f.target, tag, 0, f.info);
+    t->addr = f.op.addr;
+    t->reqSizeBytes = f.op.size;
     t->subChannel = static_cast<std::uint8_t>(tag % static_cast<std::uint64_t>(pi.subChannels[fabric::idx(Channel::REQ)]));
     return t;
 }
@@ -291,7 +293,7 @@ void Biu::onResponse(const TxnPtr &t, Tick now) {
     ctr_.cbusyHist[t->cbusy]++;
     if (cfg_.cbusyEn) throttle_.observe(t->cbusy, now);
     const double latNs = fabric::ticksToNs(now - f.created);
-    if (t->opcode == endpoints::DBIDResp) {
+    if (t->opcode == endpoints::DBIDResp || t->opcode == endpoints::CompDBIDResp) {
         ASSERT(f.op.kind != MemOp::Kind::Read, "core BIU: DBIDResp for a read");
         if (dfwParams_.enabled && f.op.kind == MemOp::Kind::Write) {
             const std::uint32_t beats = std::max<std::uint32_t>(1, (f.op.size + 63) / 64);
@@ -303,6 +305,23 @@ void Biu::onResponse(const TxnPtr &t, Tick now) {
         d->subChannel =
             static_cast<std::uint8_t>(t->tag % static_cast<std::uint64_t>(pi.subChannels[fabric::idx(Channel::DAT)]));
         submit_(std::move(d), chan_[f.chan].first);
+        if (t->opcode == endpoints::DBIDResp || f.op.kind == MemOp::Kind::AtomicLoad) return;
+        // CompDBIDResp combines Comp + DBIDResp: complete the write immediately.
+        MemOp op = f.op;
+        stbUsed_--;
+        if (op.kind == MemOp::Kind::Write) {
+            ctr_.writesCompleted++;
+            if (dfwParams_.enabled) {
+                srcfc_dfw::TxnTable::Entry e;
+                if (dfwTxn_.on_write_comp(t->tag, e)) dfwCore_.on_write_done(e.link, e.beats);
+            }
+        } else {
+            ctr_.atomicsCompleted++;
+        }
+        ctr_.bytesWritten += op.size;
+        ctr_.writeLatencyNs.add(latNs);
+        inflight_.erase(it);
+        done_(op, now);
         return;
     }
     MemOp op = f.op;

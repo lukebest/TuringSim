@@ -201,6 +201,11 @@ void MultiRingFabric::collectStats(fabric::Stats &s) const {
     s.set("leakedFlits", static_cast<double>(pool_.live() - slots));
 }
 
+void MultiRingFabric::setFlitTrace(fabric::FlitTrace *t) {
+    flitTrace_ = t;
+    for (auto &de : dies_) de->setFlitTrace(t);
+}
+
 void MultiRingFabric::resetStats() {
     for (auto &de : dies_) de->resetStats();
     for (auto &g : linkGateways_) {

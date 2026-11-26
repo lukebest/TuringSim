@@ -20,6 +20,7 @@ inline bool isLocalOut(int o) { return o == O_UP || o == O_DOWN; }
 // circulating so a specific injector can claim it later.
 struct Flit {
     fabric::Transaction *txn = nullptr;
+    std::uint64_t flitId = 0; // unique per DEV_IN flit when FlitTrace is attached
     std::uint32_t seq = 0, total = 1;
     bool valid = true;
 

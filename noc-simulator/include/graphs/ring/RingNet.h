@@ -2,6 +2,7 @@
 #define RING_RING_NET_H
 
 #include "graphs/ring/Flit.h"
+#include "fabric/FlitTrace.h"
 #include "graphs/ring/MultiRing.h"
 #include "graphs/ring/NetworkInterface.h"
 #include "graphs/ring/policies/LeafTag.h"
@@ -56,6 +57,8 @@ class RingNet {
     const Mechanisms &mech;
     FlitPool &pool;
     TargetExpander expandTargets;
+    fabric::FlitTrace *flitTrace = nullptr;
+    fabric::Tick currentTick = 0;
 
     NetworkInterface *addNi(int cs, Slot slot, const PortParams &cfg, DeviceKind kind,
                             std::uint32_t portId, bool isRbrg);

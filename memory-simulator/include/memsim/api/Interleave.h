@@ -45,9 +45,15 @@ struct DawResult {
     int haId = 0;            // home HHA (index into the sorted HA ports)
     int haPipId = 0;         // DMC / pipe the DAW picks (symIdDMC)
     int symIdDMC = 0, symIdBA = 0, asymId = 0;
-    int ioPortId = 0;        // 3DIO IO port (partition based, to be confirmed)
-    int cobLocalPipeId = 0;  // COC local pipe
+    int partitionId = 0;     // HA partition (0..15)
+    int cobSuperPipeId = 0;  // COC super pipe (0..7)
+    int cobRingPortIdx = 0;  // COC ring port index (0..15)
+    int ioPortId = 0;        // 3DIO IO port (0..1)
+    int cobLocalPipeId = 0;  // COC local pipe (0..3)
     int cobLocalBankId = 0;  // DAW bank group (not the COC's internal bank, doc 3.9)
+    int cocLocalSetId = 0;   // COC local set (0..63)
+    int hhaBank = 0;         // HHA peekAddrBank (0..7)
+    int l3tCqId = 0;         // L3T SelectCQ mode 1 (0..3)
 };
 
 class Interleaver {
@@ -62,9 +68,17 @@ class Interleaver {
     int intlvLog() const { return intlvLog_; }
     std::uint64_t granule() const { return std::uint64_t(1) << intlvLog_; }
     int mode() const;
+    int memDieNum() const;
     // Largest cobLocalPipeId daw() can return (COC lanes must exceed it).
     int maxCobLocalPipeId() const;
     const InterleaveConfig &config() const { return *cfg_; }
+
+    // COC REQ-over-SNP channel selector (doc 08 §3.9): a[bit] ^ a[bit+stride] ^ ...
+    static int cocChannelBit(std::uint64_t pa, int channelIntlvBit = 10, int xorLoopCnt = 3, int stride = 5) {
+        int ch = 0;
+        for (int i = 0; i < xorLoopCnt; ++i) ch ^= static_cast<int>((pa >> (channelIntlvBit + i * stride)) & 1ULL);
+        return ch;
+    }
 
     // DAW. Throws std::out_of_range for an address outside the MSD window.
     DawResult daw(std::uint64_t pa) const;

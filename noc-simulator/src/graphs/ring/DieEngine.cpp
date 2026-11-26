@@ -120,24 +120,25 @@ std::uint32_t DieEngine::localTarget(std::uint32_t srcPort, const fabric::Global
         return r.reachable ? r.priDist[r.selectId] : std::numeric_limits<int>::max();
     };
     // An IO port is only reachable through its own link: take the nearest
-    // local gateway of that link if this die has one.
+    // local gateway of that link if this die has one (preferring fewer ring
+    // bridges first, then shorter ring distance).
     if (const LinkGateway *io = fabric.ioGateway(dst)) {
         const Bridge *best = nullptr;
+        int bestHops = std::numeric_limits<int>::max();
         int bestCost = std::numeric_limits<int>::max();
         for (const Bridge *g : gws) {
             if (&g->gateway()->link() != &io->link()) continue;
-            const int cst = cost(g);
-            if (!best || cst < bestCost) {
+            const Route &r = mr.route(c, srcPort, g->dev.portId);
+            if (!r.reachable) continue;
+            const int hops = static_cast<int>(r.paths[r.selectId].size());
+            const int cst = r.priDist[r.selectId];
+            if (!best || hops < bestHops || (hops == bestHops && cst < bestCost)) {
+                bestHops = hops;
                 bestCost = cst;
                 best = g;
             }
         }
-        if (best) {
-            if (bestCost == std::numeric_limits<int>::max())
-                throw std::runtime_error("die " + std::to_string(def.id) + ": no reachable gateway from port " +
-                                         std::to_string(srcPort) + " towards " + dst.str());
-            return best->dev.portId;
-        }
+        if (best) return best->dev.portId;
     }
     // Gateways are grouped by link; Interleave spreads destinations over the
     // links (the reference uses DAW address interleaving), Nearest takes the
@@ -149,9 +150,94 @@ std::uint32_t DieEngine::localTarget(std::uint32_t srcPort, const fabric::Global
             linkOrder.push_back(linkOf(g));
     const Bridge *best = nullptr;
     int bestCost = std::numeric_limits<int>::max();
-    if (fabric.gatewaySelect() == GatewaySelect::Interleave) {
+    const bool isD2dSllc = !def.topDie && !fabric.topology().die(next).topDie;
+    if (isD2dSllc) {
+        // Bottom-to-bottom D2D SLLC:
+        // 1. When targeting a port directly on `next` (e.g. proxy->remote HA or
+        //    remote NCBWrData), prefer SLLC links whose peer on `next` sits on
+        //    the destination's VRing (0 RBRGs on `next`, eliminating 2-RBRG
+        //    VRing->HRing->VRing routes and their ring-bridge deadlock cycle).
+        // 2. Otherwise (e.g. remote CompData heading for a top-die COC), pick
+        //    among all minimum-hop SLLC ports on this die (4 same-VRing ports
+        //    across both even & odd legs).
+        std::vector<const Bridge *> cands;
+        if (dst.die == next && c != Channel::RSP) {
+            const auto &peerGws = fabric.gateways(next, def.id);
+            int bestTotalTier = std::numeric_limits<int>::max();
+            for (const Bridge *g : gws) {
+                const Route &r = mr.route(c, srcPort, g->dev.portId);
+                if (!r.reachable) continue;
+                const int srcTier = static_cast<int>(r.paths[r.selectId].size()) / 2 - 1;
+                const fabric::DieLink *l = linkOf(g);
+                int peerTier = std::numeric_limits<int>::max();
+                for (const Bridge *pg : peerGws) {
+                    if (&pg->gateway()->link() != l) continue;
+                    const double pc = pg->costTo(dst, c);
+                    if (pc >= 0) peerTier = std::min(peerTier, static_cast<int>(pc / 500.0));
+                }
+                if (peerTier == std::numeric_limits<int>::max()) continue;
+                const int totalTier = srcTier + peerTier;
+                if (totalTier < bestTotalTier) {
+                    bestTotalTier = totalTier;
+                    cands.clear();
+                    cands.push_back(g);
+                } else if (totalTier == bestTotalTier) {
+                    cands.push_back(g);
+                }
+            }
+        }
+        if (cands.empty()) {
+            int bestHops = std::numeric_limits<int>::max();
+            for (const Bridge *g : gws) {
+                const Route &r = mr.route(c, srcPort, g->dev.portId);
+                if (!r.reachable) continue;
+                const int hops = static_cast<int>(r.paths[r.selectId].size());
+                if (hops < bestHops) {
+                    bestHops = hops;
+                    cands.clear();
+                    cands.push_back(g);
+                } else if (hops == bestHops) {
+                    cands.push_back(g);
+                }
+            }
+        }
+        if (!cands.empty()) {
+            const std::uint32_t h = dst.port * 3u + static_cast<std::uint32_t>(dst.die) * 5u +
+                                    srcPort * 7u + static_cast<std::uint32_t>(ch);
+            best = cands[h % cands.size()];
+            bestCost = cost(best);
+        }
+    } else if (fabric.gatewaySelect() == GatewaySelect::Interleave) {
         const std::size_t n = linkOrder.size();
         const std::size_t first = (dst.port + static_cast<std::uint32_t>(dst.die) * 7u) % n;
+        // On a top die heading to its local bottom die, prefer a 3DIO link whose
+        // bottom-die port sits on the destination's VRing (0 ring bridges), falling
+        // back to uniform Interleave when no 0-hop link exists for this half.
+        if (def.topDie && dst.die == next) {
+            const auto &peerGws = fabric.gateways(next, def.id);
+            for (std::size_t k = 0; k < n && !best; k++) {
+                const fabric::DieLink *l = linkOrder[(first + k) % n];
+                bool zeroHop = false;
+                for (const Bridge *pg : peerGws) {
+                    if (&pg->gateway()->link() != l) continue;
+                    const double pc = pg->costTo(dst, c);
+                    if (pc >= 0 && pc < 500.0) {
+                        zeroHop = true;
+                        break;
+                    }
+                }
+                if (!zeroHop) continue;
+                for (const Bridge *g : gws) {
+                    if (linkOf(g) != l) continue;
+                    int cst = cost(g);
+                    if (cst < bestCost) {
+                        bestCost = cst;
+                        best = g;
+                    }
+                }
+                if (bestCost == std::numeric_limits<int>::max()) best = nullptr;
+            }
+        }
         for (std::size_t k = 0; k < n && !best; k++) {
             const fabric::DieLink *l = linkOrder[(first + k) % n];
             for (const Bridge *g : gws) {
@@ -218,19 +304,34 @@ void DieEngine::expandTargets(Flit &f, int ringId) const {
     f.tgtPort |= it->second.second;
 }
 
-void DieEngine::evaluate(fabric::Cycle cycle) {
-    cycles = cycle + 1;
+void DieEngine::setFlitTrace(fabric::FlitTrace *t) {
+    flitTrace_ = t;
     for (auto &ring : nets_)
         for (auto &ch : ring)
-            for (auto &n : ch) n->evaluate(cycle);
+            for (auto &n : ch) n->flitTrace = t;
+}
+
+void DieEngine::evaluate(fabric::Cycle cycle) {
+    cycles = cycle + 1;
+    const fabric::Tick t = now();
+    for (auto &ring : nets_)
+        for (auto &ch : ring)
+            for (auto &n : ch) {
+                n->currentTick = t;
+                n->evaluate(cycle);
+            }
 }
 
 void DieEngine::commit(fabric::Cycle cycle) {
+    const fabric::Tick t = now();
     for (auto &ring : nets_)
         for (auto &ch : ring)
-            for (auto &n : ch) n->commitHighway(cycle);
+            for (auto &n : ch) {
+                n->currentTick = t;
+                n->commitHighway(cycle);
+            }
     for (auto &b : bridges_) b->drain(cycle);
-    for (LinkGateway *g : gateways_) g->commit(now());
+    for (LinkGateway *g : gateways_) g->commit(t);
     for (auto &b : bridges_) b->inject(cycle);
     for (auto &ring : nets_)
         for (auto &ch : ring)

@@ -70,7 +70,9 @@ void HomeAgent::start() {
 }
 
 bool HomeAgent::busy() const {
-    if (!reqs_.empty() || writebacks_ > 0 || pendingSends() > 0 || (l2_ && l2_->busy())) return true;
+    if (!reqs_.empty() || !proxyReqs_.empty() || !earlyWriteData_.empty() || writebacks_ > 0 || pendingSends() > 0 ||
+        (l2_ && l2_->busy()))
+        return true;
     for (const IDmc *d : dmc_)
         if (d->busy()) return true;
     return false;
@@ -115,7 +117,8 @@ IDmc &HomeAgent::dmcOf(std::uint64_t line) {
 // ------------------------------------------------------------- rx
 
 bool HomeAgent::canAccept(const fabric::Transaction &t) {
-    if (t.channel != Channel::REQ || static_cast<int>(rx_.size()) < cfg_.rxReqDepth) return true;
+    if ((t.channel != Channel::REQ && t.channel != Channel::SNP) || static_cast<int>(rx_.size()) < cfg_.rxReqDepth)
+        return true;
     ctr_.rxFull++;
     // RetryMany (hha_core.cpp:17422): a requester refused at least
     // p_retry_many_cnt_threshold times for p_retry_many_timeout_cycle_threshold
@@ -134,7 +137,8 @@ bool HomeAgent::canAccept(const fabric::Transaction &t) {
 
 void HomeAgent::onReceive(TxnPtr t, Tick now) {
     ctr_.chiRx[fabric::idx(t->channel)]++;
-    if (t->channel == Channel::REQ) requestIn(t, now);
+    if (t->channel == Channel::REQ || t->channel == Channel::SNP) requestIn(t, now);
+    else if (t->channel == Channel::RSP) rspIn(t, now);
     else if (t->opcode == endpoints::NCBWrData) writeDataIn(t, now);
     else
         ASSERT(false, name() << ": unexpected " << fabric::channelName(t->channel) << " opcode " << t->opcode << " from "
@@ -144,19 +148,32 @@ void HomeAgent::onReceive(TxnPtr t, Tick now) {
 void HomeAgent::requestIn(const TxnPtr &t, Tick now) {
     auto info = std::static_pointer_cast<ReqInfo>(t->payload);
     ASSERT(info, name() << ": request from " << t->src.str() << " carries no ReqInfo");
-    Req r;
+    Kind kind = Kind::Read;
     switch (t->opcode) {
-    case endpoints::ReadNoSnp: r.kind = Kind::Read; break;
-    case endpoints::WriteNoSnp: r.kind = Kind::Write; break;
-    case endpoints::AtomicStore: r.kind = Kind::AtomicStore; break;
-    case endpoints::AtomicLoad: r.kind = Kind::AtomicLoad; break;
+    case endpoints::ReadNoSnp:
+    case endpoints::ReadShared:
+    case endpoints::ReadOnce: kind = Kind::Read; break;
+    case endpoints::WriteNoSnp:
+    case endpoints::WriteNoSnpFull:
+    case endpoints::MakeUnique: kind = Kind::Write; break;
+    case endpoints::AtomicStore: kind = Kind::AtomicStore; break;
+    case endpoints::AtomicLoad: kind = Kind::AtomicLoad; break;
     default: ASSERT(false, name() << ": unexpected request opcode " << t->opcode);
     }
+    if (info->remoteHome.valid() && info->remoteHome != ports_[0]->info().id) {
+        proxyForward(t, info, kind, now);
+        return;
+    }
+    Req r;
+    r.kind = kind;
     r.id = ++nextId_;
     r.addr = info->addr;
     r.size = info->size;
     r.src = t->src;
     r.tag = t->tag;
+    r.isD2d = (t->opcode == endpoints::ReadShared || t->opcode == endpoints::MakeUnique);
+    r.dataPeer = (r.isD2d && info->origRequester.valid()) ? info->origRequester : t->src;
+    r.dataTag = (r.isD2d && info->origRequester.valid()) ? info->origTag : t->tag;
     r.datSlot = info->datSlot;
     r.pipe = pipeOf(r.addr);
     r.lineB = r.addr / lineBytes();
@@ -179,9 +196,67 @@ void HomeAgent::requestIn(const TxnPtr &t, Tick now) {
     kick(now);
 }
 
+void HomeAgent::proxyForward(const TxnPtr &t, const std::shared_ptr<ReqInfo> &info, Kind kind, Tick now) {
+    const fabric::PortInfo &pi = ports_[0]->info();
+    // Separate proxy ReqID namespace from COC down.id so (srcid, txnid) does not collide in traces.
+    const std::uint64_t ptag = (1ULL << 24) + (++nextId_);
+    proxyReqs_.emplace(ptag, ProxyReq{info->remoteHome, t->src, t->tag, kind});
+    const Tick base = edge(now) + period_;
+
+    if (kind == Kind::Write) {
+        // Send CompDBIDResp immediately to COC with remoteHome so NCBWrData goes directly via SLLC (DCT).
+        auto rspInfo = std::make_shared<ReqInfo>();
+        rspInfo->remoteHome = info->remoteHome;
+        rspInfo->addr = info->addr;
+        rspInfo->size = info->size;
+        sendRspTo(t->src, t->tag, endpoints::CompDBIDResp, base, std::move(rspInfo));
+    }
+
+    auto fwdInfo = std::make_shared<ReqInfo>(*info);
+    fwdInfo->remoteHome = fabric::GlobalPortId{};
+    Channel ch = Channel::REQ;
+    if (cfg_.d2dUseSnpChannel) {
+        const int pipeBit = intlv_ ? (intlv_->daw(info->addr).haPipId & 1)
+                                   : static_cast<int>((info->addr >> 9) & 1ULL);
+        if (pipeBit == 1) ch = Channel::SNP;
+    }
+    const Opcode op = kind == Kind::Read ? endpoints::ReadShared : endpoints::MakeUnique;
+    auto fwd = endpoints::makeTxn(ch, op, pi.id, info->remoteHome, ptag, 0, std::move(fwdInfo));
+    fwd->traceZeroSize = (ch == Channel::SNP);
+    Tick &freeSlot = (ch == Channel::SNP) ? snpFree_ : reqFree_;
+    const Tick slot = (std::max(base, kernel_->now()) + txPeriod_ - 1) / txPeriod_ * txPeriod_;
+    const Tick at = std::max(slot, freeSlot);
+    freeSlot = at + txPeriod_;
+    ctr_.chiTx[fabric::idx(ch)]++;
+    submit(std::move(fwd), at);
+}
+
+void HomeAgent::rspIn(const TxnPtr &t, Tick now) {
+    if (t->opcode == endpoints::CompAck) return;
+    auto it = proxyReqs_.find(t->tag);
+    ASSERT(it != proxyReqs_.end(), name() << ": unexpected RSP opcode " << t->opcode << " tag " << t->tag);
+    if (t->opcode == endpoints::RespSepData) {
+        sendRspTo(t->src, t->tag, endpoints::CompAck, edge(now) + period_);
+        proxyReqs_.erase(it);
+        return;
+    }
+    if (t->opcode == endpoints::Comp) {
+        proxyReqs_.erase(it);
+        return;
+    }
+    ASSERT(false, name() << ": unexpected RSP opcode " << t->opcode << " from " << t->src.str());
+}
+
 void HomeAgent::writeDataIn(const TxnPtr &t, Tick now) {
-    auto it = waitData_.find({t->src, t->tag});
-    ASSERT(it != waitData_.end(), name() << ": write data for unknown tag " << t->tag << " from " << t->src.str());
+    const auto key = std::make_pair(t->src, t->tag);
+    auto it = waitData_.find(key);
+    if (it == waitData_.end()) {
+        if (cfg_.strictOrderEn) {
+            earlyWriteData_[key] = now;
+            return;
+        }
+        ASSERT(false, name() << ": write data for unknown tag " << t->tag << " from " << t->src.str());
+    }
     const std::uint64_t id = it->second;
     waitData_.erase(it);
     Req &r = reqs_.at(id);
@@ -277,8 +352,22 @@ void HomeAgent::dispatch(Req &r, Cycle c) {
 void HomeAgent::grantMerge(Req &r, Tick when) {
     merge_.alloc();
     ctr_.mergePeak = std::max<std::int64_t>(ctr_.mergePeak, merge_.peak());
-    waitData_.emplace(std::make_pair(r.src, r.tag), r.id);
-    sendRsp(r, endpoints::DBIDResp, when);
+    const auto key = std::make_pair(r.dataPeer, r.dataTag);
+    if (r.isD2d) {
+        auto early = earlyWriteData_.find(key);
+        if (early != earlyWriteData_.end()) {
+            const Tick arr = early->second;
+            earlyWriteData_.erase(early);
+            r.ready = std::max(when, edge(arr) + period_);
+            writeL2(r.id);
+            return;
+        }
+        waitData_.emplace(key, r.id);
+        return;
+    }
+    waitData_.emplace(key, r.id);
+    const Opcode op = (cfg_.strictOrderEn && r.kind == Kind::Write) ? endpoints::CompDBIDResp : endpoints::DBIDResp;
+    sendRsp(r, op, when);
 }
 
 void HomeAgent::fetch(std::uint64_t id, Tick when, bool fill, bool readHits, Next next) {
@@ -354,7 +443,9 @@ void HomeAgent::l2Write(std::uint64_t addr, std::uint32_t bytes, Tick when, IL2B
 
 void HomeAgent::readReady(std::uint64_t id) {
     Req &r = reqs_.at(id);
-    const Tick sent = sendData(r, r.ready + cfg_.dataDelay * period_);
+    const Tick base = r.ready + cfg_.dataDelay * period_;
+    const Tick sent = sendData(r, base);
+    if (r.isD2d) sendRsp(r, endpoints::RespSepData, base);
     ctr_.readLatencyNs.add(fabric::ticksToNs(sent - r.arrived));
     finish(id);
 }
@@ -376,8 +467,14 @@ void HomeAgent::writeL2(std::uint64_t id) {
 void HomeAgent::writeDone(std::uint64_t id) {
     Req &r = reqs_.at(id);
     merge_.free();
-    const Tick sent = r.kind == Kind::AtomicLoad ? sendData(r, r.ready + cfg_.dataDelay * period_)
-                                                 : sendRsp(r, endpoints::Comp, r.ready);
+    Tick sent = r.ready;
+    if (r.kind == Kind::AtomicLoad) {
+        sent = sendData(r, r.ready + cfg_.dataDelay * period_);
+    } else if (r.isD2d) {
+        sent = sendRsp(r, endpoints::Comp, r.ready);
+    } else if (!(cfg_.strictOrderEn && r.kind == Kind::Write)) {
+        sent = sendRsp(r, endpoints::Comp, r.ready);
+    }
     ctr_.writeLatencyNs.add(fabric::ticksToNs(sent - r.arrived));
     // A merge entry is free: grant the oldest waiting write.
     if (!mergeWait_.empty()) {
@@ -399,6 +496,11 @@ void HomeAgent::finish(std::uint64_t id) {
 // ------------------------------------------------------------- tx
 
 Tick HomeAgent::sendRsp(const Req &r, Opcode op, Tick base) {
+    return sendRspTo(r.src, r.tag, op, base);
+}
+
+Tick HomeAgent::sendRspTo(fabric::GlobalPortId dst, std::uint64_t tag, Opcode op, Tick base,
+                          std::shared_ptr<void> payload) {
     const fabric::PortInfo &pi = ports_[0]->info();
     std::size_t sub = 0;
     for (std::size_t s = 1; s < rspFree_.size(); s++)
@@ -406,7 +508,7 @@ Tick HomeAgent::sendRsp(const Req &r, Opcode op, Tick base) {
     const Tick slot = (std::max(base, kernel_->now()) + txPeriod_ - 1) / txPeriod_ * txPeriod_;
     const Tick at = std::max(slot, rspFree_[sub]);
     rspFree_[sub] = at + txPeriod_;
-    auto t = endpoints::makeTxn(Channel::RSP, op, pi.id, r.src, r.tag, 0);
+    auto t = endpoints::makeTxn(Channel::RSP, op, pi.id, dst, tag, 0, std::move(payload));
     t->subChannel = static_cast<std::uint8_t>(sub);
     t->cbusy = 0;
     ctr_.chiTx[fabric::idx(Channel::RSP)]++;
@@ -416,7 +518,7 @@ Tick HomeAgent::sendRsp(const Req &r, Opcode op, Tick base) {
 
 Tick HomeAgent::sendData(const Req &r, Tick base) {
     const fabric::PortInfo &pi = ports_[0]->info();
-    const std::uint64_t key = r.datSlot >= 0 ? static_cast<std::uint64_t>(r.datSlot) : r.tag;
+    const std::uint64_t key = r.datSlot >= 0 ? static_cast<std::uint64_t>(r.datSlot) : r.dataTag;
     const auto sub = static_cast<std::size_t>(key % datFree_.size());
     const Tick slot = (std::max(base, kernel_->now()) + txPeriod_ - 1) / txPeriod_ * txPeriod_;
     Tick at = std::max(slot, datFree_[sub]);
@@ -431,7 +533,7 @@ Tick HomeAgent::sendData(const Req &r, Tick base) {
     const std::uint32_t fb = std::max<std::uint32_t>(1, pi.flitBytes);
     const auto flits = static_cast<Tick>(std::max<std::uint32_t>(1, (r.size + fb - 1) / fb));
     datFree_[sub] = at + flits * txPeriod_;
-    auto t = endpoints::makeTxn(Channel::DAT, endpoints::CompData, pi.id, r.src, r.tag, r.size);
+    auto t = endpoints::makeTxn(Channel::DAT, endpoints::CompData, pi.id, r.dataPeer, r.dataTag, r.size);
     t->subChannel = static_cast<std::uint8_t>(sub);
     t->cbusy = 0;
     ctr_.chiTx[fabric::idx(Channel::DAT)]++;

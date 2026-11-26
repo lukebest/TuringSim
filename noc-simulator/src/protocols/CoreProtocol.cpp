@@ -4,6 +4,7 @@
 #include "coresim/api/Dispatcher.h"
 #include "dio3d/Dio3d.h"
 #include "endpoints/Endpoints.h"
+#include "fabric/FlitTrace.h"
 #include "graphs/ring/MultiRingFabric.h"
 #include "memsim/api/CocNodeIf.h"
 #include "memsim/api/HaNodeIf.h"
@@ -14,12 +15,14 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <set>
 #include <sstream>
 
 namespace {
 const std::vector<std::string> kKeys = {"workload", "corecfg", "cores",  "mem",     "memNs",  "maxNs",  "mechanisms",
                                         "gateway",  "detail",  "percore", "coc",    "coccfg", "percoc", "hacfg",
-                                        "perha",    "l2cfg",   "hbmcfg",  "intlv",  "dawcfg", "dfw",    "bwSampleNs"};
+                                        "perha",    "l2cfg",   "hbmcfg",  "intlv",  "dawcfg", "dfw",    "bwSampleNs",
+                                        "haExclude", "trace",  "traceDir", "traceWindowNs", "waveStartNs"};
 const std::string kCorePrefix = "core.";
 const std::string kCocPrefix = "coc.";
 const std::string kHaPrefix = "ha.";
@@ -36,6 +39,8 @@ CoreWorkloadSpec CoreWorkloadSpec::parse(const std::string &text) {
     if (!s.kv.count("workload")) throw std::runtime_error("CoreProtocol: missing key 'workload'");
     const std::string coc = s.str("coc", "off");
     if (coc != "on" && coc != "off") throw std::runtime_error("CoreProtocol: coc must be on or off");
+    const std::string tr = s.str("trace", "off");
+    if (tr != "on" && tr != "off") throw std::runtime_error("CoreProtocol: trace must be on or off");
     const std::string dfw = s.str("dfw", "off");
     if (dfw != "on" && dfw != "off") throw std::runtime_error("CoreProtocol: dfw must be on or off");
     if (!s.dfwEnabled())
@@ -235,6 +240,17 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
 
     auto reqPorts = fab.portsWithRole(fabric::Role::Requester);
     auto memPorts = fab.portsWithRole(fabric::Role::Memory);
+    if (spec.kv.count("haExclude")) {
+        std::set<std::uint32_t> excl;
+        std::istringstream ss(spec.str("haExclude", ""));
+        std::string tok;
+        while (std::getline(ss, tok, ',')) {
+            if (!tok.empty()) excl.insert(static_cast<std::uint32_t>(std::stoul(tok, nullptr, 0)));
+        }
+        memPorts.erase(std::remove_if(memPorts.begin(), memPorts.end(),
+                                      [&](fabric::NocPort *p) { return excl.count(p->info().id.port) != 0; }),
+                       memPorts.end());
+    }
     if (reqPorts.empty() || memPorts.empty())
         throw std::runtime_error("CoreProtocol: fabric " + fab.name() + " has no requester or memory ports");
 
@@ -316,11 +332,38 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
         };
     };
 
+    double wave1Ns = 0.0, wave2Ns = 0.0;
+    const std::string waveStr = spec.str("waveStartNs", "");
+    if (!waveStr.empty()) {
+        const auto sep = waveStr.find(':');
+        if (sep == std::string::npos)
+            throw std::runtime_error("CoreProtocol: waveStartNs must be '<w1>:<w2>', got: " + waveStr);
+        wave1Ns = std::stod(waveStr.substr(0, sep));
+        wave2Ns = std::stod(waveStr.substr(sep + 1));
+    }
+
     NodeSet nodes(fab);
     std::vector<coresim::ICoreNode *> coreNodes;
     for (std::size_t i = 0; i < cores.size(); i++) {
         coresim::ICoreNode *cn = nullptr;
-        auto &e = nodes.adopt(coresim::createCoreNode(params, static_cast<std::uint32_t>(i), amap, &cn));
+        coresim::CoreParams cp = params;
+        if (wave2Ns > 0.0) {
+            const double ghz = cp.num("core_ghz", 1.5);
+            const int coreDie = cores[i][0]->info().id.die;
+            const int half = coreDie >= 7 ? 1 : 0;
+            const int localDieIdx = half ? (coreDie - 8) : (coreDie - 1);
+            const int coreInDie = static_cast<int>(i % 10);
+            if (wave1Ns > 0.0) {
+                const double w1 = wave1Ns + half * 48.0 + localDieIdx * 4.0;
+                cp.set("boot_probe_cycles",
+                       std::to_string(std::max<int>(1, static_cast<int>(std::llround(w1 * ghz)))));
+                cp.set("boot_probe_addr", "0x9080000000");
+            }
+            // Stagger kernel launch across top dies (~160 ns spread, matching ESL 3852..4075 ns).
+            const double w2 = wave2Ns + half * 120.0 + localDieIdx * 8.0 + coreInDie * 1.0;
+            cp.set("kick_latency", std::to_string(std::max<int>(1, static_cast<int>(std::llround(w2 * ghz)))));
+        }
+        auto &e = nodes.adopt(coresim::createCoreNode(cp, static_cast<std::uint32_t>(i), amap, &cn));
         nodes.bind(e, *cores[i][0]);
         nodes.bind(e, *cores[i][1]);
         if (dfw.enabled) cn->configureDfw(dfw, makeLinkGroupFn(cores[i][0]->info().id.die));
@@ -349,20 +392,88 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
     std::vector<memsim::ICocNode *> cocNodes;
     if (spec.cocEnabled()) {
         const memsim::MemParams cp = spec.cocParams();
+        const bool enableProxy = spec.haEnabled() && hp.flag("p_strict_order_en", false) && intlv &&
+                                 intlv->memDieNum() == 2 && mems.size() == 188;
+        // Exact ESL 188-HA hha_home_remote_map_list bijection (die0 <-> die7):
+        //   die0 ports94[i] (haId 0..93) <-> die7 kDie7ProxyForDie0Ha[i]
+        //   die7 ports94[i] (haId 94..187) <-> die0 ports94[i]
+        static constexpr std::uint32_t kDie7ProxyForDie0Ha[94] = {
+            0x25d, 0x258, 0x257, 0x23c, 0x25b, 0x248, 0x25f, 0x25e, 0x259, 0x25c, 0x256, 0x25a, 0x251, 0x24d,
+            0x252, 0x250, 0x24f, 0x249, 0x253, 0x22b, 0x24c, 0x24a, 0x24e, 0x24b, 0x245, 0x241, 0x244, 0x23e,
+            0x243, 0x230, 0x247, 0x23f, 0x246, 0x23d, 0x240, 0x242, 0x235, 0x234, 0x239, 0x238, 0x236, 0x231,
+            0x23b, 0x23a, 0x233, 0x212, 0x232, 0x237, 0x229, 0x228, 0x227, 0x224, 0x225, 0x22c, 0x22d, 0x22e,
+            0x22f, 0x226, 0x22a, 0x21e, 0x21d, 0x203, 0x21c, 0x219, 0x223, 0x222, 0x21b, 0x221, 0x21a, 0x220,
+            0x218, 0x21f, 0x211, 0x20f, 0x217, 0x20c, 0x214, 0x216, 0x210, 0x215, 0x20e, 0x20d, 0x213, 0x206,
+            0x205, 0x20b, 0x208, 0x200, 0x20a, 0x204, 0x209, 0x201, 0x202, 0x207};
+        std::map<fabric::GlobalPortId, fabric::GlobalPortId> proxyMap;
+        if (enableProxy) {
+            const int bot1 = mems[94].die;
+            for (int i = 0; i < 94; ++i) {
+                const fabric::GlobalPortId d0 = mems[static_cast<std::size_t>(i)];
+                const fabric::GlobalPortId d7{bot1, kDie7ProxyForDie0Ha[i]};
+                proxyMap[d0] = d7;
+                proxyMap[d7] = d0;
+            }
+        }
         for (const ring::LinkDef &l : mrf->topology().links) {
             if (!l.ioPort) continue;
             const int die = l.die[l.topSide];
+            const int botDie = l.die[1 - l.topSide];
             memsim::ICocNode *cn = nullptr;
             auto &e = nodes.adopt(memsim::createCocNode(cp, static_cast<std::uint32_t>(cocNodes.size()), &cn, intlv));
             for (std::uint32_t p : l.ports[l.topSide]) nodes.bind(e, *fab.port(fabric::GlobalPortId{die, p}));
             nodes.bind(e, *fab.port(fabric::GlobalPortId{die, *l.ioPort}));
             if (dfw.enabled) cn->setDfwEnabled(true);
+            if (enableProxy) {
+                cn->setProxyRouter(botDie, [proxyMap](const fabric::GlobalPortId &home) -> fabric::GlobalPortId {
+                    auto it = proxyMap.find(home);
+                    return it != proxyMap.end() ? it->second : fabric::GlobalPortId{};
+                });
+            }
             cocNodes.push_back(cn);
         }
         if (cocNodes.empty())
             throw std::runtime_error("CoreProtocol: coc=on needs system links with an IO port (link ... io=<port>)");
     }
     nodes.finalize(kernel);
+
+    // Optional ESL-compatible flit trace (flit.csv, pkg.csv, exc.csv).
+    std::unique_ptr<fabric::FlitTrace> flitTrace;
+    if (spec.str("trace", "off") == "on") {
+        std::string dir = spec.str("traceDir", "");
+        if (dir.empty()) dir = (std::filesystem::path(resultsDir.empty() ? "." : resultsDir) / "trace").string();
+        double w0 = -1.0, w1 = -1.0;
+        const std::string win = spec.str("traceWindowNs", "");
+        if (!win.empty()) {
+            const auto pos = win.find(':');
+            if (pos == std::string::npos)
+                throw std::runtime_error("CoreProtocol: traceWindowNs must be '<start>:<end>', got: " + win);
+            w0 = std::stod(win.substr(0, pos));
+            w1 = std::stod(win.substr(pos + 1));
+        }
+        flitTrace = std::make_unique<fabric::FlitTrace>(dir, w0, w1);
+        if (intlv) {
+            flitTrace->setRouteLookup([intlv](std::uint64_t addr) -> fabric::TraceRouteInfo {
+                fabric::TraceRouteInfo info;
+                try {
+                    const memsim::DawResult d = intlv->daw(addr);
+                    info.valid = true;
+                    info.haId = d.haId;
+                    info.haPipeId = d.haPipId;
+                    info.partitionId = d.partitionId;
+                    info.cobSuperPipeId = d.cobSuperPipeId;
+                    info.cobRingPortIdx = d.cobRingPortIdx;
+                    info.cocLocalSetId = d.cocLocalSetId;
+                    info.hhaBank = d.hhaBank;
+                    info.l3tCqId = d.l3tCqId;
+                    info.ioPortId = d.ioPortId;
+                } catch (const std::exception &) {
+                }
+                return info;
+            });
+        }
+        mrf->setFlitTrace(flitTrace.get());
+    }
 
     // Optional measured-window trace: completion bytes per top die (sorted die id).
     // Reading counters does not change scheduling, so statistics stay bit-identical.
@@ -527,6 +638,10 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
     if (!res.drained)
         std::cerr << ">>> WARNING: " << name << " did not finish before maxNs (" << disp.completed() << "/"
                   << disp.total() << " blocks, " << fab.inFlight() << " transactions in flight)" << std::endl;
+    if (flitTrace) {
+        mrf->setFlitTrace(nullptr);
+        flitTrace->flush();
+    }
     return res;
 }
 

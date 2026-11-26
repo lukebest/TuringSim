@@ -288,7 +288,7 @@ TEST(coc_config_errors) {
     CHECK_THROWS(from("p_cache_port_cnt=4"));
     CHECK_THROWS(from("p_didt_monitor_enable=1"));
     CHECK_THROWS(from("p_lock_table_timeout_cycle=40000"));
-    CHECK_THROWS(from("p_top_use_snp_channel_for_req=true"));
+    CHECK(from("p_top_use_snp_channel_for_req=true").topUseSnpForReq);
     from("p_tag_enable=false p_cache_port_cnt=0 p_didt_monitor_enable=0");
     CHECK_THROWS(memsim::createCocNode(MemParams::parse("p_tag_enable=1"), 0, nullptr));
 }
