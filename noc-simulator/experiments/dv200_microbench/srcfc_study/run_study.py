@@ -149,9 +149,15 @@ def main() -> int:
 
     def run_item(item: tuple[str, str, bool, list[str], str, str, bool]) -> tuple[str, str, dict[str, object]]:
         cfg_id, cfg_label, use_srcfc, extra, case_name, fam, l15 = item
+        config_dir = srcfc_cfg_dir if use_srcfc else mb.DEFAULT_CONFIG_DIR
+        system_cfg = config_dir / "system.cfg"
+        top_dies = mb.count_top_dies(system_cfg)
+        daw_name = "dv200_2bot_daw.cfg" if top_dies > 6 else "dv200_daw.cfg"
         ns = argparse.Namespace(
             simulator=args.simulator,
-            config_dir=srcfc_cfg_dir if use_srcfc else mb.DEFAULT_CONFIG_DIR,
+            config_dir=config_dir,
+            system_cfg=system_cfg,
+            dawcfg=mb.MEM_DATA_DIR / daw_name,
             out=out_root,
             tag=cfg_id,
             cores=args.cores,

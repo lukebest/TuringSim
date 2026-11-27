@@ -185,8 +185,15 @@ def run_one(case_name: str, family: str, l15_hit: bool, args: argparse.Namespace
         os.remove(old_stat)
 
     t0 = time.monotonic()
+    # The simulator resolves relative config paths against --data. Case configs
+    # use absolute paths, so the repo root is only the required base directory.
     proc = subprocess.run(
-        [str(args.simulator), "--results-dir", str(results_dir)],
+        [
+            str(args.simulator),
+            "--config", str(cfg_path),
+            "--data", str(REPO_DIR),
+            "--results-dir", str(results_dir),
+        ],
         cwd=str(case_dir),
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
