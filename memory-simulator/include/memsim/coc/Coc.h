@@ -7,6 +7,7 @@
 #include "memsim/coc/CocConfig.h"
 #include <map>
 #include <unordered_map>
+#include <vector>
 
 namespace memsim {
 
@@ -73,7 +74,10 @@ class Coc final : public fabric::TlmEndpoint, public ICocNode, private ICoalesce
     std::uint64_t dfwL15BeatsMarked_ = 0;
     int localBottomDie_ = -1;
     ProxyRouterFn proxyRouter_;
-    fabric::Tick upDatFree_ = 0, downDatFree_ = 0; // DAT throughput per direction
+    // p_dat_flit_throughput is a per-port limit: one slot per ring port
+    // upstream (320 GB/s each) and one for the IO port downstream.
+    std::vector<fabric::Tick> upDatFree_;
+    fabric::Tick downDatFree_ = 0;
     std::map<std::pair<fabric::GlobalPortId, std::uint64_t>, CocReqPtr> upWrites_; // (core port, tag)
     std::unordered_map<std::uint64_t, DownState> down_;
 

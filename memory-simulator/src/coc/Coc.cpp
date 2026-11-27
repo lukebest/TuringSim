@@ -57,6 +57,7 @@ void Coc::start() {
            name() << ": needs " << cfg_.ringPorts << " ring ports and 1 IO port, got " << ports_.size() << " ports");
     ringPorts_ = ports_.size() - 1;
     io_ = ringPorts_;
+    upDatFree_.assign(ringPorts_, 0);
     die_ = ports_[0]->info().id.die;
     for (fabric::NocPort *p : ports_)
         ASSERT(p->info().id.die == die_, name() << ": port " << p->info().name << " is not on die " << die_);
@@ -179,7 +180,7 @@ Tick Coc::respond(const CocReq &m, Opcode op, Tick base, std::uint8_t cbusy, std
         const std::uint64_t key = m.datSlot >= 0 ? static_cast<std::uint64_t>(m.datSlot) : m.upTag;
         r->subChannel =
             static_cast<std::uint8_t>(key % static_cast<std::uint64_t>(pi.subChannels[fabric::idx(Channel::DAT)]));
-        at = datSlot(upDatFree_, base, m.size) + lat(cfg_.txDatLat);
+        at = datSlot(upDatFree_[p], base, m.size) + lat(cfg_.txDatLat);
     } else {
         r = endpoints::makeTxn(Channel::RSP, op, pi.id, m.requester, m.upTag, 0);
         at = edge(base) + lat(cfg_.txRspLat);

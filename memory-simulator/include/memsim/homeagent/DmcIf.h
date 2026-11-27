@@ -11,10 +11,10 @@
 
 namespace memsim {
 
-// Simple stand-in (HA param dmc_model=stub): one data bus of
-// p_dmcDatBusWidthInBit at dmc_frequency shared by reads and writes, accesses
-// rounded up to p_dmcBusrtSizeInByte, reads complete dmc_latency_ns after
-// their transfer.
+// Simple stand-in (HA param dmc_model=stub): one data bus at the DRAM pin rate
+// of the hbm.<key> params (38.4 GB/s per channel) shared by reads and writes,
+// accesses rounded up to p_dmcBusrtSizeInByte, reads complete dmc_latency_ns
+// after their transfer.
 std::unique_ptr<IDmc> makeDmcStub(const HaConfig &cfg, fabric::SimKernel &k, HaCounters &ctr);
 
 } // namespace memsim

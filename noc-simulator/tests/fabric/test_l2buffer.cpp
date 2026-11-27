@@ -251,17 +251,26 @@ TEST(l2b_small_buffers_drain) {
 }
 
 TEST(l2b_12top_spec_bandwidth) {
-    // Spec 06 §4.1: rd_link_cnt=2, dat_sub_port_en=1 -> 8 banks x 64B / 3 cyc = 170.7 B/cycle (~307.2 GB/s @ 1.8 GHz).
+    // BANDWIDTH_SPEC §9: rd_link_cnt=2 read direct-links on sub-port 0 ->
+    // 128 B/cycle = 230.4 GB/s read @ 1.8 GHz (the 8 banks could serve
+    // 170.7 B/cycle, so the direct links are the limit).
     const auto p = MemParams::load(std::string(MEMSIM_DATA_DIR) + "/dv200_12top_l2buffer.cfg");
     std::string flat;
     for (const auto &kv : p.values()) flat += kv.first + "=" + kv.second + " ";
-    L2Bench b(flat);
     const int n = 400;
-    for (int i = 0; i < n; i++) b.readAt(0, static_cast<std::uint64_t>(i) * 256ULL, 256);
-    b.run();
-    CHECK_EQ(b.done.size(), static_cast<std::size_t>(n));
-    const double cycSpan = b.cyclesOf(n - 1) - b.cyclesOf(0);
-    const double bPerCyc = static_cast<double>(n - 1) * 256.0 / cycSpan;
-    std::cout << "   12top L2Buffer spec streaming read: " << bPerCyc << " B/cycle (target 170.7)" << std::endl;
-    CHECK(bPerCyc >= 162.0 && bPerCyc <= 176.0);
+    auto bytesPerCycle = [&](bool read) {
+        L2Bench b(flat);
+        for (int i = 0; i < n; i++) {
+            const std::uint64_t addr = static_cast<std::uint64_t>(i) * 256ULL;
+            read ? b.readAt(0, addr, 256) : b.writeAt(0, addr, 256);
+        }
+        b.run();
+        CHECK_EQ(b.done.size(), static_cast<std::size_t>(n));
+        return static_cast<double>(n - 1) * 256.0 / static_cast<double>(b.cyclesOf(n - 1) - b.cyclesOf(0));
+    };
+    const double rd = bytesPerCycle(true), wr = bytesPerCycle(false);
+    std::cout << "   12top L2Buffer spec streaming: read " << rd << " B/cycle, write " << wr
+              << " B/cycle (target 128 = 230.4 GB/s)" << std::endl;
+    CHECK(rd >= 122.0 && rd <= 132.0);
+    CHECK(wr >= 122.0 && wr <= 132.0);
 }

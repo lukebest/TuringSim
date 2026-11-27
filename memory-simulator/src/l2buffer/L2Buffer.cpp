@@ -175,18 +175,20 @@ void L2Buffer::rxData(Cycle c) {
                 break;
             }
     }
-    // The HHA sends one write data flit per cycle when it holds a credit.
-    if (hhaDat_.empty() || hhaDat_.front().from > c) return;
-    if (datSeats_ >= cfg_.snpDatCredits()) {
-        ctr_.datNoCreditCycles++;
-        return;
+    // The HHA sends up to wr_link_cnt write data flits per cycle when it holds credits.
+    for (int link = 0; link < cfg_.wrLinkCnt; link++) {
+        if (hhaDat_.empty() || hhaDat_.front().from > c) break;
+        if (datSeats_ >= cfg_.snpDatCredits()) {
+            ctr_.datNoCreditCycles++;
+            break;
+        }
+        Chunk &ch = hhaDat_.front();
+        if (ch.flits == static_cast<int>((ch.bytes + cfg_.busBytes() - 1) / cfg_.busBytes())) rxDat_.push_back(ch);
+        ctr_.rxDatFlits++;
+        datSeats_++;
+        datArrivals_.push_back({c + 1 + cfg_.rxAsyncLat, 1});
+        if (--ch.flits == 0) hhaDat_.pop_front();
     }
-    Chunk &ch = hhaDat_.front();
-    if (ch.flits == static_cast<int>((ch.bytes + cfg_.busBytes() - 1) / cfg_.busBytes())) rxDat_.push_back(ch);
-    ctr_.rxDatFlits++;
-    datSeats_++;
-    datArrivals_.push_back({c + 1 + cfg_.rxAsyncLat, 1});
-    if (--ch.flits == 0) hhaDat_.pop_front();
 }
 
 // ------------------------------------------------------------- transactions

@@ -5,7 +5,9 @@
 #include "graphs/ring/LinkGateway.h"
 #include "graphs/ring/MultiRingFabric.h"
 #include "graphs/ring/NetworkInterface.h"
+#include <cmath>
 #include <limits>
+#include <stdexcept>
 
 namespace ring {
 
@@ -29,6 +31,22 @@ int excDevTypeFor(DeviceKind k) {
 
 Bridge::Bridge(DieEngine &die, const DeviceAttach &d, fabric::PortInfo info)
     : dev(d), die_(die), info_(std::move(info)) {}
+
+void Bridge::setDevicePort(const DevicePortDef &port, double nocGHz) {
+    portMhz_ = std::llround(port.ghz * 1000.0);
+    nocMhz_ = std::llround(nocGHz * 1000.0);
+    if (portMhz_ > nocMhz_)
+        throw std::runtime_error(info_.name + ": devport " + std::to_string(port.ghz) +
+                                 " GHz is faster than the die NoC clock");
+    datFlits_ = port.datFlitsPerCycle;
+    compDataCost_ = port.compDataFlitCost;
+}
+
+// True on the die cycles that carry a device-port clock edge (portMhz_ of
+// every nocMhz_ die cycles, evenly spread).
+bool Bridge::portCycle(std::int64_t cycle) const {
+    return portMhz_ == 0 || ((cycle + 1) * portMhz_) / nocMhz_ > (cycle * portMhz_) / nocMhz_;
+}
 
 bool Bridge::canSend(Channel ch, int sub) const {
     if (sub < 0 || sub >= die_.mr.subCnt[fabric::idx(ch)]) return false;
@@ -222,8 +240,18 @@ int Bridge::pickNi(Flit *f, int ch, int sub) {
 }
 
 void Bridge::inject(std::int64_t cycle) {
+    const bool paced = portMhz_ > 0;
+    if (paced) {
+        if (!portCycle(cycle)) return;
+        txDatCredit_ = std::min(txDatCredit_ + datFlits_, datFlits_);
+    }
+    const int datCh = fabric::idx(Channel::DAT);
     for (int ch = 0; ch < fabric::kChannelCount; ch++) {
-        for (int sub = 0; sub < die_.mr.subCnt[ch]; sub++) {
+        const int subs = die_.mr.subCnt[ch];
+        const int first = paced && ch == datCh ? txDatRr_ : 0;
+        for (int k = 0; k < subs; k++) {
+            const int sub = (first + k) % subs;
+            if (paced && ch == datCh && txDatCredit_ <= 0) break;
             Active &a = active_[ch][sub];
             if (!a.txn && !startNext(ch, sub, cycle)) continue;
             Flit *f = die_.pool.alloc();
@@ -249,6 +277,10 @@ void Bridge::inject(std::int64_t cycle) {
                 tr->recordDevIn(now, die_.def.id, static_cast<int>(nis.size()), dev.portId, *a.txn, f->flitId);
             }
             ni->pushFlitToIn(f, cycle);
+            if (paced && ch == datCh) {
+                txDatCredit_--;
+                txDatRr_ = (sub + 1) % subs;
+            }
             if (flitInjectHook_) flitInjectHook_(*a.txn);
             if (++a.next == a.total) {
                 a.txn.reset();
@@ -260,6 +292,10 @@ void Bridge::inject(std::int64_t cycle) {
 
 void Bridge::drain(std::int64_t cycle) {
     const fabric::Tick now = die_.now();
+    const bool paced = portMhz_ > 0;
+    const bool tick = portCycle(cycle);
+    if (paced && tick) rxDatCredit_ = std::min(rxDatCredit_ + datFlits_, datFlits_);
+    const int datCh = fabric::idx(Channel::DAT);
     // Keep ready_ / toLink_ queues and deviceCredits isolated per CHI channel
     // (REQ/RSP/SNP/DAT) so backpressure on REQ (e.g. full HA/COC lock table)
     // cannot head-of-line block DAT (NCBWrData) or RSP delivery.
@@ -267,47 +303,56 @@ void Bridge::drain(std::int64_t cycle) {
         auto &rq = ready_[ch];
         auto &tq = toLink_[ch];
         const int credits = static_cast<int>(kOutCap) - static_cast<int>(std::max(rq.size(), tq.size()));
-        for (auto &leg : nis)
-            for (NetworkInterface *ni : leg[ch]) {
-                ni->deviceCredits = std::max(0, credits);
-                if (rq.size() >= kOutCap || tq.size() >= kOutCap) continue;
-                Flit *f = ni->getFlitFromOut(cycle, die_.mech);
-                if (!f) continue;
-                fabric::Transaction *t = f->txn;
-                ASSERT(t, "placeholder flit reached a device bridge");
-                if (fabric::FlitTrace *tr = die_.flitTrace()) {
-                    const int dt = excDevTypeFor(dev.deviceKind);
-                    if (dt >= 0) {
-                        // SLLC D2D links carry 128 B DAT flits (2 link flits per 256 B CompData).
-                        const bool emit =
-                            !(dt == fabric::exc_dev::SLLC_D2D && t->channel == Channel::DAT && f->total >= 4 &&
-                              (f->seq & 1u) != 0);
-                        if (emit) {
-                            std::uint32_t eb = 0;
-                            if (dt == fabric::exc_dev::COC && t->channel == Channel::REQ)
-                                eb = t->traceZeroSize ? 0u : t->reqSizeBytes;
-                            else if (dt == fabric::exc_dev::HA && (t->channel == Channel::REQ || t->channel == Channel::SNP))
-                                eb = t->traceZeroSize ? 0u : t->reqSizeBytes;
-                            else if (dt == fabric::exc_dev::SLLC_D2D && t->channel == Channel::REQ)
-                                eb = t->traceZeroSize ? 0u : t->reqSizeBytes;
-                            tr->recordExc(now, dt, die_.def.id, dev.portId, *t, eb);
-                            // HA REQ/SNP excites both the HHA front-end and L2/HBM back-end.
-                            if (dt == fabric::exc_dev::HA && (t->channel == Channel::REQ || t->channel == Channel::SNP))
-                                tr->recordExc(now, dt, die_.def.id, dev.portId, *t, 0u);
-                        }
+        const int subs = die_.mr.subCnt[ch];
+        const int count = static_cast<int>(nis.size()) * subs;
+        const int first = paced && ch == datCh ? rxDatRr_ : 0;
+        for (int k = 0; k < count; k++) {
+            const int i = (first + k) % count;
+            NetworkInterface *ni = nis[static_cast<std::size_t>(i / subs)][ch][static_cast<std::size_t>(i % subs)];
+            ni->deviceCredits = std::max(0, credits);
+            if (rq.size() >= kOutCap || tq.size() >= kOutCap) continue;
+            if (paced && (!tick || (ch == datCh && rxDatCredit_ <= 0))) continue;
+            Flit *f = ni->getFlitFromOut(cycle, die_.mech);
+            if (!f) continue;
+            fabric::Transaction *t = f->txn;
+            ASSERT(t, "placeholder flit reached a device bridge");
+            if (paced && ch == datCh) {
+                rxDatCredit_ -= t->opcode == endpoints::CompData ? compDataCost_ : 1;
+                rxDatRr_ = (i + 1) % count;
+            }
+            if (fabric::FlitTrace *tr = die_.flitTrace()) {
+                const int dt = excDevTypeFor(dev.deviceKind);
+                if (dt >= 0) {
+                    // SLLC D2D links carry 128 B DAT flits (2 link flits per 256 B CompData).
+                    const bool emit =
+                        !(dt == fabric::exc_dev::SLLC_D2D && t->channel == Channel::DAT && f->total >= 4 &&
+                          (f->seq & 1u) != 0);
+                    if (emit) {
+                        std::uint32_t eb = 0;
+                        if (dt == fabric::exc_dev::COC && t->channel == Channel::REQ)
+                            eb = t->traceZeroSize ? 0u : t->reqSizeBytes;
+                        else if (dt == fabric::exc_dev::HA && (t->channel == Channel::REQ || t->channel == Channel::SNP))
+                            eb = t->traceZeroSize ? 0u : t->reqSizeBytes;
+                        else if (dt == fabric::exc_dev::SLLC_D2D && t->channel == Channel::REQ)
+                            eb = t->traceZeroSize ? 0u : t->reqSizeBytes;
+                        tr->recordExc(now, dt, die_.def.id, dev.portId, *t, eb);
+                        // HA REQ/SNP excites both the HHA front-end and L2/HBM back-end.
+                        if (dt == fabric::exc_dev::HA && (t->channel == Channel::REQ || t->channel == Channel::SNP))
+                            tr->recordExc(now, dt, die_.def.id, dev.portId, *t, 0u);
                     }
                 }
-                t->cbusy = std::max(t->cbusy, f->cbusy);
-                t->dfwLevel = std::max(t->dfwLevel, f->dfwLevel);
-                if (f->dfwSrc != fabric::Transaction::kDfwSrcCocL15) t->dfwSrc = 0;
-                die_.pool.release(f);
-                InFlight &st = die_.inflight(t);
-                if (++st.arrived < st.total) continue;
-                TxnPtr done = st.txn;
-                die_.retire(t);
-                if (done->dst.die == die_.def.id || (sink_ && sink_->takesTransit())) rq.push_back(std::move(done));
-                else tq.push_back(std::move(done));
             }
+            t->cbusy = std::max(t->cbusy, f->cbusy);
+            t->dfwLevel = std::max(t->dfwLevel, f->dfwLevel);
+            if (f->dfwSrc != fabric::Transaction::kDfwSrcCocL15) t->dfwSrc = 0;
+            die_.pool.release(f);
+            InFlight &st = die_.inflight(t);
+            if (++st.arrived < st.total) continue;
+            TxnPtr done = st.txn;
+            die_.retire(t);
+            if (done->dst.die == die_.def.id || (sink_ && sink_->takesTransit())) rq.push_back(std::move(done));
+            else tq.push_back(std::move(done));
+        }
         while (!rq.empty()) {
             TxnPtr &t = rq.front();
             if (sink_ && !sink_->canAccept(*t)) break;

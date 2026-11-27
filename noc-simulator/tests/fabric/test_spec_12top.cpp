@@ -2,6 +2,7 @@
 // verifies exact instance counts, CS counts, ConnectPoints, swapMainRing,
 // flit width, SLLC 19-cycle pipeline, 188 active HA / 376 DMC, and documents
 // the known D2U port count gap (10 exported vs 16 spec, O13).
+#include "endpoints/Endpoints.h"
 #include "graphs/ring/MultiDieTopology.h"
 #include "graphs/ring/MultiRingFabric.h"
 #include "memsim/api/Interleave.h"
@@ -17,6 +18,9 @@ TEST(spec_12top_topology_and_instance_counts) {
     CHECK_EQ(topo->bottomNcbwrFlitBytes, 0);
     CHECK_EQ(topo->sllc.pipelineLatency(), 19);
     CHECK_EQ(topo->sllc.datFlitBytes, 64);
+    CHECK_EQ(topo->devicePorts.at("AIC").ghz, 1.5);
+    CHECK_EQ(topo->devicePorts.at("AIC").datFlitsPerCycle, 1);
+    CHECK_EQ(topo->devicePorts.at("AIC").compDataFlitCost, 2);
 
     int topDies = 0, botDies = 0;
     for (const auto &d : topo->dies) {
@@ -79,4 +83,55 @@ TEST(spec_12top_topology_and_instance_counts) {
 
     // Known gap O13: ESL bottom export ships 10 D2U_SLLC ports (0x20..0x29) per bottom die vs spec 16.
     CHECK_EQ(d2uPortsPerBotDie, 10);
+}
+
+namespace {
+
+// Streams `n` back-to-back 256 B DAT transactions from `src` to `dst` (die 1)
+// and returns the delivered rate in GB/s.
+double datStreamGBps(std::uint32_t src, std::uint32_t dst, endpoints::Opcode op, int n) {
+    struct Sink : TlmEndpoint {
+        using TlmEndpoint::TlmEndpoint;
+        std::vector<Tick> at;
+        void onReceive(TxnPtr, Tick now) override { at.push_back(now); }
+        bool busy() const override { return pendingSends() > 0; }
+    };
+    const auto topo = ring::MultiDieTopology::load(ft::dataDir() + "/dv200_12top/system.cfg");
+    ring::MultiRingFabric fab(topo, ring::Mechanisms::none());
+    SimKernel k;
+    fab.elaborate(k);
+    NocPort *s = fab.port(GlobalPortId{1, src});
+    NocPort *d = fab.port(GlobalPortId{1, dst});
+    CHECK(s && d);
+    endpoints::NodeSet nodes(fab);
+    auto &tx = nodes.add<Sink>("tx");
+    auto &rx = nodes.add<Sink>("rx");
+    nodes.bind(tx, *s);
+    nodes.bind(rx, *d);
+    nodes.finalize(k);
+    const int subs = s->info().subChannels[idx(Channel::DAT)];
+    for (int i = 0; i < n; i++) {
+        auto t = endpoints::makeTxn(Channel::DAT, op, s->info().id, d->info().id, static_cast<std::uint64_t>(i + 1), 256);
+        t->subChannel = static_cast<std::uint8_t>(i % subs);
+        tx.submit(std::move(t), 0);
+    }
+    k.runUntil([&] { return static_cast<int>(rx.at.size()) == n; }, nsToTicks(1e5));
+    CHECK_EQ(rx.at.size(), static_cast<std::size_t>(n));
+    return 256.0 * (n - 1) / ticksToNs(rx.at.back() - rx.at.front());
+}
+
+} // namespace
+
+TEST(spec_12top_aic_port_bandwidth) {
+    // BANDWIDTH_SPEC §3.3: an AIC CHI port is 64 B x 1.5 GHz = 96 GB/s per
+    // direction, and every 64 B of CompData counts as 2 flits (48 GB/s).
+    const std::uint32_t aic = 0x0, coc = 0x44;
+    const double rd = datStreamGBps(coc, aic, endpoints::CompData, 200);
+    const double wrIn = datStreamGBps(coc, aic, endpoints::NCBWrData, 200);
+    const double wrOut = datStreamGBps(aic, coc, endpoints::NCBWrData, 200);
+    std::cout << "   AIC port DAT: CompData in " << rd << " GB/s, NCBWrData in " << wrIn << " GB/s, out " << wrOut
+              << " GB/s" << std::endl;
+    CHECK(rd >= 48.0 * 0.97 && rd <= 48.0 * 1.03);
+    CHECK(wrIn >= 96.0 * 0.97 && wrIn <= 96.0 * 1.03);
+    CHECK(wrOut >= 96.0 * 0.97 && wrOut <= 96.0 * 1.03);
 }

@@ -58,8 +58,8 @@ struct HaConfig {
     std::uint32_t l2BusBytes = 128;    // l2_bus_bytes: stub bytes per HHA cycle per direction
     // DRAM behind the DMCs: the HBM model, configured by the hbm.<key> params
     // (public.ini / pi_tdm.ini / hbmsystem.ini / hbm3_9600M.ini names), one
-    // channel per DMC; or the stub (p_dmcDatBusWidthInBit at dmc_frequency +
-    // dmc_latency_ns).
+    // channel per DMC; or the stub (the hbm.<key> pin rate of 38.4 GB/s per
+    // channel at dmc_latency_ns).
     enum class DmcModel { Hbm, Stub };
     DmcModel dmcModel = DmcModel::Hbm; // dmc_model: hbm | stub
     HbmConfig hbm;                     // hbm.<key>

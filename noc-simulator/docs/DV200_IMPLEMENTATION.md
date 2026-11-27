@@ -292,13 +292,20 @@ ejects (found by `tests/fabric/test_mechanisms.cpp`).
   endpoints.
 * Spec baseline config set (`data/dv200_12top/`): pairs `system.cfg` (14 dies,
   64 B bottom/top DAT via `bottom_ncbwr_flit_bytes 0`, 96 3DIO, 28 SLLC,
-  `detour detour.cfg`, `mechanisms all`) with `memory-simulator/data/dv200_12top_{daw,daw_tables,hha,l2buffer,hbm,coc}.cfg`
+  `devport AIC 1.5 1 2`, `detour detour.cfg`, `mechanisms all`) with `memory-simulator/data/dv200_12top_{daw,daw_tables,hha,l2buffer,hbm,coc}.cfg`
   and `core-simulator/data/dv200_12top_aicore.cfg`. Run via
   `experiments/dv200_12top_af01_spec/run.sh [--half]` and checked against
   `docs/external_impl/10_verification.md` by `tools/spec_check.py`. The
   existing trace-alignment configs (`data/dv200_2bot/system_188ha.cfg`,
   `sllc_d2d_af01.cfg`, `dv200_2bot_188ha_daw.cfg`, `experiments/dv200_af01_trace/`)
   are kept unchanged alongside it (O16).
+* Device port clock: `system.cfg: devport <kind> <GHz> <DAT flits/cycle>
+  <CompData flit cost>` paces every bridge of that device kind at the port
+  clock instead of the die clock (port edges are spread evenly over die
+  cycles). Per port cycle each non-DAT (channel, sub) moves one flit, DAT
+  moves at most `<DAT flits/cycle>` flits per direction across its
+  sub-channels, and a received CompData flit costs `<CompData flit cost>` of
+  that budget. The 12top AIC uses `1.5 1 2` (BANDWIDTH_SPEC §3.3).
 * Time unit: `fabric::Tick` is 1 ps (`kPsPerNs = 1000`, `periodFromGHz =
   llround(1e3 / ghz)`, D17).
 * Device-side credits of a normal NI are 2 (bridge output queue).

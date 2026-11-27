@@ -70,6 +70,8 @@ void DieEngine::buildBridges() {
         info.flitBytes = static_cast<std::uint32_t>(def.flitBytes);
         for (int ch = 0; ch < fabric::kChannelCount; ch++) info.subChannels[ch] = mr.subCnt[ch];
         auto b = std::make_unique<Bridge>(*this, d, info);
+        auto dp = topo.devicePorts.find(d.kind);
+        if (dp != topo.devicePorts.end()) b->setDevicePort(dp->second, def.nocGHz);
         auto cfg = mr.portConfigs.at(d.cfgPath);
         b->nis.resize(d.legs.size());
         for (std::size_t leg = 0; leg < d.legs.size(); leg++) {

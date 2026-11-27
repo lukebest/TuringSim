@@ -103,7 +103,9 @@
 
 ### 4.6 REQ/SNP 通道复用
 
-`p_top_use_snp_channel_for_req=true`：REQ 按 `bit10 ^ bit15 ^ bit20` 分到 REQ 或 SNP 子通道，REQ 下行带宽翻倍（`coalesce_buffer.cfg:7,48`；`09` §5.4）。实现必须按地址位选择通道，不能固定 REQ。
+`p_top_use_snp_channel_for_req=true`：REQ 按 `bit10 ^ bit15 ^ bit20` 分到 REQ 或 SNP 子通道，单个下行通道的 REQ 占用减半（`coalesce_buffer.cfg:7,48`；`09` §5.4）。实现必须按地址位选择通道，不能固定 REQ。
+
+注意这不提高下行读的总速率：`rd_txreq_limit` 的 62 B/cycle 对所有下行读请求统一计量，与走哪个通道无关，因此下行读 REQ 仍是 **155 GB/s**（`BANDWIDTH_SPEC` §6 第 7 条；ESL 12top 路径上 `getCoalesceBufferChannel()` 未被调用，口径一致）。
 
 ## 5. 地址映射（摘要）
 
@@ -135,7 +137,7 @@
 | `p_tx_buffer_dat_lat` | 1 | |
 | `p_rx_*_buffer_size` | 5 | |
 | `p_tx_req/rsp/snp/dat_buffer_size` | 4/3/4/1 | |
-| `p_dat_flit_throughput` | 2 | ×512 bit = 128 B/cycle |
+| `p_dat_flit_throughput` | 2 | 每端口 ×512 bit = 128 B/cycle = 320 GB/s @2.5 GHz（2 个 ring port 合计 640，IO port 320；`BANDWIDTH_SPEC` §6） |
 | `p_channel_interleave_bit` | 10 | |
 | `p_tag_enable` | false | 不实现 tag |
 

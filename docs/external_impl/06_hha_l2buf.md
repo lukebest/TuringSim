@@ -129,11 +129,13 @@
 | CHI 位宽 | 512 bit，最大请求 256 B | `bus_width=512`、`max_req_size=256` |
 | 子通道 | 1/2/1/2 | `sub_port_cnt_list` |
 
-**服务率**：每个 bank 每 3 个 L2Buf 周期可服务 1 次 64 B 访问；8 bank 聚合 `8/3 × 64 B = 170.7 B/cycle`。读侧有 2 条 direct-link（port1/2），每条 DAT 2 子通道 × 64 B = 128 B/cycle，合计 256 B/cycle，不构成瓶颈。有效上限取 bank 侧：
+**服务率**：每个 bank 每 3 个 L2Buf 周期可服务 1 次 64 B 访问，8 bank 聚合 `8/3 × 64 B = 170.7 B/cycle`，这是 bank 阵列的读写合计上限（≈307 GB/s）。读侧有 2 条 direct-link（port1/2），bufferless 模式下每条链路只使用 DAT 子通道 0，即 `2 × 64 B = 128 B/cycle`，因此链路侧是有效上限（`BANDWIDTH_SPEC.md` §9）：
 
 ```
-read_service_B_per_cycle = min(8/3 * 64, 2 * 128) = 170.7 B/cycle   # @1.8 GHz ≈307 GB/s（L2Buf 内部，不是 HBM 通道）
+read_service_B_per_cycle = min(8/3 * 64, 2 * 64) = 128 B/cycle   # @1.8 GHz = 230.4 GB/s（L2Buf 内部，不是 HBM 通道）
 ```
+
+写侧对称为 230.4 GB/s（2 个 bank group 每周期各 1 次写），读写混合时仍受 bank 阵列的 307.2 GB/s 限制。
 
 实际每 HHA 还被 2 个 DMC 的 76.8 GB/s 限制（`08`），因此 L2Buf 不是系统瓶颈。
 

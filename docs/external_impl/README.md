@@ -23,7 +23,7 @@
 | 3DIO + SLLC | **周期精确** | 96 链路、128 B flit、RX/pipe/TX、credit/cbusy、跨时钟 | 真实 TSV/PHY 电气细节 |
 | AI Core | **算子/block 级** | block 调度、读写流量、地址序列、2 个 CA 口、CHI 注入 | ISA/opcode 执行、SPR、`.bin` 取指译码、核内流水线 |
 | HHA | **功能级** | home 选择、tag/容量、写分配/写回、同 line 合并、固定延迟、背压、2 DMC/HA | 周期级 pipeline、snoop 目录、DRAM 命令调度 |
-| L2Buffer | **功能级** | 8 bank（2×4）、3 周期 bank 忙、约 170 B/cycle 服务率、固定读延迟、写合并、背压 | 逐周期 SRAM/bank 仲裁 |
+| L2Buffer | **功能级** | 8 bank（2×4）、3 周期 bank 忙、读/写各 128 B/cycle（混合 ≤170.7 B/cycle）、固定读延迟、写合并、背压 | 逐周期 SRAM/bank 仲裁 |
 | HBM | **功能级** | 376 pseudo-channel、38.4 GB/s/通道、固定读延迟、写完成、可选 TDM | bank/row/refresh 时序、ECC、DFI 细节 |
 | L3TAG / L4DAT / AICPU | **默认不在路径** | 仅在 `l3_cache_ca_en=true` 时按原样实例化 | 12top 默认配置不启用 |
 
@@ -63,6 +63,7 @@
 | `09_interleaving.md` | MSD/DAW/COC/HHA/L2Buf/DMC 全链路地址映射公式、12top 锚点与自检方法 |
 | `10_verification.md` | af01 12top 验证：运行命令、基线指标、分模块验收门槛、日志口径、环境问题 |
 | `11_decisions_and_open_items.md` | 设计决策、待确认项、相对旧文档的修正表 |
+| `BANDWIDTH_SPEC.md` | 各端口/链路的位宽、频率与绝对带宽口径（raw / DAT-only / CHI encoded），带宽数值的唯一基准；对齐状态见 `10` §4.8 |
 | `archive/README.md` | 归档说明；旧 6top 文档与英文镜像仅作历史参考 |
 
 ## 5. 证据分级与写法约定

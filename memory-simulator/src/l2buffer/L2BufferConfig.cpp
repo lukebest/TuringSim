@@ -41,6 +41,7 @@ const std::set<std::string> kKeys = {
     "l2_buf_num",
     "interleave_log_size",
     "rd_link_cnt",
+    "wr_link_cnt",
     "dat_sub_port_en",
 };
 
@@ -147,6 +148,7 @@ L2BufferConfig L2BufferConfig::from(const MemParams &p) {
     c.l2BufNum = positiveInt(p, "l2_buf_num", c.l2BufNum);
     c.intlvLog = nonNegativeInt(p, "interleave_log_size", c.intlvLog);
     c.rdLinkCnt = positiveInt(p, "rd_link_cnt", c.rdLinkCnt);
+    c.wrLinkCnt = positiveInt(p, "wr_link_cnt", c.wrLinkCnt);
     c.datSubPortEn = p.flag("dat_sub_port_en", c.datSubPortEn);
 
     if (c.busBits % 8 != 0) throw std::runtime_error("l2buffer param 'bus_width' must be a multiple of 8");

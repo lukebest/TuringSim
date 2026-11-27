@@ -49,8 +49,9 @@ struct L2BufferConfig {
     // it to the HHA count when it runs with the shared Interleaver.
     int l2BufNum = 1;                   // l2_buf_num (G_L2 devCnt)
     int intlvLog = 9;                   // interleave_log_size + buffer_multiple_interleave_log_size
-    // Spec 06 §4.1 direct-link read concurrency (default 1 / false = legacy 1-port behavior).
+    // Spec 06 §4.1 direct-link concurrency (default 1 / false = legacy 1-port behavior).
     int rdLinkCnt = 1;                  // rd_link_cnt: parallel read links (spec 2: port1/port2)
+    int wrLinkCnt = 1;                  // wr_link_cnt: parallel write links (spec 2: port3/port4)
     bool datSubPortEn = false;          // dat_sub_port_en: use sub_port_cnt_list[3] DAT sub-ports per link
 
     std::uint32_t busBytes() const { return busBits / 8; }

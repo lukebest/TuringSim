@@ -21,6 +21,9 @@
 | 频率 | 2.5 GHz | `3Dio.cfg:2` |
 | 子通道 | REQ 1 / RSP 2 / SNP 1 / DAT 2 | `3Dio.cfg:44` |
 | 每条链路口径 | RSP/DAT 2×64 B = 128 B/cycle | `3Dio.cpp:230-245` |
+| 单模块带宽 | 顶侧 1 port 960 GB/s/方向（raw 6 plane @2.5 GHz），底侧 2 port 共 1382.4；模块有效 **960 GB/s/方向** | `BANDWIDTH_SPEC` §7 |
+
+> 128 B/cycle 是 **DAT-only** 口径（顶侧 320 GB/s、底侧单 port 230.4 GB/s），不是 3DIO 的总带宽；总带宽按 REQ1+RSP2+SNP1+DAT2 六个 512-bit slot 计。
 
 链路映射（`3Dio_link_connect` `daw.cfg:133-239`；HA partition 表 `:244-260`）：
 

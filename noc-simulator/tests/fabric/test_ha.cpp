@@ -277,8 +277,8 @@ TEST(ha_read_bandwidth_dmc_and_tx_limit) {
     CHECK(lim.second.txDatLimitStallCycles > 0);
     CHECK(oneDmc.first <= 38.4 * 1.02 && oneDmc.first >= 38.4 * 0.85);
     CHECK(def.second.hbm.rdBytes == def.second.dmcRdBytes);
-    // the stub keeps its 2 x 51.2 GB/s DMC bus
-    CHECK(stub.first <= 102.4 * 1.02 && stub.first >= 102.4 * 0.9);
+    // the stub drives the same 2 x 38.4 GB/s pin rate as the HBM model
+    CHECK(stub.first <= 76.8 * 1.02 && stub.first >= 76.8 * 0.9);
     CHECK(stubLim.first <= 72.0 * 1.02 && stubLim.first >= 72.0 * 0.85);
     CHECK_EQ(stub.second.hbm.rdReqs, 0);
 }

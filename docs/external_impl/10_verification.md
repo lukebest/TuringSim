@@ -116,6 +116,25 @@ timeout 1800 ./sim 3000000
 | 平均读带宽 | 7.04 TB/s ±10% |
 | 平均读延迟 | 60 ns ±15% |
 
+### 4.8 带宽对齐（`BANDWIDTH_SPEC.md`）
+
+下表是外部仿真器对 `BANDWIDTH_SPEC.md` 的逐项核对口径；“实现方式”列给出带宽在模型里由什么限制产生，不是另一套可调参数。
+
+| 项 | 规格（单向） | 实现方式 | 回归 |
+| --- | --- | --- | --- |
+| Top ring 单 ring | 960 GB/s（64 B × 2.5 GHz × 6 子通道） | `system.cfg` die 频率 2.5 + `flitBytes=64` + `sub_channel_cnt 1,2,1,2`，每子通道每周期 1 flit | `spec_12top_topology_and_instance_counts` |
+| Bottom ring 单 ring | 691.2 GB/s（1.8 GHz） | 同上，die 频率 1.8；28 ring（12 H + 16 V） | 同上 |
+| COC ring port DAT | 320 GB/s/port（`p_dat_flit_throughput=2`） | `Coc::datSlot` 每个 ring port 各一个发射时隙，2 port 合计 640 | `coc_*` |
+| COC ring port RSP 发送 | 160 GB/s/port（只用 1 个 RSP 子通道） | `Coc::respond` 的 RSP 固定走子通道 0 | `coc_protocol_spec_and_stats` |
+| COC 下行读 REQ | 155 GB/s（62 B/cycle × 2.5 GHz） | `RateLimiter(62, 4096)`，只作用于 IO port 的读 | `coc_buffer_read_rate_limit` |
+| 3DIO 模块 | 960 GB/s（顶侧 1 port 受限；底侧 2 port = 1382.4） | `buildDio3dLink` 建 1 个顶侧 + 2 个底侧 gateway，各自按本 die 时钟每子通道 1 flit/周期 | `dio3d_*`、`spec_12top_*` |
+| HA ring port | 691.2 GB/s；DAT 230.4；RSP 230.4 | 1 个 ring port，子通道 1/2/1/2 @1.8 GHz | `ha_protocol_shipped_file` |
+| HA TXDAT 限流 | 158.4 GB/s（44 B/cycle × 2 子通道 × 1.8 GHz） | 每 DAT 子通道一个 `RateLimiter(44, 1024)`，不构成瓶颈 | `ha_read_bandwidth_dmc_and_tx_limit` |
+| HA 内存侧 | 76.8 GB/s 读+写共享（2 × 38.4） | 2 个 DMC，HBM 模型按 `burstBytes/tDFI` 计；`dmc_model=stub` 取同一引脚速率 | 同上 |
+| L2Buffer 读 / 写 | 230.4 / 230.4 GB/s；混合 ≤307.2 | `rd_link_cnt=2` / `wr_link_cnt=2` 条 direct-link，bufferless 下每条只用 DAT 子通道 0（`dat_sub_port_en=0`）；bank 阵列 8×64 B/3 周期 = 170.7 B/cycle 限制混合 | `l2b_12top_spec_bandwidth`、`l2b_mixed_read_write_bandwidth` |
+| HBM 单通道 | 38.4 GB/s 读写共享 | `burstBytes()/tDfiNs = 32 B / 0.834 ns` | `hbm_*` |
+| AIC 单 port / 单核 | 写 96 / 192 GB/s；读有效 48 / 96 GB/s（64 B CompData 计 2 flit） | `system.cfg: devport AIC 1.5 1 2`：AIC bridge 只在 1.5 GHz 端口拍收发，每拍每方向 1 个 DAT flit，收到的 CompData 每 flit 扣 2 | `spec_12top_aic_port_bandwidth` |
+
 ## 5. 日志与计数器口径
 
 | ESL 产物 | 用途 | 外部实现对应 |

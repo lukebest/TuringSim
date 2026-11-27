@@ -57,8 +57,8 @@ write_bytes = 903168
 write_req   = 256
 write_stride= 512
 # 可选
-issue_interval_cycles = 3   # AIC 周期
-overhead_cycles       = 1932
+issue_interval_cycles = 1   # AIC 周期
+overhead_cycles       = 0
 ```
 
 - 若 `read_bytes/read_req = N`，则 block 发出 N 个 `ReadNoSnp`，地址为 `read_base + i*read_stride`，每个请求 `read_req` 字节。
@@ -93,12 +93,12 @@ overhead_cycles       = 1932
 
 ```
 每 block 事务数 = 3528 读 + 3528 写 = 7056
-AIC 周期 = 7056 × issue_interval + overhead
 43,120 SoC cycles = 43,120 × (1.5/2.8) = 23,100 AIC cycles
-取 issue_interval = 3 → 21,168；overhead = 1,932
+端口口径（BANDWIDTH_SPEC §3.3）：单核读有效 96 GB/s = 64 B/AIC 周期，写 192 GB/s = 128 B/AIC 周期
+256 B 读占 4 周期、256 B 写占 2 周期 → 3528 × (4 + 2) = 21,168 AIC 周期
 ```
 
-`issue_interval=3`、`overhead_cycles=1932` 是 af01 的标定值，不是硬件承诺。实现必须允许按 workload 覆盖；`10` 用该组合复现 43,120 cycles（±1%）。
+旧标定 `issue_interval=3`、`overhead=1932`（7056 × 3 + 1932 = 23,100）在 AIC 端口按 ring 2.5 GHz 收发、读不计 2 flit 时成立；其中的 3 正是读 4 / 写 2 周期的平均。AIC 端口按 `system.cfg: devport AIC 1.5 1 2` 建模后，端口本身给出这一节拍，因此改为 `issue_interval=1`（每 AIC 周期至多发 1 个请求）、`overhead=0`：半芯片 af01 为 45,160 SoC cycles（+4.7%），HBM 读带宽 3.36 TB/s（−4.5%）。`overhead` 已降为 0，剩余偏差来自 block 尾部（最慢 block 比平均多约 2,100 AIC 周期），不能再靠该参数吸收。两个参数仍是 af01 的标定值，不是硬件承诺，实现必须允许按 workload 覆盖。
 
 ## 4. CHI 注入契约
 
@@ -136,7 +136,7 @@ block 完成 = 最后一个事务的 Comp/CompData 到达
 
 ### 5.1 带宽自检
 
-- 单 AIC 峰值：2 port × 64 B × 1.5 GHz = 192 GB/s。
+- 单 AIC 峰值：2 port × 64 B × 1.5 GHz = 192 GB/s（写）；读因 64 B CompData 计 2 flit，有效 96 GB/s（BANDWIDTH_SPEC §3.3）。
 - af01 单 block：1,806,336 B / 15.4 μs = 117 GB/s（读+写），占峰值 61%。
 - 全芯片读：108.4 MB / 15.4 μs = 7.04 TB/s，低于 HBM 峰值 14.44 TB/s。
 

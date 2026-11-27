@@ -1,5 +1,6 @@
 #include "memsim/homeagent/DmcIf.h"
 #include <algorithm>
+#include <cmath>
 
 namespace memsim {
 
@@ -8,11 +9,20 @@ namespace {
 using fabric::Cycle;
 using fabric::Tick;
 
+// A DMC cannot sustain more than the DRAM pin rate it drives: 32 B per tDFI =
+// 38.4 GB/s (BANDWIDTH_SPEC §8.3), which is 24 B per 1.6 GHz DMC cycle.
+// p_dmcDatBusWidthInBit x dmc_frequency (51.2 GB/s) is a naive product of the
+// SoC-side bus width and clock, not a sustainable data rate.
+std::uint32_t sustainedBytesPerCycle(const HaConfig &cfg) {
+    const double bytes = cfg.hbm.peakGBps() / cfg.dmcGhz;
+    return std::max<std::uint32_t>(1, static_cast<std::uint32_t>(std::llround(bytes)));
+}
+
 class DmcStub final : public IDmc {
   public:
     DmcStub(const HaConfig &cfg, fabric::SimKernel &k, HaCounters &ctr)
         : k_(k), ctr_(ctr), period_(fabric::periodFromGHz(cfg.dmcGhz)), lat_(fabric::nsToTicks(cfg.dmcLatencyNs)),
-          bus_(cfg.dmcBytesPerCycle()), burst_(cfg.dmcBurstBytes) {}
+          bus_(sustainedBytesPerCycle(cfg)), burst_(cfg.dmcBurstBytes) {}
 
     void issue(Op op, std::uint64_t, std::uint32_t bytes, Tick now, Done done) override {
         const std::uint32_t moved = std::max<std::uint32_t>(1, (bytes + burst_ - 1) / burst_) * burst_;

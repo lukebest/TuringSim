@@ -163,6 +163,15 @@ std::shared_ptr<MultiDieTopology> MultiDieTopology::load(const std::string &path
             std::string kind, role;
             if (!(ss >> kind >> role)) throw std::runtime_error(ctx + ": role <device kind> <role>");
             t->roles[kind] = fabric::roleFromString(role);
+        } else if (key == "devport") {
+            std::string kind;
+            DevicePortDef p;
+            if (!(ss >> kind >> p.ghz >> p.datFlitsPerCycle >> p.compDataFlitCost) || p.ghz <= 0 ||
+                p.datFlitsPerCycle < 1 || p.compDataFlitCost < 1)
+                throw std::runtime_error(ctx +
+                                         ": devport <kind> <GHz > 0> <DAT flits/cycle >= 1> <CompData flit cost >= 1>");
+            if (!t->devicePorts.emplace(kind, p).second)
+                throw std::runtime_error(ctx + ": duplicate devport for " + kind);
         } else if (key == "mechanisms") {
             std::getline(ss, t->mechanisms);
             t->mechanisms = utils::trim(t->mechanisms);

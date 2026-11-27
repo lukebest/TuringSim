@@ -3,6 +3,7 @@
 
 #include "fabric/NocPort.h"
 #include "graphs/ring/Flit.h"
+#include "graphs/ring/MultiDieTopology.h"
 #include "graphs/ring/MultiRing.h"
 #include <array>
 #include <deque>
@@ -22,6 +23,8 @@ class LinkGateway;
 class Bridge : public fabric::NocPort {
   public:
     Bridge(DieEngine &die, const DeviceAttach &dev, fabric::PortInfo info);
+    // Pace the device side at port.ghz instead of the die clock.
+    void setDevicePort(const DevicePortDef &port, double nocGHz);
 
     // NocPort
     const fabric::PortInfo &info() const override { return info_; }
@@ -76,6 +79,13 @@ class Bridge : public fabric::NocPort {
     LinkGateway *gateway_ = nullptr;
     fabric::NocPort::FlitInjectHook flitInjectHook_;
 
+    // Device port pacing (setDevicePort); portMhz_ == 0 means the die clock.
+    std::int64_t portMhz_ = 0, nocMhz_ = 0;
+    int datFlits_ = 0, compDataCost_ = 1;
+    int txDatCredit_ = 0, rxDatCredit_ = 0;
+    int txDatRr_ = 0, rxDatRr_ = 0;
+
+    bool portCycle(std::int64_t cycle) const;
     bool startNext(int ch, int sub, std::int64_t cycle);
     int pickNi(Flit *f, int ch, int sub);
 };
