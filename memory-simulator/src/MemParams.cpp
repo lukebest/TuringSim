@@ -1,4 +1,5 @@
 #include "memsim/api/MemParams.h"
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
@@ -10,7 +11,9 @@ MemParams MemParams::load(const std::string &path) {
     if (!in.is_open()) throw std::runtime_error("cannot open mem params file: " + path);
     std::stringstream ss;
     ss << in.rdbuf();
-    return parse(ss.str(), path);
+    MemParams p = parse(ss.str(), path);
+    p.originDir_ = std::filesystem::path(path).parent_path().string();
+    return p;
 }
 
 MemParams MemParams::parse(const std::string &text, const std::string &who) {

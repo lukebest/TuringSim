@@ -4,6 +4,7 @@
 #include "endpoints/Endpoints.h"
 #include "graphs/ring/MultiRingFabric.h"
 #include "test_main.h"
+#include "test_paths.h"
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -43,7 +44,10 @@ struct Dev {
 struct Scenario {
     int rings = 1, hRings = 1, csNum = 12;
     int etagReserveCycle = 0;
+    bool halfRing = false;
     std::string swapMain;
+    std::vector<std::string> extraRingLines;
+    std::vector<std::string> extraManyringLines;
     std::vector<std::array<int, 4>> cps; // ringA csA ringB csB
     std::vector<Dev> devs;
     std::map<std::string, std::string> cfgs; // file name -> text
@@ -56,8 +60,14 @@ struct Scenario {
             std::ofstream f(dir / "ring_cfg" / ("Network_parameter" + std::to_string(r) + ".csv"));
             f << "CS_NUM " << csNum << "\nNode_list";
             for (int i = 0; i < csNum; i++) f << ' ' << i;
-            f << "\nTopology FullRing\n";
-            for (int i = 0; i < csNum; i++) f << "Link (CS " << i << " 1) (CS " << (i + 1) % csNum << " 0) 1\n";
+            if (halfRing) {
+                f << "\nTopology HalfRing\n";
+                for (int i = 0; i < csNum - 1; i++) f << "Link (CS " << i << " 1) (CS " << (i + 1) << " 0) 1\n";
+            } else {
+                f << "\nTopology FullRing\n";
+                for (int i = 0; i < csNum; i++) f << "Link (CS " << i << " 1) (CS " << (i + 1) % csNum << " 0) 1\n";
+            }
+            for (const auto &l : extraRingLines) f << l << "\n";
         }
         std::ofstream(dir / "ring_cfg" / "Network_parameter_common.csv") << "etagReserveCycle " << etagReserveCycle << "\n";
         for (auto &c : cfgs) std::ofstream(dir / "ring_cfg" / c.first) << c.second;
@@ -72,6 +82,7 @@ struct Scenario {
             for (int c = 0; c < 4; c++) m << ' ' << d.ring << ' ' << d.cs << " UP";
             m << ' ' << d.cfg << "\n";
         }
+        for (const auto &l : extraManyringLines) m << l << "\n";
         m.close();
         std::ofstream s(dir / "system.cfg");
         s << "die 0 tiny ring_cfg/manyring.csv 1.0 64 any\nrole AIC requester\nrole HA memory\n";
@@ -280,4 +291,144 @@ TEST(mech_unsupported_keys_rejected) {
     sc.devs.push_back({"HA", 0x200, 0, 5, "ha.toml"});
     auto sys = sc.write("reject");
     CHECK_THROWS(ring::MultiRingFabric(ring::MultiDieTopology::load(sys), ring::Mechanisms()));
+
+    // Push keys remain rejected (O14).
+    Scenario pushSc;
+    pushSc.cfgs["aic.toml"] = portToml({{"pushEn", "true"}});
+    pushSc.cfgs["ha.toml"] = portToml({});
+    pushSc.devs.push_back({"AIC", 0x0, 0, 0, "aic.toml"});
+    pushSc.devs.push_back({"HA", 0x200, 0, 5, "ha.toml"});
+    CHECK_THROWS(ring::MultiRingFabric(ring::MultiDieTopology::load(pushSc.write("reject_push")), ring::Mechanisms()));
+}
+
+TEST(mech_uturn_swap_and_limit) {
+    // HalfRing with UturnConnect CS 6 (empty CS) + SlowMemory at CS 5 causing
+    // ejection failures -> failed flits set canUturn and swap at CS 6 (<=3 times).
+    Scenario sc;
+    sc.halfRing = true;
+    sc.csNum = 12;
+    sc.extraRingLines = {"UturnConnect CS 6"};
+    sc.cfgs["aic.toml"] = portToml({{"outputBufferDepth", "8"}});
+    sc.cfgs["slow.toml"] = portToml({{"outputBufferDepth", "2"}});
+    for (int cs : {1, 2, 3, 4}) sc.devs.push_back({"AIC", static_cast<unsigned>(cs), 0, cs, "aic.toml"});
+    sc.devs.push_back({"HA", 0x200, 0, 5, "slow.toml"});
+    auto sys = sc.write("uturn");
+
+    ring::Mechanisms on = ring::Mechanisms::none();
+    on.uturn = true;
+    auto rOn = run(sys, on, 1.0, 40, 64, 1.0, {{0x200, 12.0}});
+    checkConserved(rOn);
+    CHECK(rOn.s.get("die0_UturnSwaps") > 0);
+    CHECK(rOn.s.get("die0_UturnFlits") > 0);
+
+    ring::Mechanisms off = ring::Mechanisms::none();
+    auto rOff = run(sys, off, 1.0, 40, 64, 1.0, {{0x200, 12.0}});
+    checkConserved(rOff);
+    CHECK_EQ(rOff.s.get("die0_UturnSwaps"), 0.0);
+
+    // UturnConnect on a CS that has a device attached must fail validation.
+    Scenario bad = sc;
+    bad.extraRingLines = {"UturnConnect CS 5"};
+    CHECK_THROWS(ring::MultiRingFabric(ring::MultiDieTopology::load(bad.write("uturn_bad")), on));
+}
+
+TEST(mech_special_routing_and_special_route) {
+    // Special_Routing overrides RingParams::routeDir; SpecialRoute overrides MultiRing::route
+    // and Choice 0 marks a pair unreachable.
+    Scenario sc;
+    sc.csNum = 12;
+    // Shortest path 0->2 on FullRing is CW (1); override to CC (0).
+    sc.extraRingLines = {"Special_Routing CS 0 2 0"};
+    sc.extraManyringLines = {
+        "SpecialRoute REQ 0x0 0x201 Choice 1 Route 0 0 UP 0 0 4 UP 2",
+        "SpecialRoute REQ 0x0 0x202 Choice 0",
+    };
+    sc.cfgs["p.toml"] = portToml({});
+    sc.devs.push_back({"AIC", 0x0, 0, 0, "p.toml"});
+    sc.devs.push_back({"HA", 0x200, 0, 2, "p.toml"});
+    sc.devs.push_back({"HA", 0x201, 0, 4, "p.toml"});
+    sc.devs.push_back({"HA", 0x202, 0, 6, "p.toml"});
+    auto topo = ring::MultiDieTopology::load(sc.write("special_rt"));
+    const ring::MultiRing &mr = *topo->die(0).mr;
+    CHECK_EQ(mr.rings[0][0].routeDir[0][2], ring::CC);
+    const ring::Route &r1 = mr.route(Channel::REQ, 0x0, 0x201);
+    CHECK(r1.reachable);
+    CHECK_EQ(r1.paths.size(), std::size_t(1));
+    CHECK_EQ(r1.paths[0][0].dir, ring::R_CC);
+    const ring::Route &r2 = mr.route(Channel::REQ, 0x0, 0x202);
+    CHECK(!r2.reachable);
+}
+
+TEST(mech_vdetour_pg_partner) {
+    // On dv200_12top/system.cfg, die0 D2D 0x00 is PG, so its partner 0x01 (ring 12)
+    // triggers PG V-detour (~22% ha2ha WRR) onto adjacent ring 14 (0x04/0x05) via H-ring 8/9.
+    auto topo = ring::MultiDieTopology::load(ft::dataDir() + "/dv200_12top/system.cfg");
+    CHECK(topo->detour.enabled[0]);
+    CHECK_EQ(topo->detour.ha2haPct[0], 22);
+    CHECK_EQ(topo->detour.vringDetour3dioMap.at(0x101u), 0x103u);
+
+    auto runDetour = [&](bool enableDetour) {
+        ring::Mechanisms m = ring::Mechanisms::none();
+        m.detour = enableDetour;
+        ring::MultiRingFabric fab(topo, m);
+        SimKernel k;
+        fab.elaborate(k);
+        endpoints::NodeSet nodes(fab);
+        struct Probe : TlmEndpoint {
+            using TlmEndpoint::TlmEndpoint;
+            std::size_t got = 0;
+            void onReceive(TxnPtr, Tick) override { got++; }
+            bool busy() const override { return pendingSends() > 0; }
+        };
+        // Find an HA on die0 ring 12 (same ring as PG D2D 0x00 / live partner 0x01)
+        // and an HA on die7 ring 27 (same ring as D2D 0x1f paired with die0 0x01).
+        NocPort *srcPort = nullptr;
+        NocPort *dstPort = nullptr;
+        const ring::MultiRing &bmr = *topo->die(0).mr;
+        std::vector<NocPort *> d0HAs, d7HAs;
+        for (NocPort *p : fab.portsWithRole(Role::Memory)) {
+            const auto *d = bmr.device(p->info().id.port);
+            if (!d || d->legs.empty()) continue;
+            const int r = d->legs[0][0].ring;
+            if (p->info().id.die == 0 && r == 12) d0HAs.push_back(p);
+            if (p->info().id.die == 7 && r == 26) d7HAs.push_back(p);
+        }
+        // Pick a (src, dst) pair whose Hash gateway hits cands[0] = D2D 0x01 (PG partner 0x00).
+        for (NocPort *s : d0HAs) {
+            for (NocPort *d : d7HAs) {
+                const std::uint32_t h = d->info().id.port * 3u + 7u * 5u + s->info().id.port * 7u;
+                if (h % 3u == 0u) {
+                    srcPort = s;
+                    dstPort = d;
+                    break;
+                }
+            }
+            if (srcPort) break;
+        }
+        CHECK(srcPort && dstPort);
+        auto &sender = nodes.add<Probe>("sender");
+        auto &rcvr = nodes.add<Probe>("rcvr");
+        nodes.bind(sender, *srcPort);
+        nodes.bind(rcvr, *dstPort);
+        nodes.finalize(k);
+        const int N = 100;
+        for (int i = 0; i < N; i++) {
+            auto t = endpoints::makeTxn(Channel::REQ, endpoints::ReadShared, srcPort->info().id, dstPort->info().id,
+                                        static_cast<std::uint64_t>(i + 1), 0);
+            sender.submit(std::move(t), nsToTicks(i * 10.0));
+        }
+        k.runUntil([&] { return !nodes.busy() && fab.quiescent(); }, nsToTicks(2e5));
+        CHECK(!nodes.busy() && fab.quiescent());
+        CHECK_EQ(rcvr.got, static_cast<std::size_t>(N));
+        Stats st;
+        fab.collectStats(st);
+        CHECK_EQ(st.get("leakedFlits"), 0.0);
+        return st;
+    };
+
+    Stats on = runDetour(true);
+    Stats off = runDetour(false);
+    // 100 ha2ha REQ flits with pct=22 -> exactly 22 detoured flits on die0!
+    CHECK_EQ(on.get("die0_DetourFlits"), 22.0);
+    CHECK_EQ(off.get("die0_DetourFlits"), 0.0);
 }

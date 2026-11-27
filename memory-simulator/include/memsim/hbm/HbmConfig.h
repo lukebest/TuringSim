@@ -41,6 +41,8 @@ struct HbmConfig {
     int wck2dfi = 4;                   // WCK2DFI_RATIO
     int bl = 8;                        // BL
     int rl = 37, wl = 9;               // RL, WL
+    int tCmdPhy = 0, tDatPhy = 0;      // tCMD_PHY, tDAT_PHY (DFI cycles; spec 08: 7, 13; default 0 = legacy)
+    double writeAckLatencyNs = 0.0;    // write_ack_latency_ns (ns; spec 08: 20.0; 0 = posted 1 DMC cycle)
     int tRCD = 22, tRPpb = 23;
     int tCCD_S = 1, tCCD_L = 3;
     int tFAW = 12;

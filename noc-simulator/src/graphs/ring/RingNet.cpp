@@ -36,6 +36,9 @@ NetworkInterface *RingNet::addNi(int csId, Slot slot, const PortParams &cfg, Dev
 
 void RingNet::finalizeNis() {
     for (CrossStation &c : css_) {
+        if (c.id < static_cast<int>(rp.uturnCs.size()) && rp.uturnCs[c.id] && c.niCount > 0)
+            throw std::runtime_error("UturnConnect CS " + std::to_string(c.id) + " on ring " +
+                                     std::to_string(ring) + " must not connect to any device/NI");
         bool iar = false, special = false;
         for (NetworkInterface *ni : c.ni) {
             if (!ni) continue;
@@ -109,14 +112,19 @@ bool RingNet::isTgtCs(Flit *f, CrossStation &c, bool &initTgt) {
         }
     }
     if (!((f->tgtCs >> c.id) & 1ull)) return false;
-    int best = std::numeric_limits<int>::max();
-    const auto &paths = f->route->paths;
-    for (std::size_t i = 0; i < paths.size(); i++) {
-        if (f->routerLevel >= static_cast<int>(paths[i].size())) continue;
-        const RouteNode &n = paths[i][f->routerLevel];
-        if (n.ring == ring && n.cs == c.id && f->route->priDist[i] < best) {
-            f->routeSelect = static_cast<int>(i);
-            best = f->route->priDist[i];
+    const bool pinnedDetour = f->txn && f->txn->vringDetour && f->route->vringDetourIdx >= 0 &&
+                              f->routeSelect == f->route->vringDetourIdx;
+    if (!pinnedDetour) {
+        int best = std::numeric_limits<int>::max();
+        const auto &paths = f->route->paths;
+        for (std::size_t i = 0; i < paths.size(); i++) {
+            if (static_cast<int>(i) == f->route->vringDetourIdx) continue;
+            if (f->routerLevel >= static_cast<int>(paths[i].size())) continue;
+            const RouteNode &n = paths[i][f->routerLevel];
+            if (n.ring == ring && n.cs == c.id && f->route->priDist[i] < best) {
+                f->routeSelect = static_cast<int>(i);
+                best = f->route->priDist[i];
+            }
         }
     }
     f->outport = ((f->tgtPort >> c.id) & 1ull) ? O_DOWN : O_UP;
@@ -179,6 +187,7 @@ void RingNet::wayToLocal(CrossStation &c, int dir, std::int64_t now) {
     if (allow) {
         ni->swap.outputStall++;
         if (mech.cbusy) ni->cbusy.onEjectFail(p);
+        f->canUturn = true;
     }
     f->ejectFailed++;
     ni->ejectFails++;
@@ -341,6 +350,28 @@ void RingNet::updateLeafTag(CrossStation &c, std::int64_t now) {
     }
 }
 
+bool RingNet::canUTurn(const Flit *f) {
+    if (!f) return true;
+    if (f->isSlotReserved()) return false;
+    if (!f->valid) return true;
+    return f->canUturn && f->uturnTimes < 3;
+}
+
+void RingNet::tryUTurn(CrossStation &c) {
+    if ((!c.send[CC] || !c.send[CC]->valid) && (!c.send[CW] || !c.send[CW]->valid)) return;
+    if (!canUTurn(c.send[CC]) || !canUTurn(c.send[CW])) return;
+    std::swap(c.send[CC], c.send[CW]);
+    uturnSwaps++;
+    for (int d = 0; d < kDirs; d++) {
+        Flit *f = c.send[d];
+        if (f && f->valid) {
+            f->uturnTimes++;
+            f->canUturn = false;
+            uturnFlits++;
+        }
+    }
+}
+
 void RingNet::evaluateCs(CrossStation &c, std::int64_t now) {
     for (NetworkInterface *ni : c.ni)
         if (ni) ni->preWork(now);
@@ -361,25 +392,30 @@ void RingNet::evaluateCs(CrossStation &c, std::int64_t now) {
         Flit *f = c.send[d];
         c.hasOutputFlit[d] = f && f->valid && isLocalOut(f->outport);
     }
-    for (NetworkInterface *ni : c.ni)
-        if (ni) {
-            ni->updateMerge();
-            ni->setCandidate(now);
+    const bool isUturn = mech.uturn && c.id < static_cast<int>(rp.uturnCs.size()) && rp.uturnCs[c.id];
+    if (isUturn) {
+        tryUTurn(c);
+    } else {
+        for (NetworkInterface *ni : c.ni)
+            if (ni) {
+                ni->updateMerge();
+                ni->setCandidate(now);
+            }
+        if (c.insertAfterRemove) {
+            wayToLocal(c, CC, now);
+            wayToLocal(c, CW, now);
         }
-    if (c.insertAfterRemove) {
-        wayToLocal(c, CC, now);
-        wayToLocal(c, CW, now);
+        itagProcess(c, CC, now);
+        itagProcess(c, CW, now);
+        localToWay(c, CC, now);
+        localToWay(c, CW, now);
+        if (!c.insertAfterRemove) {
+            wayToLocal(c, CC, now);
+            wayToLocal(c, CW, now);
+        }
+        if (mech.l2Swap) markL2Swap(c);
+        updateLeafTag(c, now);
     }
-    itagProcess(c, CC, now);
-    itagProcess(c, CW, now);
-    localToWay(c, CC, now);
-    localToWay(c, CW, now);
-    if (!c.insertAfterRemove) {
-        wayToLocal(c, CC, now);
-        wayToLocal(c, CW, now);
-    }
-    if (mech.l2Swap) markL2Swap(c);
-    updateLeafTag(c, now);
 
     for (int d = 0; d < kDirs; d++) {
         Flit *f = c.send[d];

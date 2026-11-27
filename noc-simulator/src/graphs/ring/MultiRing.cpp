@@ -72,6 +72,17 @@ Slot toSlot(const std::string &s, const std::string &ctx) {
     throw std::runtime_error(ctx + ": expected UP/DOWN, got '" + s + "'");
 }
 
+int toChannelIdx(const std::string &s, const std::string &ctx) {
+    std::string u;
+    u.reserve(s.size());
+    for (char c : s) u.push_back(static_cast<char>(std::toupper(static_cast<unsigned char>(c))));
+    if (u == "REQ" || u == "0") return 0;
+    if (u == "RSP" || u == "1") return 1;
+    if (u == "SNP" || u == "2") return 2;
+    if (u == "DAT" || u == "3") return 3;
+    throw std::runtime_error(ctx + ": expected channel REQ/RSP/SNP/DAT, got '" + s + "'");
+}
+
 std::uint64_t key(std::uint32_t a, std::uint32_t b) {
     return (static_cast<std::uint64_t>(a) << 32) | b;
 }
@@ -140,7 +151,54 @@ std::shared_ptr<MultiRing> MultiRing::load(const std::string &manyringPath, TwoH
                 mr->groups[g].push_back(p);
                 mr->groupOfPort[p] = g;
             }
-        } else if (k == "sllcSpecialSecSwap" || k == "SpecialRoute") {
+        } else if (k == "SpecialRoute") {
+            // SpecialRoute <ch> <srcPort> <dstPort> Choice <n> [Route (ring cs UP|DOWN dir)* ... [highLevel ...]]
+            if (t.size() < 6 || t[4] != "Choice")
+                throw std::runtime_error(ctx + ": SpecialRoute expects '<ch> <src> <dst> Choice <n> ...'");
+            const int ch = toChannelIdx(t[1], ctx);
+            const auto srcPort = static_cast<std::uint32_t>(toInt(t[2], ctx));
+            const auto dstPort = static_cast<std::uint32_t>(toInt(t[3], ctx));
+            const int choiceCnt = toInt(t[5], ctx);
+            if (choiceCnt < 0) throw std::runtime_error(ctx + ": SpecialRoute Choice count must be >= 0");
+            Route sr;
+            if (choiceCnt == 0) {
+                sr.reachable = false;
+                mr->specialRoutes[ch][key(srcPort, dstPort)] = std::move(sr);
+            } else {
+                if (t.size() < 7 || t[6] != "Route")
+                    throw std::runtime_error(ctx + ": SpecialRoute Choice > 0 must be followed by 'Route'");
+                sr.reachable = true;
+                sr.paths.resize(static_cast<std::size_t>(choiceCnt));
+                sr.priDist.assign(static_cast<std::size_t>(choiceCnt), 0);
+                sr.secDist.assign(static_cast<std::size_t>(choiceCnt), 0xffff);
+                sr.selectId = 0;
+                int routeId = 0;
+                std::size_t i = 7;
+                while (i < t.size()) {
+                    if (t[i] == "Route") {
+                        routeId++;
+                        if (routeId >= choiceCnt)
+                            throw std::runtime_error(ctx + ": SpecialRoute has more Route entries than Choice count");
+                        i++;
+                        continue;
+                    }
+                    if (t[i] == "highLevel") break;
+                    if (i + 3 >= t.size())
+                        throw std::runtime_error(ctx + ": truncated SpecialRoute node tuple");
+                    RouteNode node;
+                    node.ring = toInt(t[i], ctx);
+                    node.cs = toInt(t[i + 1], ctx);
+                    node.slot = toSlot(t[i + 2], ctx);
+                    node.dir = toInt(t[i + 3], ctx);
+                    sr.paths[static_cast<std::size_t>(routeId)].push_back(node);
+                    i += 4;
+                }
+                for (int ri = 0; ri < choiceCnt; ri++)
+                    if (sr.paths[static_cast<std::size_t>(ri)].size() < 2)
+                        throw std::runtime_error(ctx + ": SpecialRoute path " + std::to_string(ri) + " too short");
+                mr->specialRoutes[ch][key(srcPort, dstPort)] = std::move(sr);
+            }
+        } else if (k == "sllcSpecialSecSwap") {
             throw std::runtime_error(ctx + ": '" + k + "' is not supported by this ring engine");
         } else if (k == "ConnectPoint") {
             if (t.size() != 9) throw std::runtime_error(ctx + ": ConnectPoint needs 8 fields");
@@ -405,12 +463,94 @@ void MultiRing::gen2Hop(Channel ch, std::uint32_t srcId, std::uint32_t tgtId, Ro
     }
 }
 
+void MultiRing::genVringDetour(Channel ch, std::uint32_t srcId, std::uint32_t tgtId, RouteNode s, RouteNode t,
+                               Route &r) const {
+    if (twoHopPolicy != TwoHopPolicy::DV200 || ringCnt < 28) return;
+    if (s.ring == t.ring || s.ring < 12 || s.ring >= 28 || t.ring < 12 || t.ring >= 28) return;
+    // Reference TMultiRing::generateVringDetourRouter: adjacent V-rings in the
+    // same group (12<->14, 13<->15, 16<->18, ..., 25<->27), HA<->D2D or 3DIO<->D2D.
+    static constexpr std::uint8_t kVringGroup[16] = {
+        0, 1, 0, 1, 2, 3, 2, 3, // rings 12..19
+        4, 5, 4, 5, 6, 7, 6, 7  // rings 20..27
+    };
+    if (kVringGroup[s.ring - 12] != kVringGroup[t.ring - 12]) return;
+    const DeviceKind sk = kindOf(srcId), tk = kindOf(tgtId);
+    const bool fwd = (tk == DeviceKind::D2D) && (sk == DeviceKind::HA || sk == DeviceKind::IO3D);
+    const bool bwd = (sk == DeviceKind::D2D) && (tk == DeviceKind::HA || tk == DeviceKind::IO3D);
+    if (!fwd && !bwd) return;
+
+    const bool grp0 = (s.ring < 20 && s.ring % 2 == 0) || (s.ring >= 20 && s.ring % 2 == 1);
+    const int mappedH = fwd ? (grp0 ? 8 : 9) : (grp0 ? 11 : 10);
+    if (mappedH >= ringCnt || connectRing[s.ring][mappedH].empty() || connectRing[mappedH][t.ring].empty()) return;
+
+    const RingParams &sp = rp(s.ring, ch), &dp = rp(t.ring, ch), &hp = rp(mappedH, ch);
+    const auto &con1List = connectRing[s.ring][mappedH];
+    const auto &con2List = connectRing[mappedH][t.ring];
+
+    RouteNode con1V, con1H, con2H, con2V;
+    bool found1 = false, found2 = false;
+    if (fwd) {
+        int bestV = kInf;
+        for (const RouteNode &v : con1List) {
+            int d = sp.dist[s.cs][v.cs];
+            if (d < bestV) {
+                bestV = d;
+                con1V = v;
+                con1H = connectPeer.at({v.ring, v.cs, v.slot});
+                found1 = true;
+            }
+        }
+    } else {
+        const int csNum = sp.csNum;
+        int curCs = s.cs;
+        for (int step = 0; step < csNum && !found1; step++) {
+            for (const RouteNode &v : con1List) {
+                if (v.cs == curCs) {
+                    con1V = v;
+                    con1H = connectPeer.at({v.ring, v.cs, v.slot});
+                    found1 = true;
+                    break;
+                }
+            }
+            if (!found1) curCs = (s.ring < 20) ? ((curCs + 1) % csNum) : ((curCs + csNum - 1) % csNum);
+        }
+    }
+    if (!found1) return;
+
+    int bestH = kInf;
+    for (const RouteNode &h : con2List) {
+        int d = hp.dist[con1H.cs][h.cs];
+        if (d < bestH) {
+            bestH = d;
+            con2H = h;
+            con2V = connectPeer.at({h.ring, h.cs, h.slot});
+            found2 = true;
+        }
+    }
+    if (!found2) return;
+
+    RouteNode src = s;
+    src.dir = src.cs == con1V.cs ? con1V.dir : sp.routeDir[src.cs][con1V.cs];
+    con1H.dir = con1H.cs == con2H.cs ? con2H.dir : hp.routeDir[con1H.cs][con2H.cs];
+    con2V.dir = con2V.cs == t.cs ? (t.slot == UP ? R_UP : R_DOWN) : dp.routeDir[con2V.cs][t.cs];
+
+    r.reachable = true;
+    r.paths.push_back({src, con1V, con1H, con2H, con2V, t});
+    const int priLen = dp.dist[con2V.cs][t.cs];
+    r.priDist.push_back(priLen);
+    r.secDist.push_back(0xffff);
+    r.vringDetourIdx = static_cast<int>(r.paths.size()) - 1;
+}
+
 void MultiRing::addPairRoutes(Channel ch, std::uint32_t srcId, std::uint32_t tgtId, Route &r) const {
     for (const RouteNode &s : nodesOf(srcId, ch))
         for (const RouteNode &t : nodesOf(tgtId, ch)) {
             if (s.ring == t.ring) gen0Hop(ch, s, t, r);
             else if (!connectRing[s.ring][t.ring].empty()) gen1Hop(ch, s, t, r);
-            else gen2Hop(ch, srcId, tgtId, s, t, r);
+            else {
+                gen2Hop(ch, srcId, tgtId, s, t, r);
+                if (isV(s.ring) && isV(t.ring)) genVringDetour(ch, srcId, tgtId, s, t, r);
+            }
         }
 }
 
@@ -430,13 +570,19 @@ void MultiRing::buildRoute(Channel ch, std::uint32_t src, std::uint32_t tgt, Rou
                 r = extra;
                 continue;
             }
+            const int base = static_cast<int>(r.paths.size());
             for (std::size_t i = 0; i < extra.paths.size(); i++) {
                 r.paths.push_back(extra.paths[i]);
                 r.priDist.push_back(extra.priDist[i]);
                 r.secDist.push_back(extra.secDist[i]);
             }
+            if (r.vringDetourIdx < 0 && extra.vringDetourIdx >= 0) r.vringDetourIdx = base + extra.vringDetourIdx;
         }
     }
+    // SpecialRoute overrides computed routes (ESL TMultiRing.cpp:654-666).
+    const auto &smap = specialRoutes[fabric::idx(ch)];
+    auto sit = smap.find(key(src, tgt));
+    if (sit != smap.end()) r = sit->second;
 }
 
 const Route &MultiRing::route(Channel ch, std::uint32_t src, std::uint32_t tgt) const {

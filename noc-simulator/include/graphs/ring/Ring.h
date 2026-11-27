@@ -30,6 +30,10 @@ struct RingParams {
     std::vector<std::vector<int>> routeDir;// [src][dst] -> CC/CW
     int oneCycleLatency = 0;               // e-tag timing base (sum of CC link latencies)
 
+    // ---- U-turn and per-ring Special_Routing overrides
+    std::vector<bool> uturnCs;             // [cs] -> true if listed in UturnConnect
+    std::vector<std::map<int, int>> specialRouteDir; // [srcCs][dstCs] -> CC/CW override
+
     // ---- ring-level mechanism parameters
     int etagReserveCycle = 0;
     int etagMaxReserveSlots = 1;

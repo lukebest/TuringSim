@@ -143,7 +143,8 @@ void NetworkInterface::candidateArb(int &hwDir, int &bufDir, std::int64_t now) {
     if (cfg.singleSplitEn) {
         if (head[CC].empty()) return;
         if (l1) {
-            if (swap.l1CurrDir < kDirs && !c.hasOutputFlit[swap.l1CurrDir]) return;
+            if (swap.l1CurrDir < kDirs && !c.hasOutputFlit[swap.l1CurrDir] && c.send[swap.l1CurrDir] != nullptr)
+                return;
             hwDir = swap.l1CurrDir;
         } else {
             hwDir = head[CC].front()->outport;
@@ -177,7 +178,7 @@ void NetworkInterface::candidateArb(int &hwDir, int &bufDir, std::int64_t now) {
         return;
     }
     if (l1) {
-        if (swap.l1CurrDir < kDirs && !c.hasOutputFlit[swap.l1CurrDir]) return;
+        if (swap.l1CurrDir < kDirs && !c.hasOutputFlit[swap.l1CurrDir] && !hwEmpty[swap.l1CurrDir]) return;
         hwDir = swap.l1CurrDir;
         bufDir = swap.l1DirRR;
         return;
@@ -246,22 +247,31 @@ void NetworkInterface::popCandidate(int hwDir, std::int64_t) {
 void NetworkInterface::applyRouteTargets(Flit *f) {
     f->tgtCs = f->tgtAllCs = f->tgtPort = 0;
     const auto &paths = f->route->paths;
-    for (const auto &p : paths) {
-        if (static_cast<int>(p.size()) <= f->routerLevel) continue;
-        const RouteNode &n = p[f->routerLevel];
-        if (n.ring != net.ring) continue;
-        f->tgtAllCs |= 1ull << n.cs;
-        if (n.slot == DOWN) f->tgtPort |= 1ull << n.cs;
+    const bool pinnedDetour = f->txn && f->txn->vringDetour && f->route->vringDetourIdx >= 0 &&
+                              f->routeSelect == f->route->vringDetourIdx;
+    if (!pinnedDetour) {
+        for (std::size_t i = 0; i < paths.size(); i++) {
+            if (static_cast<int>(i) == f->route->vringDetourIdx) continue;
+            const auto &p = paths[i];
+            if (static_cast<int>(p.size()) <= f->routerLevel) continue;
+            const RouteNode &n = p[f->routerLevel];
+            if (n.ring != net.ring) continue;
+            f->tgtAllCs |= 1ull << n.cs;
+            if (n.slot == DOWN) f->tgtPort |= 1ull << n.cs;
+        }
     }
     const RouteNode &sel = paths[f->routeSelect][f->routerLevel];
     ASSERT(sel.ring == net.ring, "selected route node is not on this ring");
     f->tgtCs |= 1ull << sel.cs;
+    if (pinnedDetour) f->tgtAllCs = f->tgtCs;
     if (sel.slot == DOWN) f->tgtPort |= 1ull << sel.cs;
 }
 
 void NetworkInterface::pushFlitToIn(Flit *f, std::int64_t now) {
     const MultiRing &mr = net.mr;
-    if (cfg.adaptRouteFlag || f->onceSecSwap) {
+    const bool pinnedDetour = f->txn && f->txn->vringDetour && f->route->vringDetourIdx >= 0 &&
+                              f->routeSelect == f->route->vringDetourIdx;
+    if (!pinnedDetour && (cfg.adaptRouteFlag || f->onceSecSwap)) {
         f->secSwap = false;
         int dir = CC;
         mr.thisRingTgt(net.channel, net.ring, cs, f->localPort, f->tgtCs, f->tgtPort, dir);
@@ -364,6 +374,10 @@ void NetworkInterface::reinitForNextRing(Flit *f) {
     } else {
         dir = f->route->paths[f->routeSelect][f->routerLevel].dir;
     }
+    if (dir >= kDirs) { // target on this CS: alternate ring directions
+        dir = directionRR;
+        directionRR ^= 1;
+    }
     f->outport = dir;
     f->tgtCs = f->tgtAllCs = f->tgtPort = 0;
     if (f->onceSecSwap) {
@@ -371,15 +385,26 @@ void NetworkInterface::reinitForNextRing(Flit *f) {
         mr.thisRingTgt(net.channel, nextRing, nextCs, f->localPort, f->tgtAllCs, f->tgtPort, d2);
         f->routerLevel++;
     } else {
+        const bool pinnedDetour = f->txn && f->txn->vringDetour && f->route->vringDetourIdx >= 0 &&
+                                  f->routeSelect == f->route->vringDetourIdx;
         const RouteNode &n = f->route->paths[f->routeSelect][f->routerLevel];
         ASSERT(n.ring == nextRing && n.cs == nextCs, "ring bridge is not on the flit route");
         f->routerLevel++;
-        for (const auto &p : f->route->paths) {
-            if (static_cast<int>(p.size()) <= f->routerLevel) continue;
-            const RouteNode &t = p[f->routerLevel];
-            if (t.ring != nextRing) continue;
+        if (pinnedDetour) {
+            const RouteNode &t = f->route->paths[f->routeSelect][f->routerLevel];
+            ASSERT(t.ring == nextRing, "detour route target is not on next ring");
             f->tgtAllCs |= 1ull << t.cs;
             if (t.slot == DOWN) f->tgtPort |= 1ull << t.cs;
+        } else {
+            for (std::size_t i = 0; i < f->route->paths.size(); i++) {
+                if (static_cast<int>(i) == f->route->vringDetourIdx) continue;
+                const auto &p = f->route->paths[i];
+                if (static_cast<int>(p.size()) <= f->routerLevel) continue;
+                const RouteNode &t = p[f->routerLevel];
+                if (t.ring != nextRing) continue;
+                f->tgtAllCs |= 1ull << t.cs;
+                if (t.slot == DOWN) f->tgtPort |= 1ull << t.cs;
+            }
         }
     }
     f->tgtCs = f->tgtAllCs;

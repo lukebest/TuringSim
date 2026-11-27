@@ -289,7 +289,7 @@ TEST(graph_fabric_matches_request_protocol_latency) {
     double ns = oneShotNs(fab, k, *src, *dst, Channel::REQ, 0, 0);
     auto a = mesh.coordinates[mesh.cores[0]], b = mesh.coordinates[mesh.memoryControllers.back()];
     int hops = std::abs(a.first - b.first) + std::abs(a.second - b.second);
-    // staging edge + injection + hops + delivery
-    CHECK(ns >= hops + 1);
+    // staging edge + injection + hops (Mesh sets ejectionLatency = 0)
+    CHECK(ns >= hops);
     CHECK(ns <= hops + 3);
 }

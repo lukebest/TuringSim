@@ -84,6 +84,8 @@ void parseFile(RingParams &p, const std::string &path, bool mustExist) {
             for (int i = 0; i < p.csNum; i++) p.weight[i][i] = 0;
             p.neighbourPort.assign(p.csNum, {});
             p.posOf.assign(p.csNum, -1);
+            p.uturnCs.assign(p.csNum, false);
+            p.specialRouteDir.assign(p.csNum, {});
         } else if (key == "Node_list") {
             if (p.csNum == 0) throw std::runtime_error(ctx + ": Node_list before CS_NUM");
             p.nodeIds.clear();
@@ -180,8 +182,31 @@ void parseFile(RingParams &p, const std::string &path, bool mustExist) {
             need(2); p.inoutStatWinSize = toInt(t[1], ctx);
         } else if (key == "inoutStatWinNum") {
             need(2); p.inoutStatWinNum = toInt(t[1], ctx);
-        } else if (key == "Special_Routing" || key == "UturnConnect" ||
-                   key.rfind("Change_Ring", 0) == 0 || key == "NodesInsertInterRingSlot" ||
+        } else if (key == "UturnConnect") {
+            if (p.csNum == 0) throw std::runtime_error(ctx + ": UturnConnect before CS_NUM");
+            if ((t.size() - 1) % 2 != 0)
+                throw std::runtime_error(ctx + ": UturnConnect expects pairs of 'CS <id>'");
+            for (std::size_t i = 1; i + 1 < t.size(); i += 2) {
+                if (t[i] != "CS") throw std::runtime_error(ctx + ": UturnConnect expected 'CS', got '" + t[i] + "'");
+                const int csId = toInt(t[i + 1], ctx);
+                if (csId < 0 || csId >= p.csNum)
+                    throw std::runtime_error(ctx + ": UturnConnect CS out of range: " + std::to_string(csId));
+                p.uturnCs[csId] = true;
+            }
+        } else if (key == "Special_Routing") {
+            if (p.csNum == 0) throw std::runtime_error(ctx + ": Special_Routing before CS_NUM");
+            if ((t.size() - 1) % 4 != 0)
+                throw std::runtime_error(ctx + ": Special_Routing expects groups of 'CS <src> <dst> <dir>'");
+            for (std::size_t i = 1; i + 3 < t.size(); i += 4) {
+                if (t[i] != "CS") throw std::runtime_error(ctx + ": Special_Routing expected 'CS', got '" + t[i] + "'");
+                const int src = toInt(t[i + 1], ctx);
+                const int dst = toInt(t[i + 2], ctx);
+                const int dir = toInt(t[i + 3], ctx);
+                if (src < 0 || src >= p.csNum || dst < 0 || dst >= p.csNum || (dir != CC && dir != CW))
+                    throw std::runtime_error(ctx + ": Special_Routing entry out of range");
+                p.specialRouteDir[src][dst] = dir;
+            }
+        } else if (key.rfind("Change_Ring", 0) == 0 || key == "NodesInsertInterRingSlot" ||
                    key == "NodesInterRingCrossing") {
             if (t.size() > 1)
                 throw std::runtime_error(ctx + ": '" + key + "' is not supported by this ring engine");
@@ -241,6 +266,8 @@ void RingParams::finalize() {
                 throw std::runtime_error("ring is not connected");
             routeDir[s][d] = neighbourPort[s].at(nextHop[s][d]);
         }
+        if (s < static_cast<int>(specialRouteDir.size()))
+            for (const auto &kv : specialRouteDir[s]) routeDir[s][kv.first] = kv.second;
     }
     oneCycleLatency = 0;
     if (topology == Topology::FullRing) {

@@ -264,3 +264,33 @@ TEST(hbm_perfect_dmc_and_small_queues) {
     CHECK(!s.hbm->busy());
     CHECK(s.ctr.axiStallCycles > 0);
 }
+
+TEST(hbm_12top_spec_calibration) {
+    // Spec 08 §2-§3: PERFECT_DMC_EN=1, RL=51, tCMD_PHY=7, tDAT_PHY=13, write_ack_latency_ns=20,
+    // FCFS, TDM_BYP=1, AREF_EN=0, PBR_EN=0 -> idle read ~60 ns (+/-15%), write ACK 20 ns, 38.4 GB/s/ch.
+    const auto p = MemParams::load(std::string(MEMSIM_DATA_DIR) + "/dv200_12top_hbm.cfg");
+    std::string flat;
+    for (const auto &kv : p.values()) flat += kv.first + "=" + kv.second + " ";
+    HbmBench b(flat);
+    const int r32 = b.at(0, true, 0x0, 32);
+    const int r256 = b.at(200.0, true, 0x1000, 256);
+    const int w256 = b.at(400.0, false, 0x2000, 256);
+    b.run();
+    const double rd32Ns = b.ns(r32);
+    const double rd256Ns = b.ns(r256) - 200.0;
+    const double wrAckNs = b.ns(w256) - 400.0;
+    std::cout << "   12top HBM spec: idle rd32=" << rd32Ns << " ns, rd256=" << rd256Ns << " ns (target 60+/-15%), wrAck="
+              << wrAckNs << " ns (target 20)" << std::endl;
+    CHECK(rd32Ns >= 51.0 && rd32Ns <= 65.0);
+    CHECK(rd256Ns >= 57.0 && rd256Ns <= 63.0);
+    CHECK(wrAckNs >= 19.0 && wrAckNs <= 21.0);
+
+    // Streaming read bandwidth: 32 B / 0.834 ns = 38.37 GB/s (~38.4 GB/s).
+    HbmBench bw(flat);
+    const int n = 256;
+    for (int i = 0; i < n; i++) bw.at(0, true, static_cast<std::uint64_t>(i) * 256ULL, 256);
+    bw.run();
+    const double gbps = static_cast<double>(n - 1) * 256.0 / (bw.ns(n - 1) - bw.ns(0));
+    std::cout << "   12top HBM spec streaming read: " << gbps << " GB/s (target 38.4)" << std::endl;
+    CHECK(gbps >= 37.5 && gbps <= 39.2);
+}

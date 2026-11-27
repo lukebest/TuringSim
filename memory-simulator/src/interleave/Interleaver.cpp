@@ -21,31 +21,86 @@ int Interleaver::memDieNum() const { return cfg_->memDieNum; }
 // or symIdBA&3 or two address XORs), so it never exceeds 3.
 int Interleaver::maxCobLocalPipeId() const { return 3; }
 
-DawResult Interleaver::daw(std::uint64_t pa) const {
-    if (pa < cfg_->msdWindowBase) {
-        char hex[32];
-        std::snprintf(hex, sizeof hex, "%llx", static_cast<unsigned long long>(pa));
-        throw std::out_of_range(std::string("interleaver: address 0x") + hex + " is below msd_window_base");
+const std::vector<std::uint32_t> &Interleaver::die7ProxyForDie0Ha() const { return cfg_->die7ProxyForDie0Ha; }
+const std::vector<std::uint32_t> &Interleaver::haPortsDie0() const { return cfg_->haPortsDie0; }
+const std::vector<std::uint32_t> &Interleaver::haPortsDie1() const { return cfg_->haPortsDie1; }
+
+std::uint64_t Interleaver::linearize(std::uint64_t pa) const {
+    const std::uint64_t chipAddr = cfg_->chipAddrOffset ? (pa & (cfg_->chipAddrOffset - 1)) : pa;
+    if (cfg_->multiWindow) {
+        for (const MsdWindow &w : cfg_->msdWindows)
+            if (chipAddr >= w.base && (chipAddr - w.base) < w.size) return chipAddr - w.base;
+        return chipAddr;
     }
-    const std::uint64_t lin = pa - cfg_->msdWindowBase;
-    const int limitShift = cfg_->ipolyClip ? (cfg_->msdSizeMsb + 1) : cfg_->msdSizeMsb;
-    if (limitShift < 64 && (lin >> limitShift) != 0) {
-        char hex[32];
-        std::snprintf(hex, sizeof hex, "%llx", static_cast<unsigned long long>(pa));
-        throw std::out_of_range(std::string("interleaver: address 0x") + hex +
-                                " is outside the MSD window (msd_size_msb=" + std::to_string(cfg_->msdSizeMsb) + ")");
+    return chipAddr >= msdWindowBase_ ? (chipAddr - msdWindowBase_) : chipAddr;
+}
+
+DawResult Interleaver::daw(std::uint64_t pa) const {
+    const std::uint64_t chipAddr = cfg_->chipAddrOffset ? (pa & (cfg_->chipAddrOffset - 1)) : pa;
+    std::uint64_t lin = 0;
+    int lowBitsOverride = -1;
+    if (cfg_->multiWindow) {
+        bool matched = false;
+        for (const MsdWindow &w : cfg_->msdWindows) {
+            if (chipAddr >= w.base && (chipAddr - w.base) < w.size) {
+                lin = chipAddr - w.base;
+                lowBitsOverride = w.lowBits;
+                matched = true;
+                break;
+            }
+        }
+        if (!matched) {
+            char hex[32];
+            std::snprintf(hex, sizeof hex, "%llx", static_cast<unsigned long long>(pa));
+            throw std::out_of_range(std::string("interleaver: address 0x") + hex + " does not match any MSD window");
+        }
+    } else {
+        if (chipAddr < cfg_->msdWindowBase) {
+            char hex[32];
+            std::snprintf(hex, sizeof hex, "%llx", static_cast<unsigned long long>(pa));
+            throw std::out_of_range(std::string("interleaver: address 0x") + hex + " is below msd_window_base");
+        }
+        lin = chipAddr - cfg_->msdWindowBase;
+        const int limitShift = cfg_->ipolyClip ? (cfg_->msdSizeMsb + 1) : cfg_->msdSizeMsb;
+        if (limitShift < 64 && (lin >> limitShift) != 0) {
+            char hex[32];
+            std::snprintf(hex, sizeof hex, "%llx", static_cast<unsigned long long>(pa));
+            throw std::out_of_range(std::string("interleaver: address 0x") + hex +
+                                    " is outside the MSD window (msd_size_msb=" + std::to_string(cfg_->msdSizeMsb) + ")");
+        }
     }
     DawResult d;
     switch (cfg_->mode) {
     case 1: d = intlv::dawMode1(*cfg_, lin); break;
     case 3: d = intlv::dawMode3(*cfg_, lin); break;
-    default: d = intlv::dawMode4(*cfg_, lin); break;
+    default: d = intlv::dawMode4(*cfg_, lin, lowBitsOverride); break;
     }
-    // COC local set id (0..63, invariant within a 512 B block, doc 08 §3.9).
+    // COC local set id (0..63).
     int cocSet = 0;
-    for (int b = 0; b < 6; ++b) {
-        const int v = static_cast<int>(((pa >> (14 + b)) ^ (pa >> (20 + b)) ^ (pa >> (26 + b))) & 1ULL);
-        cocSet |= v << b;
+    if (cfg_->cocSetMode == 5) {
+        // 09_interleaving.md §5.3: 6-row matrix on A = pa >> 8 (mode 5).
+        static constexpr int kCocSetRows[6][10] = {
+            {0, 8, 9, 10, 15, 18, 22, 23, -1, -1},
+            {1, 8, 12, 13, 14, 18, 21, -1, -1, -1},
+            {2, 9, 13, 14, 15, 19, 22, -1, -1, -1},
+            {4, 9, 10, 12, 13, 17, 18, 19, 20, 23},
+            {5, 9, 10, 11, 15, 18, 20, 21, 22, -1},
+            {6, 10, 11, 12, 16, 19, 21, 22, 23, -1},
+        };
+        const std::uint64_t a256 = pa >> 8;
+        for (int row = 0; row < 6; ++row) {
+            int v = 0;
+            for (int bitIdx : kCocSetRows[row]) {
+                if (bitIdx < 0) break;
+                v ^= static_cast<int>((a256 >> bitIdx) & 1ULL);
+            }
+            cocSet |= v << row;
+        }
+    } else {
+        for (int b = 0; b < 6; ++b) {
+            const int v = static_cast<int>(((pa >> (14 + b)) ^ (pa >> (20 + b)) ^ (pa >> (26 + b))) & 1ULL);
+            cocSet |= v << b;
+        }
     }
     d.cocLocalSetId = cocSet;
     // HHA peekAddrBank (0..7, doc 08 §3.7): remove pipe bit (bit 9) before computing

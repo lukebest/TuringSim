@@ -114,7 +114,32 @@ void AiCore::pump() {
     while (run_ && step(*run_)) {
     }
     pumping_ = false;
-    if (run_ && run_->ended) finishBlock();
+    if (run_ && !biu_.dfwEnabled() && cfg_.issueIntervalCycles > 0 && !issueWakeScheduled_) {
+        const Tick now = kernel_->now();
+        const bool wantRead = biu_.hasReadyRead(now);
+        const bool wantWrite = !run_->storeQ.empty() && biu_.canAcceptWrite();
+        if ((wantRead || wantWrite) && !biu_.canIssueReq(now)) {
+            issueWakeScheduled_ = true;
+            eventsPending_++;
+            kernel_->scheduleAt(biu_.nextIssueTick(), [this] {
+                issueWakeScheduled_ = false;
+                eventsPending_--;
+                pump();
+            });
+        }
+    }
+    if (run_ && run_->ended) {
+        if (cfg_.overheadCycles > 0 && !run_->overheadDone) {
+            if (!run_->overheadStarted) {
+                run_->overheadStarted = true;
+                runFor(cfg_.overheadCycles, [this] {
+                    if (run_) run_->overheadDone = true;
+                });
+            }
+            return;
+        }
+        finishBlock();
+    }
 }
 
 bool AiCore::step(Running &r) {
@@ -144,7 +169,7 @@ bool AiCore::step(Running &r) {
 
     // MTE3 output into the store buffer; the L0C slot of a tile is free once
     // all of its stores are in.
-    while (!r.storeQ.empty() && biu_.canAcceptWrite()) {
+    while (!r.storeQ.empty() && biu_.canAcceptWrite() && (biu_.dfwEnabled() || biu_.canIssueReq(now))) {
         MemOp op = r.storeQ.front();
         r.storeQ.pop_front();
         if (tr.tiles[op.owner].firstStore < 0) tr.tiles[op.owner].firstStore = now;

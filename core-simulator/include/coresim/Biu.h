@@ -54,6 +54,9 @@ class Biu {
     void pushWrite(const MemOp &op, fabric::Tick now);
     // Issue queued reads while the outstanding limits allow (non-dfw path).
     void issueReads(fabric::Tick now);
+    bool canIssueReq(fabric::Tick now) const { return cfg_.issueIntervalCycles <= 0 || now >= nextIssueTick_; }
+    fabric::Tick nextIssueTick() const { return nextIssueTick_; }
+    bool hasReadyRead(fabric::Tick now) const;
     void onResponse(const fabric::TxnPtr &t, fabric::Tick now);
     bool busy() const { return !readQ_.empty() || !writeQ_.empty() || !inflight_.empty(); }
 
@@ -78,7 +81,7 @@ class Biu {
         int units;
         std::shared_ptr<void> info;
     };
-    std::size_t channelOf(std::uint64_t addr) const { return (addr / cfg_.rdBursts.front()) & 1; }
+    std::size_t selectChannel(std::uint64_t addr);
     fabric::TxnPtr request(std::uint64_t tag, const Inflight &f, std::uint16_t opcode) const;
     std::uint64_t emitRead(const MemOp &op, int units, fabric::Tick now);
     std::uint64_t emitWrite(const MemOp &op, fabric::Tick now, bool countStb);
@@ -87,6 +90,7 @@ class Biu {
 
     const CoreConfig &cfg_;
     const AddressMap &amap_;
+    fabric::Tick corePeriod_;
     CoreCounters &ctr_;
     CbusyThrottle throttle_;
     std::array<std::pair<std::size_t, const fabric::PortInfo *>, 2> chan_{};
@@ -97,6 +101,8 @@ class Biu {
     std::unordered_map<std::uint64_t, Inflight> inflight_;
     std::uint64_t nextTag_ = 1; // core-local, so tag % subs spreads over sub-channels
     int readOstd64B_ = 0, readsInFlight_ = 0, stbUsed_ = 0;
+    fabric::Tick nextIssueTick_ = 0;
+    std::size_t rrChan_ = 0;
 
     // srcfc_dfw state (unused when dfwParams_.enabled == false)
     srcfc_dfw::Params dfwParams_{};

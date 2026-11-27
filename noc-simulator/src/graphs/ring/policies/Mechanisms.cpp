@@ -25,6 +25,8 @@ void Mechanisms::apply(const std::string &spec) {
         else if (item == "cbusy") cbusy = on;
         else if (item == "leafTag") leafTag = on;
         else if (item == "flowCtrl") flowCtrl = on;
+        else if (item == "uturn") uturn = on;
+        else if (item == "detour") detour = on;
         else throw std::runtime_error("unknown ring mechanism '" + item + "'");
     }
 }
@@ -41,6 +43,8 @@ std::string Mechanisms::str() const {
     add(cbusy, "cbusy");
     add(leafTag, "leafTag");
     add(flowCtrl, "flowCtrl");
+    add(uturn, "uturn");
+    add(detour, "detour");
     return s.empty() ? "none" : s;
 }
 

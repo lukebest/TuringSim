@@ -14,7 +14,8 @@ const std::set<std::string> kKeys = {
     "l0c_buffers",   "mte1_bytes_per_cycle", "mte3_bytes_per_cycle", "vec_elems_per_cycle", "rd_burst",
     "wr_burst",      "read_ostd_64b", "rob_depth",          "stb_depth",           "task_ostd_num",
     "kick_latency",  "boot_probe_cycles", "boot_probe_addr", "interleave", "cbusy_en", "cbusy_update_win_num",
-    "cbusy_rd_ostd_waterline", "cbusy_rd_ostd_most_en", "cbusy_ostd_most_step"};
+    "cbusy_rd_ostd_waterline", "cbusy_rd_ostd_most_en", "cbusy_ostd_most_step",
+    "issue_interval_cycles", "overhead_cycles", "port_select"};
 
 int positiveInt(const CoreParams &p, const std::string &k, int def) {
     double v = p.num(k, def);
@@ -95,6 +96,24 @@ CoreConfig CoreConfig::from(const CoreParams &p) {
     c.cbusyWaterline = fourInts(p, "cbusy_rd_ostd_waterline", c.cbusyWaterline);
     c.cbusyMostEn = flag(p, "cbusy_rd_ostd_most_en", c.cbusyMostEn);
     c.cbusyMostStep = fourInts(p, "cbusy_ostd_most_step", c.cbusyMostStep);
+    if (p.has("issue_interval_cycles")) {
+        const double v = p.num("issue_interval_cycles", 0);
+        if (v < 0 || v != std::floor(v))
+            throw std::runtime_error("core param 'issue_interval_cycles' must be a non-negative integer");
+        c.issueIntervalCycles = static_cast<int>(v);
+    }
+    if (p.has("overhead_cycles")) {
+        const double v = p.num("overhead_cycles", 0);
+        if (v < 0 || v != std::floor(v))
+            throw std::runtime_error("core param 'overhead_cycles' must be a non-negative integer");
+        c.overheadCycles = static_cast<int>(v);
+    }
+    if (p.has("port_select")) {
+        const std::string ps = p.str("port_select", "addr");
+        if (ps == "addr") c.portSelect = CoreConfig::PortSelect::Addr;
+        else if (ps == "rr") c.portSelect = CoreConfig::PortSelect::RR;
+        else throw std::runtime_error("core param 'port_select' must be 'addr' or 'rr'");
+    }
     if (static_cast<std::uint64_t>(c.readOstd64B) * 64 < c.rdBursts.front())
         throw std::runtime_error("core param 'read_ostd_64b' is smaller than one read burst");
     return c;

@@ -47,6 +47,7 @@ class Bridge : public fabric::NocPort {
     std::vector<std::array<std::vector<NetworkInterface *>, fabric::kChannelCount>> nis;
 
     std::uint64_t txnsInjected = 0, txnsDelivered = 0, txnsForwarded = 0;
+    std::uint64_t detourFlits = 0;
 
   private:
     struct Active {
@@ -54,6 +55,7 @@ class Bridge : public fabric::NocPort {
         std::uint32_t next = 0, total = 0;
         std::uint32_t localPort = 0;
         const Route *route = nullptr;
+        bool useDetour = false;
     };
     static constexpr int kMaxSub = fabric::TxStage::kMaxSub;
     static constexpr std::size_t kFwdDepth = 32;
@@ -67,6 +69,8 @@ class Bridge : public fabric::NocPort {
     std::array<std::array<std::deque<fabric::TxnPtr>, kMaxSub>, fabric::kChannelCount> fwdIn_;
     std::array<std::array<bool, kMaxSub>, fabric::kChannelCount> lastWasFwd_{};
     std::array<std::array<int, kMaxSub>, fabric::kChannelCount> niRR_{};
+    // WRR accumulators for PG D2D SLLC detour (0=ha2ha, 1=ha2top, 2=3dio).
+    std::array<std::array<std::array<int, 3>, kMaxSub>, fabric::kChannelCount> detourAcc_{};
     std::array<std::deque<fabric::TxnPtr>, fabric::kChannelCount> ready_;  // per-channel complete, waiting for sink
     std::array<std::deque<fabric::TxnPtr>, fabric::kChannelCount> toLink_; // per-channel complete, waiting for gateway
     LinkGateway *gateway_ = nullptr;

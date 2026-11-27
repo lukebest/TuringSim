@@ -27,7 +27,57 @@ std::vector<std::uint32_t> parsePorts(const std::string &s, const std::string &c
     return out;
 }
 
+bool parseBoolToken(const std::string &s, const std::string &ctx) {
+    if (s == "true" || s == "1") return true;
+    if (s == "false" || s == "0") return false;
+    throw std::runtime_error(ctx + ": expected true/false/1/0, got '" + s + "'");
+}
+
 } // namespace
+
+DetourConfig DetourConfig::load(const std::string &path) {
+    DetourConfig c;
+    std::ifstream in(path);
+    if (!in.is_open()) throw std::runtime_error("cannot open detour config " + path);
+    std::string line;
+    int lineNo = 0;
+    while (std::getline(in, line)) {
+        lineNo++;
+        auto hash = line.find('#');
+        if (hash != std::string::npos) line = line.substr(0, hash);
+        std::istringstream ss(line);
+        std::string key;
+        if (!(ss >> key)) continue;
+        const std::string ctx = path + ":" + std::to_string(lineNo);
+        if (key == "d2d_sllc_pg_detour_en") {
+            for (int ch = 0; ch < kChannelCount; ch++) {
+                std::string tok;
+                if (!(ss >> tok)) throw std::runtime_error(ctx + ": d2d_sllc_pg_detour_en needs 4 values");
+                c.enabled[ch] = parseBoolToken(tok, ctx);
+            }
+        } else if (key == "d2d_sllc_pg_detour_ha2ha_pct" || key == "d2d_sllc_pg_detour_ha2top_pct" ||
+                   key == "d2d_sllc_pg_detour_3dio_pct") {
+            auto &arr = (key == "d2d_sllc_pg_detour_ha2ha_pct")    ? c.ha2haPct
+                        : (key == "d2d_sllc_pg_detour_ha2top_pct") ? c.ha2topPct
+                                                                   : c.io3dPct;
+            for (int ch = 0; ch < kChannelCount; ch++) {
+                int v = -1;
+                if (!(ss >> v) || v < 0 || v > 100)
+                    throw std::runtime_error(ctx + ": " + key + " expects 4 integers in [0,100]");
+                arr[ch] = v;
+            }
+        } else if (key == "vring_detour_3dio_map") {
+            std::string a, b;
+            if (!(ss >> a >> b)) throw std::runtime_error(ctx + ": vring_detour_3dio_map <src> <dst>");
+            auto src = static_cast<std::uint32_t>(std::stoul(a, nullptr, 0));
+            auto dst = static_cast<std::uint32_t>(std::stoul(b, nullptr, 0));
+            c.vringDetour3dioMap[src] = dst;
+        } else {
+            throw std::runtime_error(ctx + ": unknown detour key '" + key + "'");
+        }
+    }
+    return c;
+}
 
 std::shared_ptr<MultiDieTopology> MultiDieTopology::load(const std::string &path) {
     auto t = std::make_shared<MultiDieTopology>();
@@ -102,6 +152,11 @@ std::shared_ptr<MultiDieTopology> MultiDieTopology::load(const std::string &path
             if (!(ss >> cfg)) throw std::runtime_error(ctx + ": sllc <sllc_d2d.cfg>");
             t->sllcPath = (dir / cfg).string();
             t->sllc = sllc::SllcConfig::load(t->sllcPath);
+        } else if (key == "detour") {
+            std::string cfg;
+            if (!(ss >> cfg)) throw std::runtime_error(ctx + ": detour <detour.cfg>");
+            t->detourPath = (dir / cfg).string();
+            t->detour = DetourConfig::load(t->detourPath);
         } else if (key == "linkparam") {
             throw std::runtime_error(ctx + ": 'linkparam' was replaced by '3dio <3Dio.cfg>' (flit-level 3DIO model)");
         } else if (key == "role") {
@@ -111,6 +166,11 @@ std::shared_ptr<MultiDieTopology> MultiDieTopology::load(const std::string &path
         } else if (key == "mechanisms") {
             std::getline(ss, t->mechanisms);
             t->mechanisms = utils::trim(t->mechanisms);
+        } else if (key == "bottom_ncbwr_flit_bytes") {
+            int fb = -1;
+            if (!(ss >> fb) || fb < 0)
+                throw std::runtime_error(ctx + ": bottom_ncbwr_flit_bytes <non-negative integer>");
+            t->bottomNcbwrFlitBytes = fb;
         } else {
             throw std::runtime_error(ctx + ": unknown key '" + key + "'");
         }

@@ -22,7 +22,7 @@ namespace {
 const std::vector<std::string> kKeys = {"workload", "corecfg", "cores",  "mem",     "memNs",  "maxNs",  "mechanisms",
                                         "gateway",  "detail",  "percore", "coc",    "coccfg", "percoc", "hacfg",
                                         "perha",    "l2cfg",   "hbmcfg",  "intlv",  "dawcfg", "dfw",    "bwSampleNs",
-                                        "haExclude", "trace",  "traceDir", "traceWindowNs", "waveStartNs"};
+                                        "haExclude", "haProxy", "trace",  "traceDir", "traceWindowNs", "waveStartNs"};
 const std::string kCorePrefix = "core.";
 const std::string kCocPrefix = "coc.";
 const std::string kHaPrefix = "ha.";
@@ -41,6 +41,8 @@ CoreWorkloadSpec CoreWorkloadSpec::parse(const std::string &text) {
     if (coc != "on" && coc != "off") throw std::runtime_error("CoreProtocol: coc must be on or off");
     const std::string tr = s.str("trace", "off");
     if (tr != "on" && tr != "off") throw std::runtime_error("CoreProtocol: trace must be on or off");
+    const std::string haProxy = s.str("haProxy", "auto");
+    if (haProxy != "auto" && haProxy != "off") throw std::runtime_error("CoreProtocol: haProxy must be auto or off");
     const std::string dfw = s.str("dfw", "off");
     if (dfw != "on" && dfw != "off") throw std::runtime_error("CoreProtocol: dfw must be on or off");
     if (!s.dfwEnabled())
@@ -392,11 +394,13 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
     std::vector<memsim::ICocNode *> cocNodes;
     if (spec.cocEnabled()) {
         const memsim::MemParams cp = spec.cocParams();
-        const bool enableProxy = spec.haEnabled() && hp.flag("p_strict_order_en", false) && intlv &&
-                                 intlv->memDieNum() == 2 && mems.size() == 188;
+        const bool enableProxy = spec.str("haProxy", "auto") != "off" && spec.haEnabled() &&
+                                 hp.flag("p_strict_order_en", false) && intlv && intlv->memDieNum() == 2 &&
+                                 mems.size() == 188;
         // Exact ESL 188-HA hha_home_remote_map_list bijection (die0 <-> die7):
-        //   die0 ports94[i] (haId 0..93) <-> die7 kDie7ProxyForDie0Ha[i]
+        //   die0 ports94[i] (haId 0..93) <-> die7 proxyForDie0[i]
         //   die7 ports94[i] (haId 94..187) <-> die0 ports94[i]
+        // Loaded from ha_table_file when provided, else embedded fallback.
         static constexpr std::uint32_t kDie7ProxyForDie0Ha[94] = {
             0x25d, 0x258, 0x257, 0x23c, 0x25b, 0x248, 0x25f, 0x25e, 0x259, 0x25c, 0x256, 0x25a, 0x251, 0x24d,
             0x252, 0x250, 0x24f, 0x249, 0x253, 0x22b, 0x24c, 0x24a, 0x24e, 0x24b, 0x245, 0x241, 0x244, 0x23e,
@@ -408,9 +412,12 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
         std::map<fabric::GlobalPortId, fabric::GlobalPortId> proxyMap;
         if (enableProxy) {
             const int bot1 = mems[94].die;
+            const auto &extProxy = intlv->die7ProxyForDie0Ha();
             for (int i = 0; i < 94; ++i) {
                 const fabric::GlobalPortId d0 = mems[static_cast<std::size_t>(i)];
-                const fabric::GlobalPortId d7{bot1, kDie7ProxyForDie0Ha[i]};
+                const std::uint32_t p7 = extProxy.size() == 94 ? extProxy[static_cast<std::size_t>(i)]
+                                                               : kDie7ProxyForDie0Ha[i];
+                const fabric::GlobalPortId d7{bot1, p7};
                 proxyMap[d0] = d7;
                 proxyMap[d7] = d0;
             }

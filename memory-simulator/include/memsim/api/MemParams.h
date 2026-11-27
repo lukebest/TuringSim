@@ -22,9 +22,12 @@ class MemParams {
     bool flag(const std::string &key, bool def) const;
     std::string str(const std::string &key, const std::string &def) const;
     const std::map<std::string, std::string> &values() const { return kv_; }
+    const std::string &originDir() const { return originDir_; }
+    void setOriginDir(std::string dir) { originDir_ = std::move(dir); }
 
   private:
     std::map<std::string, std::string> kv_;
+    std::string originDir_;
 };
 
 } // namespace memsim

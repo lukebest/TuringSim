@@ -19,7 +19,7 @@ namespace intlv {
 //   ioPortId = partition(haId) & 1 (stands in for get3DioPortIdxByPartionId)
 //   cobLocalPipeId = (symIdDMC & 1) | ioPortId << 1 (cob_intlv_vh_seperate)
 //   cobLocalBankId = (symIdBA >> 2) & 1
-DawResult dawMode4(const InterleaveConfig &c, std::uint64_t pa);
+DawResult dawMode4(const InterleaveConfig &c, std::uint64_t pa, int lowBitsOverride = -1);
 
 // Mode 1, 121 (doc 3.3); the MSD window high bits are taken as 0 and there
 // is a single memory die.

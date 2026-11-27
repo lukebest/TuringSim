@@ -48,6 +48,14 @@ const std::set<std::string> kKeys = {
     "dmc_model",
     "p_strict_order_en",
     "p_d2d_use_snp_channel",
+    "p_req_lat_ring_to_rxReqBuf",
+    "p_dat_lat_ring_to_rxDatBuf",
+    "p_pipelineDepth",
+    "p_pipeline2_delay",
+    "p_tx_lat_direct_l2",
+    "p_ingress_buf_depth",
+    "p_miss_buf_capacity",
+    "p_datbuf_size",
 };
 
 const std::string kL2bPrefix = "l2b.";
@@ -165,6 +173,14 @@ HaConfig HaConfig::from(const MemParams &p) {
     c.l2AllocOnReadMiss = p.flag("l2_alloc_on_read_miss", c.l2AllocOnReadMiss);
     c.strictOrderEn = p.flag("p_strict_order_en", c.strictOrderEn);
     c.d2dUseSnpChannel = p.flag("p_d2d_use_snp_channel", c.d2dUseSnpChannel);
+    c.reqLatRingToRx = nonNegativeInt(p, "p_req_lat_ring_to_rxReqBuf", c.reqLatRingToRx);
+    c.datLatRingToRx = nonNegativeInt(p, "p_dat_lat_ring_to_rxDatBuf", c.datLatRingToRx);
+    c.pipelineDepth = nonNegativeInt(p, "p_pipelineDepth", c.pipelineDepth);
+    c.pipeline2Delay = nonNegativeInt(p, "p_pipeline2_delay", c.pipeline2Delay);
+    c.txLatDirectL2 = nonNegativeInt(p, "p_tx_lat_direct_l2", c.txLatDirectL2);
+    c.ingressBufDepth = nonNegativeInt(p, "p_ingress_buf_depth", c.ingressBufDepth);
+    c.missBufCapacity = nonNegativeInt(p, "p_miss_buf_capacity", c.missBufCapacity);
+    c.datBufSize = nonNegativeInt(p, "p_datbuf_size", c.datBufSize);
     const std::string model = p.str("l2_model", "l2buffer");
     if (model == "l2buffer") c.l2Model = L2Model::L2Buffer;
     else if (model == "stub") c.l2Model = L2Model::Stub;

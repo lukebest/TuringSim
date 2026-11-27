@@ -83,8 +83,10 @@ class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
         int pipe = 0;
         std::uint64_t lineB = 0, lineE = 0; // locked lines [lineB, lineE)
         fabric::Tick arrived = 0;
+        fabric::Tick rxReady = 0;           // earliest tick rx_ entry may enter pq_
         int pending = 0;                    // outstanding L2 / DMC accesses
         fabric::Tick ready = 0;             // latest completion of those accesses
+        bool holdsMissBuf = false;          // counts against p_miss_buf_capacity
     };
     struct ProxyReq {
         fabric::GlobalPortId remoteHome;
@@ -126,6 +128,7 @@ class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
     std::set<fabric::Cycle> wakeups_;             // scheduled pump cycles
     fabric::Cycle lastPump_ = -1;
     int writebacks_ = 0;                          // victim writebacks in flight
+    int missInFlight_ = 0;                        // outstanding read misses (p_miss_buf_capacity)
 
     fabric::Cycle cycleOf(fabric::Tick t) const { return (t + period_ - 1) / period_; }
     fabric::Tick edge(fabric::Tick t) const { return cycleOf(t) * period_; }

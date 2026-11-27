@@ -341,3 +341,27 @@ TEST(dv200_2bot_core_protocol_smoke) {
 
     fs::remove_all(outDir);
 }
+
+TEST(sllc_12top_19_cycle_pipeline) {
+    // Default sllc_d2d.cfg keeps 13 PHY cycles; dv200_12top/sllc_d2d_12top.cfg uses 19 PHY cycles.
+    const auto legacy = sllc::SllcConfig::load(ft::dataDir() + "/dv200/parameter_base/sllc_d2d.cfg");
+    CHECK_EQ(legacy.pipelineLatency(), 13);
+    const auto spec = sllc::SllcConfig::load(ft::dataDir() + "/dv200_12top/sllc_d2d_12top.cfg");
+    CHECK_EQ(spec.pipelineLatency(), 19);
+    CHECK_EQ(spec.datFlitBytes, 64);
+
+    SimKernel k;
+    sllc::SllcLink link("sllc19", spec);
+    MockPeer peerA, peerB;
+    link.port(0).bind(&peerA);
+    link.port(1).bind(&peerB);
+    link.elaborate(k);
+    link.port(0).send(makeLinkFlit(Channel::REQ, 0, 0, 1), 0);
+    k.runUntil([&] { return !peerB.got.empty() && link.idle(); }, nsToTicks(1000));
+    CHECK_EQ(peerB.got.size(), std::size_t(1));
+    Stats st;
+    link.collectStats(st);
+    CHECK_EQ(st.get("averageSllcTransitCycles_REQ"), 19.0);
+    const double cyc = ticksToNs(peerB.got[0].at) * spec.phyGhz;
+    CHECK(cyc >= 18.0 && cyc <= 21.0);
+}

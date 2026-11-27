@@ -1,5 +1,6 @@
 #include "memsim/interleave/InterleaveConfig.h"
 #include <cmath>
+#include <filesystem>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -13,8 +14,9 @@ const std::string kRowPrefix = "ipoly_bit_config_";
 
 const std::set<std::string> kKeys = {
     "interleave_log_size", "hha_intlv_mode", "hha_intlv_mod_bits", "zhuque_en", "cob_intlv_vh_seperate",
-    "HApartitionNum", "mem_die_num", "port_partition_map", "ipoly_clip",
-    "msd_size_msb", "msd_window_base", "dmc_per_hha", "intlv_seed",
+    "HApartitionNum", "mem_die_num", "port_partition_map", "ipoly_clip", "coc_set_interleave_mode",
+    "chip_addr_offset", "msd_size_msb", "msd_window_cnt", "msd_window_base", "msd_window_size",
+    "dmc_per_hha", "intlv_seed", "ha_table_file",
 };
 // Parsed but unused by TDaw (doc 3.2): accepted, ignored.
 const std::set<std::string> kInformational = {"hha_intlv_hash_opt"};
@@ -39,19 +41,98 @@ int intOf(const MemParams &p, const std::string &k, int def, int lo, int hi) {
     return static_cast<int>(v);
 }
 
-std::uint64_t uint64Of(const MemParams &p, const std::string &k, std::uint64_t def) {
-    const std::string s = p.str(k, "");
-    if (s.empty()) return def;
+std::uint64_t parseUint64(const std::string &k, const std::string &s) {
     std::size_t used = 0;
     unsigned long long v = 0;
     try {
-        if (s[0] == '-') throw std::invalid_argument(s);
+        if (s.empty() || s[0] == '-') throw std::invalid_argument(s);
         v = std::stoull(s, &used, 0);
     } catch (const std::exception &) {
         used = 0;
     }
     if (used != s.size()) throw std::runtime_error("daw param '" + k + "' must be an unsigned integer: " + s);
     return static_cast<std::uint64_t>(v);
+}
+
+std::uint64_t uint64Of(const MemParams &p, const std::string &k, std::uint64_t def) {
+    const std::string s = p.str(k, "");
+    if (s.empty()) return def;
+    return parseUint64(k, s);
+}
+
+std::vector<std::uint64_t> uint64ListOf(const MemParams &p, const std::string &k) {
+    const std::string text = p.str(k, "");
+    if (text.empty()) return {};
+    std::vector<std::uint64_t> out;
+    std::istringstream in(text);
+    std::string tok;
+    while (std::getline(in, tok, ',')) out.push_back(parseUint64(k, tok));
+    return out;
+}
+
+std::vector<int> intListOf(const MemParams &p, const std::string &k) {
+    const std::string text = p.str(k, "");
+    if (text.empty()) return {};
+    std::vector<int> out;
+    std::istringstream in(text);
+    std::string tok;
+    while (std::getline(in, tok, ',')) {
+        std::size_t used = 0;
+        int v = 0;
+        try {
+            v = std::stoi(tok, &used, 0);
+        } catch (const std::exception &) {
+            used = 0;
+        }
+        if (used != tok.size()) throw std::runtime_error("daw table '" + k + "' must be an integer list: " + tok);
+        out.push_back(v);
+    }
+    return out;
+}
+
+int msbOf(std::uint64_t v) {
+    int b = 0;
+    while (v >>= 1) b++;
+    return b;
+}
+
+void loadHaTables(InterleaveConfig &c, const MemParams &p, const std::string &rawPath) {
+    std::filesystem::path fpath(rawPath);
+    if (fpath.is_relative() && !p.originDir().empty()) {
+        std::filesystem::path candidate = std::filesystem::path(p.originDir()) / fpath;
+        if (std::filesystem::exists(candidate)) fpath = candidate;
+    }
+    const MemParams tbl = MemParams::load(fpath.string());
+    static const std::set<std::string> kTblKeys = {
+        "ha_to_partition", "ha_ports_die0", "ha_ports_die1", "die7_proxy_for_die0",
+    };
+    for (const auto &kv : tbl.values())
+        if (!kTblKeys.count(kv.first))
+            throw std::runtime_error("unknown daw table key '" + kv.first + "' in " + fpath.string());
+
+    if (tbl.has("ha_to_partition")) {
+        c.haToPartition = intListOf(tbl, "ha_to_partition");
+        if (static_cast<int>(c.haToPartition.size()) != c.hhaNum)
+            throw std::runtime_error("daw table 'ha_to_partition' size " + std::to_string(c.haToPartition.size()) +
+                                     " != hhaNum " + std::to_string(c.hhaNum));
+        for (int v : c.haToPartition)
+            if (v < 0 || v >= c.partitionNum)
+                throw std::runtime_error("daw table 'ha_to_partition' value out of range: " + std::to_string(v));
+    }
+    const int perDie = c.memDieNum == 2 ? c.hhaNum / 2 : c.hhaNum;
+    auto readPorts = [&](const std::string &k, std::vector<std::uint32_t> &dst) {
+        if (!tbl.has(k)) return;
+        const auto vals = uint64ListOf(tbl, k);
+        if (static_cast<int>(vals.size()) != perDie)
+            throw std::runtime_error("daw table '" + k + "' size " + std::to_string(vals.size()) +
+                                     " != perDie " + std::to_string(perDie));
+        dst.reserve(vals.size());
+        for (std::uint64_t v : vals) dst.push_back(static_cast<std::uint32_t>(v));
+    };
+    readPorts("ha_ports_die0", c.haPortsDie0);
+    readPorts("ha_ports_die1", c.haPortsDie1);
+    readPorts("die7_proxy_for_die0", c.die7ProxyForDie0Ha);
+    c.haTableFile = fpath.string();
 }
 
 std::vector<int> rowOf(const std::string &key, const std::string &text) {
@@ -111,8 +192,18 @@ InterleaveConfig InterleaveConfig::from(const MemParams &p, int hhaNum) {
     c.memDieNum = intOf(p, "mem_die_num", c.memDieNum, 1, 2);
     c.usePortPartitionMap = p.flag("port_partition_map", c.usePortPartitionMap);
     c.ipolyClip = p.flag("ipoly_clip", c.ipolyClip);
-    c.msdSizeMsb = intOf(p, "msd_size_msb", c.msdSizeMsb, 12, 62);
-    c.msdWindowBase = uint64Of(p, "msd_window_base", c.msdWindowBase);
+    c.cocSetMode = intOf(p, "coc_set_interleave_mode", c.cocSetMode, 0, 5);
+    if (c.cocSetMode != 0 && c.cocSetMode != 5)
+        throw std::runtime_error("daw param 'coc_set_interleave_mode' must be 0 or 5");
+    c.chipAddrOffset = uint64Of(p, "chip_addr_offset", c.chipAddrOffset);
+    if (c.chipAddrOffset != 0 && (c.chipAddrOffset & (c.chipAddrOffset - 1)) != 0)
+        throw std::runtime_error("daw param 'chip_addr_offset' must be 0 or a power of two");
+
+    const bool hasMulti = p.has("msd_window_cnt") || p.has("msd_window_size");
+    const bool hasSingle = p.has("msd_size_msb");
+    if (hasMulti && hasSingle)
+        throw std::runtime_error("daw params: cannot mix 'msd_size_msb' with 'msd_window_cnt'/'msd_window_size'");
+
     c.dmcPerHha = intOf(p, "dmc_per_hha", c.dmcPerHha, 1, 64);
     c.seed = static_cast<std::uint64_t>(intOf(p, "intlv_seed", static_cast<int>(c.seed), 0, 1 << 30));
 
@@ -129,8 +220,6 @@ InterleaveConfig InterleaveConfig::from(const MemParams &p, int hhaNum) {
     if (c.dmcPerHha & (c.dmcPerHha - 1)) throw std::runtime_error("daw param 'dmc_per_hha' must be a power of two");
     c.dmcBits = ceilLog2(c.dmcPerHha);
     c.baBits = c.zhuque ? 4 : 5;
-    c.sizeLsb = c.msdSizeMsb - ceilLog2(c.nWays) + 1;
-    if (c.lowBits() < 8) throw std::runtime_error("daw param 'msd_size_msb' leaves too few bits for the permutation");
     if (c.mode == 1 && hhaNum != 96 && hhaNum != 192)
         throw std::runtime_error("daw mode 1 needs 96 or 192 HHAs (TDaw.cpp:341), got " + std::to_string(hhaNum));
 
@@ -139,12 +228,60 @@ InterleaveConfig InterleaveConfig::from(const MemParams &p, int hhaNum) {
         if (c.ipolyRows.size() != 8)
             throw std::runtime_error("daw params: ipoly_bit_config needs exactly 8 rows (ipoly_bit_config_0..7)");
         c.ipoly = intlv::IPoly(c.ipolyRows);
-        if (!c.ipolyClip && c.ipoly.maxInputBit() >= c.lowBits())
-            throw std::runtime_error("daw params: ipoly_bit_config uses bit " + std::to_string(c.ipoly.maxInputBit()) +
-                                     " but the MSD window leaves " + std::to_string(c.lowBits()) +
-                                     " bits (sizeLsb - interleave_log_size)");
-        if (c.modBits >= c.lowBits()) throw std::runtime_error("daw param 'hha_intlv_mod_bits' exceeds the window");
     }
+
+    if (hasMulti) {
+        c.multiWindow = true;
+        const auto bases = uint64ListOf(p, "msd_window_base");
+        const auto sizes = uint64ListOf(p, "msd_window_size");
+        if (bases.empty() || bases.size() != sizes.size())
+            throw std::runtime_error("daw params: msd_window_base and msd_window_size must be non-empty lists of equal length");
+        if (p.has("msd_window_cnt")) {
+            const int cnt = intOf(p, "msd_window_cnt", static_cast<int>(bases.size()), 1, 64);
+            if (cnt != static_cast<int>(bases.size()))
+                throw std::runtime_error("daw param 'msd_window_cnt' does not match msd_window_base/size list length");
+        }
+        c.msdWindows.reserve(bases.size());
+        for (std::size_t i = 0; i < bases.size(); ++i) {
+            if (sizes[i] == 0)
+                throw std::runtime_error("daw param 'msd_window_size' entry " + std::to_string(i) + " must be > 0");
+            MsdWindow w;
+            w.base = bases[i];
+            w.size = sizes[i];
+            w.sizeMsb = msbOf(sizes[i] - 1);
+            w.sizeLsb = w.sizeMsb - ceilLog2(c.nWays) + 1;
+            w.lowBits = w.sizeLsb - c.intlvLog;
+            if (w.lowBits < 8)
+                throw std::runtime_error("daw MSD window " + std::to_string(i) + " leaves too few bits for permutation");
+            if (c.mode == 4) {
+                if (!c.ipolyClip && c.ipoly.maxInputBit() >= w.lowBits)
+                    throw std::runtime_error("daw MSD window " + std::to_string(i) + ": ipoly uses bit " +
+                                             std::to_string(c.ipoly.maxInputBit()) + " >= lowBits " +
+                                             std::to_string(w.lowBits));
+                if (c.modBits >= w.lowBits)
+                    throw std::runtime_error("daw param 'hha_intlv_mod_bits' exceeds MSD window " + std::to_string(i));
+            }
+            c.msdWindows.push_back(w);
+        }
+        c.msdSizeMsb = c.msdWindows[0].sizeMsb;
+        c.msdWindowBase = c.msdWindows[0].base;
+        c.sizeLsb = c.msdWindows[0].sizeLsb;
+    } else {
+        c.msdSizeMsb = intOf(p, "msd_size_msb", c.msdSizeMsb, 12, 62);
+        c.msdWindowBase = uint64Of(p, "msd_window_base", c.msdWindowBase);
+        c.sizeLsb = c.msdSizeMsb - ceilLog2(c.nWays) + 1;
+        if (c.lowBits() < 8) throw std::runtime_error("daw param 'msd_size_msb' leaves too few bits for the permutation");
+        if (c.mode == 4) {
+            if (!c.ipolyClip && c.ipoly.maxInputBit() >= c.lowBits())
+                throw std::runtime_error("daw params: ipoly_bit_config uses bit " + std::to_string(c.ipoly.maxInputBit()) +
+                                         " but the MSD window leaves " + std::to_string(c.lowBits()) +
+                                         " bits (sizeLsb - interleave_log_size)");
+            if (c.modBits >= c.lowBits()) throw std::runtime_error("daw param 'hha_intlv_mod_bits' exceeds the window");
+        }
+    }
+
+    const std::string tblPath = p.str("ha_table_file", "");
+    if (!tblPath.empty()) loadHaTables(c, p, tblPath);
     return c;
 }
 

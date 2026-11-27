@@ -38,6 +38,9 @@ struct Flit {
     std::int64_t checkedTime = 0;
     int ejectFailed = 0;
     int looped = 0;
+    // ---- U-turn (TCsHighWay.cpp: can_uturn / uturn_times, max 3 swaps)
+    bool canUturn = false;
+    std::uint8_t uturnTimes = 0;
 
     // ---- i-tag
     bool senderTagged = false;

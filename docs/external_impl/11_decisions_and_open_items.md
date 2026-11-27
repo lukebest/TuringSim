@@ -22,6 +22,8 @@
 | D13 | 时间单位 ps；每时钟域独立 tick，跨域“源域发送 + 目标域延迟” | 避免浮点累计误差；与 ESL 两阶段语义对齐 |
 | D14 | 配置解析失败即启动报错，不静默取默认值 | 防止 12top 数值被 6top 默认覆盖 |
 | D15 | 不修改 `esl/MODEL`、`export_*` 的任何代码/配置；只写文档 | 用户约束 |
+| D16 | **V-detour 触发口径**：当跨 die 流量的目标 D2D SLLC 端口在其 `portIdGroup` 中存在 PG（未连接）伙伴时（12top 中 die0 为 `0x00/08/10/18`，die7 为 `0x04/0c/14/1c`，由未连接端口掩码 `disabledD2dMask_` 自动推导），按 `detour.cfg` 的 `d2d_sllc_pg_detour_{ha2ha,ha2top,3dio}_pct` 做每通道 WRR，命中时走相邻 V-ring 的 H-ring 8/9（去程）与 11/10（返程）绕行路由；跨 die 状态通过 `Transaction::vringDetour` 传递，返程在目标可达时按 `vring_detour_3dio_map` 映射 | 对齐 ESL `TMultiRing::generateVringDetourRouter` 与 `bottom_daw.cfg:426-456`；不将非绕行流误导入 H8-H11，也不把绑定到单一 3DIO 的 COC IO 端口改道至不可达链路 |
+| D17 | **仿真时间单位改为 ps**（`kPsPerNs=1000`，`periodFromGHz = llround(1000/GHz)`，`ClockDomain::ghz() = 1000/period`） | 对齐 `02` §3.1 与 D13；2.5/1.6 GHz 精确为 400/625 ps，2.8/1.8/1.5/2.2/1.4 GHz 取整为 357/556/667/455/714 ps（最大误差 ≤0.1%，在 `10` 门槛内；历史 trace 对齐实验可能出现 ≤0.1% 漂移，属预期） |
 
 ## 2. 待确认项（O）
 
@@ -37,8 +39,12 @@
 | O8 | D2U 16 port/bottom、10 条连线/bottom（共 20 条）指向 die14/15，但 IO die 未实例化 | 不实现 D2U 数据面；保留空桩/计数 | 若启用 IO die，需补 D2U 链路与 SLLC 配置 |
 | O9 | 3DIO 是否严格 store-and-forward；`p_dat_flit_merge_enable=false` 的边界 | 按 store-and-forward（整事务入 RX 再转发） | 若 ESL 显示 cut-through，延迟差 1 个 pipe 深度 |
 | O10 | HBM 刷新/TDM 的等效带宽折损 | 默认 `refresh_overhead_ratio=0`；可选 0.03 | 若 ESL 平均带宽低 3%-7%，再打开 |
-| O11 | AIC `issue_interval=3` / `overhead=1932` 是否适用于 af01 以外的 workload | 作为 af01 标定值；其他 workload 需重新标定 | 不影响功能正确性，只影响完成时间 |
-| O12 | 功能级 L2 set hash 对 af01 写回量（9227）的敏感度 | 先按 `09` §6.1；写回量误差 ≤2% | 若偏差大，改用 bit-exact `getDirSet` |
+| O11 | AIC `issue_interval=3` / `overhead=1932` 是否适用于 af01 以外的 workload | 作为 af01 标定值；其他 workload 需重新标定（在保留 MTE/NoC 显式延迟的外部模型下，半芯片 af01 取 3/1932 时为 47,935 SoC cyc，+11.2%） | 不影响功能正确性，只影响完成时间 |
+| O12 | 功能级 L2 set hash 对 af01 写回量（9227）的敏感度 | 先按 `09` §6.1；实测全芯片 af01 `TagDir` 产生 1,118 次脏写回（2,316 次驱逐，vs 目标 9,227，-87.9%），因 stride=512 B 仅访问偶数行且 `deinterleaveAddr` 分布较均匀 | 若需对齐写回量至 ±2%，需按 `hha_common.cpp:4171-4400` 实现 bit-exact `getDirSet` |
+| O13 | D2U 端口数：底 die 导出 `manyring.csv` 仅含 10 个 `D2U_SLLC` 端口（`0x20..0x29`），规范 `01` 为 16 个 | 保持导出的 10 个端口；`test_spec_12top` 与 `spec_check.py` 显式报告与规范 16 的已知差异 | 若后续实例化 IO die 并补齐导出表，再扩展至 16 端口 |
+| O14 | Ring Push 机制（`pushEn` 等键）缺乏完整参考实现 | 继续在配置加载期报错拒绝（`test_mechanisms` 回归验证），不静默忽略 | 拿到 ESL Push 参考后再评估实现 |
+| O15 | COC 超时/重试机制（40000 / 10000 / 64×4 计数与重试窗口）当前未建模 | `dv200_12top_coc.cfg` 显式列出其余已支持键（含 `p_top_use_snp_channel_for_req=1`、`p_strict_order_en=1`、`p_tx_req_buf_capacity=8`、`p_tx_req_buffer_size=4`），超时/重试记为已知缺口 | 正常 af01 负载下不触发超时；故障/压测场景如需验证再补建 |
+| O16 | ESL trace 实测配置（32 SLLC × 128 B DAT、底 die `NCBWrData` 128 B、跨 half HHA proxy）与规范基线（28 SLLC × 64 B DAT、底 die 64 B、`haProxy=off`）并存 | 两套配置并存：`data/dv200_2bot/system_188ha.cfg` + `experiments/dv200_af01_trace/` 保持不动用于 trace 对齐；`data/dv200_12top/` + `experiments/dv200_12top_af01_spec/` 按规范基线建模。规范基线下 28×64 B SLLC 单向理论上限 3.226 TB/s（低于 ESL 实测 6.35 TB/s 峰值与 3.52 TB/s 均值），叠加底 die 64 B NCBWrData 拥塞，全芯片 af01 实测 80,552 SoC cyc（28.77 μs，3.77 TB/s；HBM 读 423,360、均值延迟 66.22 ns、每通道 1,126、L2 命中率 0.00% 均通过） | 需与芯片/ESL 侧确认 SLLC 单实例双 CHIPort（128 B/PHY 周期）与底 die NCBWrData 宽度口径后，再决定是否将规范基线 SLLC 升级为 128 B/周期 |
 
 ## 3. 旧文档修正表
 

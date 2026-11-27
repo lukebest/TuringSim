@@ -78,6 +78,8 @@ class AiCore : public fabric::TlmEndpoint, public ICoreNode {
         std::deque<MemOp> storeQ;      // MTE3 output waiting for store-buffer room
         std::size_t tilesDone = 0;
         bool ended = false;
+        bool overheadStarted = false;
+        bool overheadDone = false;
     };
 
     class DfwTicker : public fabric::Clocked {
@@ -114,6 +116,7 @@ class AiCore : public fabric::TlmEndpoint, public ICoreNode {
     std::optional<Running> run_;
     int l1Free_, l0abFree_, l0cFree_;
     bool mte1Busy_ = false, cubeBusy_ = false, vecBusy_ = false, mte3Busy_ = false;
+    bool issueWakeScheduled_ = false;
     int eventsPending_ = 0;
     bool pumping_ = false;
     std::vector<BlockTrace> trace_;

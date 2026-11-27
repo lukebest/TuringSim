@@ -58,6 +58,11 @@ std::map<std::string, Setter> setters() {
     m["sllc_cross_sio_delay"] = i(&SllcConfig::sllcCrossSioDelay);
     m["sioe_to_sllc_delay"] = i(&SllcConfig::sioeToSllcDelay);
     m["sync_lat"] = i(&SllcConfig::syncLat);
+    m["ring2sllc_delay"] = i(&SllcConfig::ring2sllcDelay);
+    m["sllc2ring_delay"] = i(&SllcConfig::sllc2ringDelay);
+    m["sioe_sync_lat"] = i(&SllcConfig::sioeSyncLat);
+    m["decoder_delay"] = i(&SllcConfig::decoderDelay);
+    m["tx_buf_delay"] = i(&SllcConfig::txBufDelay);
     m["tx_pld_bits"] = i(&SllcConfig::txPldBits);
     m["tx_pld_dat_mix_enable"] = b(&SllcConfig::txPldDatMixEnable);
     m["sub_channel_cnt"] = [](SllcConfig &c, const std::string &v, const std::string &x) {
@@ -124,6 +129,11 @@ void SllcConfig::validate(const std::string &origin) const {
     if (sllcCrossSioDelay < 0) fail("sllc_cross_sio_delay must be >= 0");
     if (sioeToSllcDelay < 0) fail("sioe_to_sllc_delay must be >= 0");
     if (syncLat < 0) fail("sync_lat must be >= 0");
+    if (ring2sllcDelay < 0) fail("ring2sllc_delay must be >= 0");
+    if (sllc2ringDelay < 0) fail("sllc2ring_delay must be >= 0");
+    if (sioeSyncLat < 0) fail("sioe_sync_lat must be >= 0");
+    if (decoderDelay < 0) fail("decoder_delay must be >= 0");
+    if (txBufDelay < 0) fail("tx_buf_delay must be >= 0");
     if (txPldBits < 1) fail("tx_pld_bits must be >= 1");
     for (int ch = 0; ch < kChannelCount; ch++) {
         const std::string n = kChanKey[ch];

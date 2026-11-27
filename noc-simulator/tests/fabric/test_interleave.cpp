@@ -339,3 +339,63 @@ TEST(intlv_188ha_esl_anchors) {
     CHECK_EQ(cqs.size(), std::size_t(4));
     CHECK_EQ(ios.size(), std::size_t(2));
 }
+
+TEST(intlv_12top_msd_multiwindow_and_tables) {
+    // Spec 09 §2-§5: 3 MSD windows (sizeMsb 37/35/35), chip_addr_offset,
+    // external ha_table_file, anchor 0x90c0000000, af01 423,360 distribution.
+    const auto specParams = MemParams::load(std::string(MEMSIM_DATA_DIR) + "/dv200_12top_daw.cfg");
+    const Interleaver spec(specParams, 188);
+    CHECK_EQ(spec.config().msdWindows.size(), std::size_t(3));
+    CHECK_EQ(spec.config().msdWindows[0].sizeMsb, 37);
+    CHECK_EQ(spec.config().msdWindows[1].sizeMsb, 35);
+    CHECK_EQ(spec.config().msdWindows[2].sizeMsb, 35);
+    CHECK_EQ(spec.config().msdWindows[0].lowBits, 23);
+    CHECK_EQ(spec.config().msdWindows[1].lowBits, 21);
+    CHECK_EQ(spec.config().msdWindows[2].lowBits, 21);
+
+    // D14: mixing single-window msd_size_msb with multi-window keys must fail.
+    MemParams bad = specParams;
+    bad.set("msd_size_msb", "37");
+    CHECK_THROWS(InterleaveConfig::from(bad, 188));
+
+    // Anchor 0x90c0000000 (09 §7): linear=0x10c0000000, perm=0x860009f, haId=141,
+    // dmc=283, COC set=28, channel=0.
+    const std::uint64_t anchor = 0x90C0000000ULL;
+    CHECK_EQ(spec.linearize(anchor), 0x10C0000000ULL);
+    const DawResult a = spec.daw(anchor);
+    CHECK_EQ(a.perm, 0x860009FULL);
+    CHECK_EQ(a.haId, 141);
+    CHECK_EQ(a.dmcChannel, 283);
+    CHECK_EQ(a.cocLocalSetId, 28);
+    CHECK_EQ(a.ioPortId, 0);
+
+    // Window 2 anchor: 0x9D9D70000 -> HA 47.
+    CHECK_EQ(spec.daw(0x9D9D70000ULL).haId, 47);
+
+    // Window 1 (base 0xC000000000) maps into linear 0x1000.
+    CHECK_EQ(spec.linearize(0xC000001000ULL), 0x1000ULL);
+
+    // External ha_table_file must match embedded 188-HA tables entry-by-entry.
+    const auto embParams = MemParams::load(std::string(MEMSIM_DATA_DIR) + "/dv200_2bot_188ha_daw.cfg");
+    const Interleaver emb(embParams, 188);
+    for (int i = 0; i < 4096; ++i) {
+        const std::uint64_t pa = anchor + static_cast<std::uint64_t>(i) * 512ULL;
+        const DawResult ds = spec.daw(pa), de = emb.daw(pa);
+        CHECK_EQ(ds.haId, de.haId);
+        CHECK_EQ(ds.partitionId, de.partitionId);
+        CHECK_EQ(ds.ioPortId, de.ioPortId);
+        CHECK_EQ(ds.cobSuperPipeId, de.cobSuperPipeId);
+        CHECK_EQ(ds.cobRingPortIdx, de.cobRingPortIdx);
+    }
+
+    // af01 423,360 addresses (stride 512B from 0x90c0000000):
+    // per HHA in [2251, 2252], per DMC in [1125, 1126].
+    std::vector<int> haCnt(188, 0), dmcCnt(376, 0);
+    for (std::uint64_t i = 0; i < 423360ULL; ++i) {
+        const DawResult d = spec.daw(anchor + i * 512ULL);
+        haCnt[static_cast<std::size_t>(d.haId)]++;
+        dmcCnt[static_cast<std::size_t>(d.dmcChannel)]++;
+    }
+    for (int c : haCnt) CHECK(c >= 2251 && c <= 2252);
+    for (int c : dmcCnt) CHECK(c >= 1125 && c <= 1126);
+}

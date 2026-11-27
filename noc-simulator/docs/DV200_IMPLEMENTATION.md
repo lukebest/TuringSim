@@ -222,7 +222,7 @@ HomeAgent and HBM. The NoC side only includes `memsim/api/`
 Each mechanism is active only if its `Mechanisms` switch is on **and** the
 port / ring configuration enables it, so the default reproduces the export.
 `system.cfg: mechanisms <spec>` and `FabricProtocol mechanisms=<spec>` accept
-`all`, `none`, names (`itag,etag,l1Swap,l2Swap,cbusy,leafTag,flowCtrl`) and
+`all`, `none`, names (`itag,etag,l1Swap,l2Swap,cbusy,leafTag,flowCtrl,uturn,detour`) and
 `-name`.
 
 | Mechanism | Implementation | Reference behaviour kept |
@@ -234,12 +234,17 @@ port / ring configuration enables it, so the default reproduces the export.
 | cbusy | `policies/Cbusy.h` | eject window (level 3 bottom / 2 top) on DAT/RSP, RSP takes the max over DAT sub-networks, buffer occupancy thresholds; marks only, written to `Transaction::cbusy` |
 | leaf tags | `policies/LeafTag.h` | static placeholder slots for COC (top) / D2U (IO) with `reservedChangeRingSlot`; dynamic tags from the injection failure rate |
 | flow control | `policies/FlowCtrl.h` | static token bucket from `flowCtrl_En`, `flowCtrl_Static_CS`, `flowCtrl_Static_Rate`, `flowCtrl_Credit`; bypassed in swap states |
+| U-turn | `Ring::uturnCs`, `RingNet::tryUTurn` | `UturnConnect CS k` stations swap CC/CW flits after non-swap ejection failure (`canUturn`, max 3 swaps per flit, never swaps reserved slots); NI on a U-turn CS is rejected |
+| V-detour | `MultiRing::genVringDetour`, `Bridge::startNext`, `detour.cfg` | PG-partner D2D trigger with per-channel WRR (`d2d_sllc_pg_detour_{ha2ha,ha2top,3dio}_pct`) routing via H-rings 8/9 (forward) and 11/10 (reverse), `vring_detour_3dio_map`, `Transaction::vringDetour` cross-die flag |
+| Special routing | `RingParams::specialRouting`, `MultiRing::specialRoutes` | per-ring `Special_Routing CS s d dir` overrides `routeDir`; multi-ring `SpecialRoute ch src dst Choice n ...` overrides computed routes (`Choice 0` = unreachable) |
 
 Not implemented (unused in the export, or not specified well enough to
-reproduce): U-turn, Push, change-ring slot lists, DMT split / multicast,
-`directConnect`, `ubDynRouting`, `splitBufMix`, the adaptive (feedback) part
-of flow control, the global FlowControlUnit. Configuration keys that would
-enable them are rejected at load time, never silently ignored.
+reproduce): Push (`pushEn` / push keys), 16-port D2U export (10 D2U ports
+exported per bottom die vs spec 16, open item O13), change-ring slot lists,
+DMT split / multicast, `directConnect`, `ubDynRouting`, `splitBufMix`, the
+adaptive (feedback) part of flow control, the global FlowControlUnit.
+Configuration keys that would enable them are rejected at load time, never
+silently ignored.
 
 Engine-specific rule: `outputBufferDepth` must be >= 2. With depth 1 the
 merge round robin flips its direction every idle cycle, and on a ring with
@@ -273,15 +278,29 @@ ejects (found by `tests/fabric/test_mechanisms.cpp`).
   modelled.
 * D2D / D2U / STARS ports: in the 1-bottom (`data/dv200/system.cfg`) system,
   D2D / D2U / STARS ports exist with their NIs and get sink endpoints. In the
-  2-bottom + 12-top (`data/dv200_2bot/system.cfg`) system, die0 and die7 are
-  joined by 28 `type=sllc` D2D SLLC links (`SllcLink`, configured by
-  `parameter_base/sllc_d2d.cfg`: symmetric 2-port `DieLink` + `Clocked` with
-  per-(channel, sub) rx/tx buffers, SIO remote credits, fixed pipeline latency
-  `sllcToSioe + crossSio + sioeToSllc + sync`, and per-PHY-cycle `txPLD`
+  2-bottom + 12-top (`data/dv200_2bot/system.cfg` and the spec baseline
+  `data/dv200_12top/system.cfg`) systems, die0 and die7 are joined by 28
+  `type=sllc` D2D SLLC links (`SllcLink`, configured by
+  `parameter_base/sllc_d2d.cfg` for legacy 13-cycle or
+  `data/dv200_12top/sllc_d2d_12top.cfg` for spec 19-cycle latency with 64 B
+  DAT flits: `ring2sllc + sllc2ring + sllcToSioe + crossSio + sioeToSllc +
+  sync + sioe_sync_lat + decoder + tx_buf`, and per-PHY-cycle `txPLD`
   bit-budget packing). D2D NIXbar, `T3_SLLC` encoding/compression, cbusy and
   srcfc_dfw on SLLC are not modelled yet. The 4 PG D2D ports per bottom die
-  (die0 `0x00/0x08/0x10/0x18`, die7 `0x04/0x0c/0x14/0x1c`), D2U and STARS
-  remain unconnected and get sink endpoints.
+  (die0 `0x00/0x08/0x10/0x18`, die7 `0x04/0x0c/0x14/0x1c`), D2U (10 exported
+  ports/bottom die vs spec 16, O13) and STARS remain unconnected and get sink
+  endpoints.
+* Spec baseline config set (`data/dv200_12top/`): pairs `system.cfg` (14 dies,
+  64 B bottom/top DAT via `bottom_ncbwr_flit_bytes 0`, 96 3DIO, 28 SLLC,
+  `detour detour.cfg`, `mechanisms all`) with `memory-simulator/data/dv200_12top_{daw,daw_tables,hha,l2buffer,hbm,coc}.cfg`
+  and `core-simulator/data/dv200_12top_aicore.cfg`. Run via
+  `experiments/dv200_12top_af01_spec/run.sh [--half]` and checked against
+  `docs/external_impl/10_verification.md` by `tools/spec_check.py`. The
+  existing trace-alignment configs (`data/dv200_2bot/system_188ha.cfg`,
+  `sllc_d2d_af01.cfg`, `dv200_2bot_188ha_daw.cfg`, `experiments/dv200_af01_trace/`)
+  are kept unchanged alongside it (O16).
+* Time unit: `fabric::Tick` is 1 ps (`kPsPerNs = 1000`, `periodFromGHz =
+  llround(1e3 / ghz)`, D17).
 * Device-side credits of a normal NI are 2 (bridge output queue).
 
 ## 7. Usage
@@ -337,7 +356,7 @@ code changes.
 
 ## 8. Tests
 
-`cmake --build build && ./build/fabric_tests` (76 tests, ~3 min):
+`cmake --build build && ./build/fabric_tests` (154 tests):
 
 * topology counts of the export, ring latency totals, route reachability and
   structure, port-config validation;

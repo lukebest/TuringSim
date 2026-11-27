@@ -117,8 +117,11 @@ IDmc &HomeAgent::dmcOf(std::uint64_t line) {
 // ------------------------------------------------------------- rx
 
 bool HomeAgent::canAccept(const fabric::Transaction &t) {
-    if ((t.channel != Channel::REQ && t.channel != Channel::SNP) || static_cast<int>(rx_.size()) < cfg_.rxReqDepth)
-        return true;
+    if (t.channel != Channel::REQ && t.channel != Channel::SNP) return true;
+    const int rxCap = cfg_.ingressBufDepth > 0 ? std::min(cfg_.rxReqDepth, cfg_.ingressBufDepth) : cfg_.rxReqDepth;
+    const bool rxOk = static_cast<int>(rx_.size()) < rxCap;
+    const bool datOk = cfg_.datBufSize <= 0 || static_cast<int>(reqs_.size()) < cfg_.datBufSize;
+    if (rxOk && datOk) return true;
     ctr_.rxFull++;
     // RetryMany (hha_core.cpp:17422): a requester refused at least
     // p_retry_many_cnt_threshold times for p_retry_many_timeout_cycle_threshold
@@ -179,6 +182,7 @@ void HomeAgent::requestIn(const TxnPtr &t, Tick now) {
     r.lineB = r.addr / lineBytes();
     r.lineE = (r.addr + std::max<std::uint32_t>(r.size, 1) + lineBytes() - 1) / lineBytes();
     r.arrived = now;
+    r.rxReady = cfg_.reqLatRingToRx > 1 ? now + static_cast<Tick>(cfg_.reqLatRingToRx - 1) * period_ : now;
     switch (r.kind) {
     case Kind::Read:
         ctr_.readsIn++;
@@ -193,7 +197,7 @@ void HomeAgent::requestIn(const TxnPtr &t, Tick now) {
     refused_.erase(r.src);
     rx_.push_back(r.id);
     reqs_.emplace(r.id, r);
-    kick(now);
+    kick(r.rxReady);
 }
 
 void HomeAgent::proxyForward(const TxnPtr &t, const std::shared_ptr<ReqInfo> &info, Kind kind, Tick now) {
@@ -260,7 +264,7 @@ void HomeAgent::writeDataIn(const TxnPtr &t, Tick now) {
     const std::uint64_t id = it->second;
     waitData_.erase(it);
     Req &r = reqs_.at(id);
-    const Tick base = edge(now) + period_; // rx DAT buffer
+    const Tick base = edge(now) + static_cast<Tick>(1 + cfg_.datLatRingToRx + cfg_.txLatDirectL2) * period_; // rx DAT buffer
     if (r.kind == Kind::Write) {
         r.ready = base;
         writeL2(id);
@@ -288,6 +292,11 @@ void HomeAgent::pump(Cycle c) {
 
     // 1. rx REQ buffer -> protocol queue (p_ingress_queue_num per cycle).
     for (int n = 0; n < cfg_.ingressQueues && !rx_.empty(); n++) {
+        const Tick rdy = reqs_.at(rx_.front()).rxReady;
+        if (rdy >= c * period_) {
+            kick(rdy);
+            break;
+        }
         if (pq_.full()) {
             ctr_.pqFull++;
             break;
@@ -297,7 +306,7 @@ void HomeAgent::pump(Cycle c) {
         pq_.push(reqs_.at(id).pipe, id);
     }
     ctr_.pqPeak = std::max<std::int64_t>(ctr_.pqPeak, pq_.peak());
-    if (!rx_.empty() && !pq_.full()) again = true;
+    if (!rx_.empty() && !pq_.full() && reqs_.at(rx_.front()).rxReady < c * period_) again = true;
 
     // 2. Each pipeline starts at most one request per cycle.
     for (int p = 0; p < cfg_.pipelines; p++) {
@@ -309,6 +318,9 @@ void HomeAgent::pump(Cycle c) {
         }
         const std::uint64_t id = q.front();
         Req &r = reqs_.at(id);
+        if (cfg_.missBufCapacity > 0 && r.kind == Kind::Read && missInFlight_ >= cfg_.missBufCapacity) {
+            continue;
+        }
         if (const std::uint64_t owner = lock_.conflict(r.lineB, r.lineE)) {
             // Same line in flight: park on the owner, keep the queue slot.
             q.pop_front();
@@ -330,19 +342,20 @@ void HomeAgent::pump(Cycle c) {
         dispatch(r, c);
         again = again || !q.empty();
     }
-    if (!rx_.empty() && !pq_.full()) again = true;
+    if (!rx_.empty() && !pq_.full() && reqs_.at(rx_.front()).rxReady < c * period_) again = true;
     if (again) kick(c * period_);
 }
 
 void HomeAgent::dispatch(Req &r, Cycle c) {
-    const Tick at = (c + cfg_.tagLatency) * period_;
+    const int pipeLat = cfg_.pipelineDepth + cfg_.pipeline2Delay;
+    const Tick at = (c + cfg_.tagLatency + pipeLat + cfg_.txLatDirectL2) * period_;
     if (r.kind == Kind::Read) {
         fetch(r.id, at, cfg_.l2AllocOnReadMiss, true, &HomeAgent::readReady);
         return;
     }
     // Writes and atomics need a merge buffer entry before DBIDResp.
     if (mergeWait_.empty() && !merge_.full()) {
-        grantMerge(r, c * period_);
+        grantMerge(r, (c + pipeLat) * period_);
     } else {
         ctr_.mergeFull++;
         mergeWait_.push_back(r.id);
@@ -358,7 +371,7 @@ void HomeAgent::grantMerge(Req &r, Tick when) {
         if (early != earlyWriteData_.end()) {
             const Tick arr = early->second;
             earlyWriteData_.erase(early);
-            r.ready = std::max(when, edge(arr) + period_);
+            r.ready = std::max(when, edge(arr) + static_cast<Tick>(1 + cfg_.datLatRingToRx + cfg_.txLatDirectL2) * period_);
             writeL2(r.id);
             return;
         }
@@ -367,7 +380,10 @@ void HomeAgent::grantMerge(Req &r, Tick when) {
     }
     waitData_.emplace(key, r.id);
     const Opcode op = (cfg_.strictOrderEn && r.kind == Kind::Write) ? endpoints::CompDBIDResp : endpoints::DBIDResp;
-    sendRsp(r, op, when);
+    Tick rspAt = when;
+    if (cfg_.strictOrderEn && r.kind == Kind::Write && (cfg_.txLatDirectL2 > 0 || cfg_.datLatRingToRx > 0))
+        rspAt += static_cast<Tick>(cfg_.txLatDirectL2 + 1 + cfg_.datLatRingToRx) * period_;
+    sendRsp(r, op, rspAt);
 }
 
 void HomeAgent::fetch(std::uint64_t id, Tick when, bool fill, bool readHits, Next next) {
@@ -396,6 +412,10 @@ void HomeAgent::fetch(std::uint64_t id, Tick when, bool fill, bool readHits, Nex
                           });
     }
     (anyMiss ? ctr_.tagMiss : ctr_.tagHit)++;
+    if (anyMiss && !r.holdsMissBuf) {
+        r.holdsMissBuf = true;
+        missInFlight_++;
+    }
     if (readHits && hitBytes) {
         r.pending++;
         l2Read(r.addr, hitBytes, when, [this, id, next](Tick at) { accessDone(id, at, next); });
@@ -486,6 +506,11 @@ void HomeAgent::writeDone(std::uint64_t id) {
 }
 
 void HomeAgent::finish(std::uint64_t id) {
+    auto it = reqs_.find(id);
+    if (it != reqs_.end() && it->second.holdsMissBuf) {
+        missInFlight_--;
+        it->second.holdsMissBuf = false;
+    }
     std::vector<std::uint64_t> waiters = lock_.release(id);
     // Parked requests re-enter the head of their pipeline in arrival order.
     for (auto it = waiters.rbegin(); it != waiters.rend(); ++it) pq_.fifo(reqs_.at(*it).pipe).push_front(*it);

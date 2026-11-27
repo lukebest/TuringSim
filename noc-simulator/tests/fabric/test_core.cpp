@@ -572,3 +572,27 @@ TEST(core_protocol_shipped_files) {
     std::cout << "   gemm_small on 20 cores: " << r.stats.get("simulatedNs") << " ns, cube utilization "
               << r.stats.get("cubeUtilization") << std::endl;
 }
+
+TEST(core_12top_calibration_knobs) {
+    // Verify issue_interval_cycles, overhead_cycles, and port_select=rr.
+    const std::string wl = "microbench id=0 kernel=nz a=0x100000 c=0x200000 req=256 stride=1024 "
+                           "rd_tile=4096 wr_tile=4096 rd=4096 wr=4096 loop=1 block_dim=1 block_offset=1 out=write";
+    auto base = runSpec("cores=1 memNs=20", wl, "", ring::Mechanisms::none());
+    auto paced = runSpec("cores=1 memNs=20", wl, "issue_interval_cycles=8", ring::Mechanisms::none());
+    auto over = runSpec("cores=1 memNs=20", wl, "overhead_cycles=1000", ring::Mechanisms::none());
+    auto rr = runSpec("cores=1 memNs=20", wl, "port_select=rr", ring::Mechanisms::none());
+    CHECK(base.drained && paced.drained && over.drained && rr.drained);
+    CHECK_EQ(base.stats.get("bytesRead"), base.stats.get("bytesReadExpected"));
+    CHECK_EQ(paced.stats.get("bytesRead"), paced.stats.get("bytesReadExpected"));
+    CHECK_EQ(over.stats.get("bytesRead"), over.stats.get("bytesReadExpected"));
+    CHECK_EQ(rr.stats.get("bytesRead"), rr.stats.get("bytesReadExpected"));
+    // issue_interval_cycles=8 stretches execution over unlimited issue.
+    CHECK(paced.stats.get("simulatedNs") > base.stats.get("simulatedNs") + 50.0);
+    // overhead_cycles=1000 @ 1.5 GHz adds ~666.7 ns to block duration.
+    const double deltaNs = over.stats.get("simulatedNs") - base.stats.get("simulatedNs");
+    CHECK(deltaNs >= 650.0 && deltaNs <= 690.0);
+    // Stride 1024 B (= 2 x 512 B burst) pins addr-select to port 0 only; rr splits 50/50!
+    CHECK(base.stats.get("requestsPort0") > 0 && base.stats.get("requestsPort1") == 0.0);
+    CHECK(rr.stats.get("requestsPort0") > 0 && rr.stats.get("requestsPort1") > 0);
+    CHECK(std::abs(rr.stats.get("requestsPort0") - rr.stats.get("requestsPort1")) <= 1.0);
+}

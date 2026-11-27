@@ -18,7 +18,7 @@ L2Buffer::L2Buffer(const L2BufferConfig &cfg, fabric::SimKernel &k, L2BufferCoun
       map_(cfg.bankGroups, cfg.banksPerGroup, cfg.bankLog, cfg.bankHash, cfg.l2BufNum, cfg.intlvLog),
       sched_(cfg.bankGroups, cfg.banksPerGroup, cfg.bankBusyCycles, cfg.bankConflict, cfg.bankStrategy),
       txns_(cfg.mixQueue), merge_(cfg.mergeBuffer),
-      pipes_(static_cast<std::size_t>(cfg.bankGroups), l2b::ReadPipe(cfg.pipeDepth, cfg.corrBuf)) {}
+      pipes_(static_cast<std::size_t>(cfg.bankGroups), l2b::ReadPipe(cfg.pipeDepth * cfg.rdLinkCnt, cfg.corrBuf)) {}
 
 // ------------------------------------------------------------- HHA side
 
@@ -96,16 +96,20 @@ void L2Buffer::tick(Cycle c) {
 // ------------------------------------------------------------- tx
 
 void L2Buffer::txData(Cycle c) {
-    // One bus_width flit per cycle towards the HHA.
-    if (txDat_.empty() || txDat_.front().from > c) return;
-    TxData &d = txDat_.front();
-    ctr_.txDatFlits++;
-    txDatFlits_--;
-    if (--d.flits > 0) return;
-    const std::uint64_t id = d.txn;
-    txDat_.pop_front();
-    Txn &t = txns_.at(id);
-    if (--t.unitsLeft == 0) complete(id, (c + 1) * period_);
+    // Up to txDatFlitsPerCycle() bus_width flits per cycle towards the HHA
+    // (1 by default; rd_link_cnt * sub_port_cnt_list[DAT] when dat_sub_port_en=1).
+    int budget = cfg_.txDatFlitsPerCycle();
+    while (budget > 0 && !txDat_.empty() && txDat_.front().from <= c) {
+        TxData &d = txDat_.front();
+        ctr_.txDatFlits++;
+        txDatFlits_--;
+        budget--;
+        if (--d.flits > 0) continue;
+        const std::uint64_t id = d.txn;
+        txDat_.pop_front();
+        Txn &t = txns_.at(id);
+        if (--t.unitsLeft == 0) complete(id, (c + 1) * period_);
+    }
 }
 
 void L2Buffer::txResponse(Cycle c) {
@@ -140,15 +144,17 @@ void L2Buffer::rxSnoops(Cycle c) {
         snpFifo_.push_back(rxSnp_.front().second);
         rxSnp_.pop_front();
     }
-    // The HHA sends one SNP per cycle when it holds a credit.
-    if (hhaSnp_.empty() || hhaSnp_.front().from > c) return;
-    if (static_cast<int>(rxSnp_.size()) >= cfg_.snpDatCredits()) {
-        ctr_.snpNoCreditCycles++;
-        return;
+    // The HHA sends up to rd_link_cnt SNPs per cycle when it holds credits.
+    for (int link = 0; link < cfg_.rdLinkCnt; link++) {
+        if (hhaSnp_.empty() || hhaSnp_.front().from > c) break;
+        if (static_cast<int>(rxSnp_.size()) >= cfg_.snpDatCredits()) {
+            ctr_.snpNoCreditCycles++;
+            break;
+        }
+        ctr_.rxSnp++;
+        rxSnp_.push_back({c + 1 + cfg_.rxAsyncLat, hhaSnp_.front()});
+        hhaSnp_.pop_front();
     }
-    ctr_.rxSnp++;
-    rxSnp_.push_back({c + 1 + cfg_.rxAsyncLat, hhaSnp_.front()});
-    hhaSnp_.pop_front();
 }
 
 void L2Buffer::rxData(Cycle c) {
@@ -241,20 +247,20 @@ void L2Buffer::writesToMerge(Cycle c) {
 
 void L2Buffer::snoopsToTxns(Cycle c) {
     (void)c;
-    // One SNP per cycle from the SNP FIFO into a transaction.
-    if (!snpFifo_.empty()) {
+    // Up to rd_link_cnt SNPs per cycle from the SNP FIFO into transactions.
+    for (int link = 0; link < cfg_.rdLinkCnt && !snpFifo_.empty(); link++) {
         if (txns_.full()) {
             ctr_.txnFull++;
-        } else {
-            Chunk ch = snpFifo_.front();
-            snpFifo_.pop_front();
-            const std::uint64_t line = ch.addr / cfg_.maxReqBytes;
-            merge_.close(line); // later writes of the line must not merge past this read
-            Txn &t = txns_.create(true, line);
-            t.joins.push_back(ch.join);
-            unitsFor(t, ch.addr, ch.bytes);
-            rdWait_.push_back(t.id);
+            break;
         }
+        Chunk ch = snpFifo_.front();
+        snpFifo_.pop_front();
+        const std::uint64_t line = ch.addr / cfg_.maxReqBytes;
+        merge_.close(line); // later writes of the line must not merge past this read
+        Txn &t = txns_.create(true, line);
+        t.joins.push_back(ch.join);
+        unitsFor(t, ch.addr, ch.bytes);
+        rdWait_.push_back(t.id);
     }
     const std::size_t window = cfg_.rdBuf > 0 ? static_cast<std::size_t>(cfg_.rdBuf) : static_cast<std::size_t>(cfg_.mixQueue);
     while (!rdWait_.empty() && rdBuf_.size() < window) {
@@ -316,7 +322,7 @@ void L2Buffer::schedule(Cycle c) {
         }
     }
 
-    // schdSram: per group one read and one write.
+    // schdSram: per group up to rd_link_cnt reads and 1 write per cycle.
     struct Issued {
         std::uint64_t txn;
         std::uint64_t unit;
@@ -325,30 +331,39 @@ void L2Buffer::schedule(Cycle c) {
     for (int g = 0; g < groups; g++) {
         const auto gi = static_cast<std::size_t>(g);
         if (rd[gi].empty() && wr[gi].empty()) continue;
-        const l2b::BankScheduler::Pick pk = sched_.pick(g, c, rdIds[gi], wrIds[gi]);
-        if (pk.readBankFail) ctr_.rdBankDispatchFail++;
-        if (pk.writeBankFail) ctr_.wrBankDispatchFail++;
-        if (pk.read >= 0) {
-            const Cand &cd = rd[gi][static_cast<std::size_t>(pk.read)];
-            Txn &t = txns_.at(cd.txn);
-            const l2b::Unit u = t.pending[cd.unit];
-            sched_.issue(u.bank, c);
-            // Read data leaves after l2_pipe_depth only; bank_frequency_ratio is
-            // the dispatch conflict window (sched_.issue), not an access latency
-            // (answers 一.2).
-            pipes_[gi].issue(u.addr, cd.txn, u.bytes, c + cfg_.pipeDepth);
-            ctr_.rdBankSucc++;
-            rdIssued.push_back({cd.txn, u.addr});
-        }
-        if (pk.write >= 0) {
-            const Cand &cd = wr[gi][static_cast<std::size_t>(pk.write)];
-            Txn &t = txns_.at(cd.txn);
-            const l2b::Unit u = t.pending[cd.unit];
-            sched_.issue(u.bank, c);
-            pipes_[gi].invalidate(u.addr);
-            ctr_.wrBankSucc++;
-            wrDone_.push_back({c + sched_.busyCycles(), cd.txn});
-            wrIssued.push_back({cd.txn, u.addr});
+        for (int slot = 0; slot < cfg_.rdLinkCnt; slot++) {
+            const bool doWrite = (slot == 0);
+            if (rd[gi].empty() && (!doWrite || wr[gi].empty())) break;
+            if (slot > 0 && pipes_[gi].full()) break;
+            static const std::vector<BankId> kNoWrites;
+            const l2b::BankScheduler::Pick pk = sched_.pick(g, c, rdIds[gi], doWrite ? wrIds[gi] : kNoWrites);
+            if (slot == 0) {
+                if (pk.readBankFail) ctr_.rdBankDispatchFail++;
+                if (pk.writeBankFail) ctr_.wrBankDispatchFail++;
+            }
+            if (pk.read >= 0) {
+                const auto ri = static_cast<std::size_t>(pk.read);
+                const Cand cd = rd[gi][ri];
+                Txn &t = txns_.at(cd.txn);
+                const l2b::Unit u = t.pending[cd.unit];
+                sched_.issue(u.bank, c);
+                pipes_[gi].issue(u.addr, cd.txn, u.bytes, c + cfg_.pipeDepth);
+                ctr_.rdBankSucc++;
+                rdIssued.push_back({cd.txn, u.addr});
+                rd[gi].erase(rd[gi].begin() + static_cast<std::ptrdiff_t>(ri));
+                rdIds[gi].erase(rdIds[gi].begin() + static_cast<std::ptrdiff_t>(ri));
+            }
+            if (doWrite && pk.write >= 0) {
+                const Cand &cd = wr[gi][static_cast<std::size_t>(pk.write)];
+                Txn &t = txns_.at(cd.txn);
+                const l2b::Unit u = t.pending[cd.unit];
+                sched_.issue(u.bank, c);
+                pipes_[gi].invalidate(u.addr);
+                ctr_.wrBankSucc++;
+                wrDone_.push_back({c + sched_.busyCycles(), cd.txn});
+                wrIssued.push_back({cd.txn, u.addr});
+            }
+            if (pk.read < 0) break;
         }
     }
     // Remove the issued units (indices are stale after the first erase).
@@ -377,27 +392,29 @@ void L2Buffer::bankWritesDone(Cycle c) {
 }
 
 void L2Buffer::pipesToTx(Cycle c) {
-    // Data leaving a pipe moves to the tx DAT buffer (one entry per group and
-    // cycle); a full buffer keeps it in the pipe, which stops new bank reads.
+    // Data leaving a pipe moves to the tx DAT buffer (up to rd_link_cnt entries
+    // per group and cycle); a full buffer keeps it in the pipe, which stops new bank reads.
     for (l2b::ReadPipe &p : pipes_) {
-        l2b::ReadPipe::Entry *e = p.ready(c);
-        if (!e) continue;
-        int flits = 0;
-        for (const auto &tb : e->txns)
-            flits += static_cast<int>((tb.second + cfg_.busBytes() - 1) / cfg_.busBytes());
-        if (txDatFlits_ + flits > cfg_.txDatBuf && txDatFlits_ > 0) {
-            ctr_.txDatBufFull++;
-            continue;
+        for (int slot = 0; slot < cfg_.rdLinkCnt; slot++) {
+            l2b::ReadPipe::Entry *e = p.ready(c);
+            if (!e) break;
+            int flits = 0;
+            for (const auto &tb : e->txns)
+                flits += static_cast<int>((tb.second + cfg_.busBytes() - 1) / cfg_.busBytes());
+            if (txDatFlits_ + flits > cfg_.txDatBuf && txDatFlits_ > 0) {
+                ctr_.txDatBufFull++;
+                break;
+            }
+            for (const auto &tb : e->txns) {
+                TxData d;
+                d.txn = tb.first;
+                d.flits = static_cast<int>((tb.second + cfg_.busBytes() - 1) / cfg_.busBytes());
+                d.from = c + cfg_.datLat;
+                txDat_.push_back(d);
+            }
+            txDatFlits_ += flits;
+            p.pop();
         }
-        for (const auto &tb : e->txns) {
-            TxData d;
-            d.txn = tb.first;
-            d.flits = static_cast<int>((tb.second + cfg_.busBytes() - 1) / cfg_.busBytes());
-            d.from = c + cfg_.datLat;
-            txDat_.push_back(d);
-        }
-        txDatFlits_ += flits;
-        p.pop();
     }
 }
 

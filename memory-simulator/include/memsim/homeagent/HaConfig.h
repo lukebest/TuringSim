@@ -69,6 +69,17 @@ struct HaConfig {
     bool strictOrderEn = false;        // p_strict_order_en
     bool d2dUseSnpChannel = true;      // p_d2d_use_snp_channel
 
+    // Spec 06 §3.3-3.4 fixed-stage latencies (HHA cycles, default 0 = legacy)
+    // and optional buffer capacity caps (0 = unlimited).
+    int reqLatRingToRx = 0;            // p_req_lat_ring_to_rxReqBuf (spec 9)
+    int datLatRingToRx = 0;            // p_dat_lat_ring_to_rxDatBuf (spec 2)
+    int pipelineDepth = 0;             // p_pipelineDepth (spec 5)
+    int pipeline2Delay = 0;            // p_pipeline2_delay (spec 12)
+    int txLatDirectL2 = 0;             // p_tx_lat_direct_l2 (spec 5)
+    int ingressBufDepth = 0;           // p_ingress_buf_depth (spec 31; 0 = unlimited)
+    int missBufCapacity = 0;           // p_miss_buf_capacity (spec 88; 0 = unlimited)
+    int datBufSize = 0;                // p_datbuf_size (spec 256; 0 = unlimited)
+
     std::uint32_t sectorBytes() const { return cachelineBytes / static_cast<std::uint32_t>(sectors); }
     std::uint32_t dmcBytesPerCycle() const { return dmcBusBits / 8; }
     // Total DMCs of the HA (pipelines * p_dmc_cnt_per_pipe, at least 1).

@@ -44,6 +44,8 @@ inline std::uint64_t deinterleaveAddr(std::uint64_t pa, std::uint64_t ways, int 
 struct DawResult {
     int haId = 0;            // home HHA (index into the sorted HA ports)
     int haPipId = 0;         // DMC / pipe the DAW picks (symIdDMC)
+    int dmcChannel = 0;      // global DMC channel (haId * dmcPerHha + symIdDMC)
+    std::uint64_t perm = 0;  // permuted address (mode 4)
     int symIdDMC = 0, symIdBA = 0, asymId = 0;
     int partitionId = 0;     // HA partition (0..15)
     int cobSuperPipeId = 0;  // COC super pipe (0..7)
@@ -80,11 +82,25 @@ class Interleaver {
         return ch;
     }
 
-    // DAW. Throws std::out_of_range for an address outside the MSD window.
+    // DAW. Throws std::out_of_range for an address outside the MSD window(s).
     DawResult daw(std::uint64_t pa) const;
 
-    std::uint64_t linearize(std::uint64_t pa) const {
-        return pa >= msdWindowBase_ ? (pa - msdWindowBase_) : pa;
+    // Linearizes `pa` using chip_addr_offset and the matching MSD window.
+    std::uint64_t linearize(std::uint64_t pa) const;
+
+    // Optional external 188-HA tables (empty when not configured via ha_table_file).
+    const std::vector<std::uint32_t> &die7ProxyForDie0Ha() const;
+    const std::vector<std::uint32_t> &haPortsDie0() const;
+    const std::vector<std::uint32_t> &haPortsDie1() const;
+
+    // Bit-exact L2Buf peekAddrBank (09 §6.2, TL2Buf.cpp:2472-2505).
+    static int peekAddrBank(std::uint64_t addr) {
+        const std::uint64_t x = ((addr >> 10) << 3) | ((addr >> 6) & 0x7ULL);
+        const int pq = static_cast<int>((addr >> 9) & 1ULL);
+        int b0 = 0, b1 = 0;
+        for (int i = 0; i <= 10; i += 2) b0 ^= static_cast<int>((x >> i) & 1ULL);
+        for (int i = 1; i <= 11; i += 2) b1 ^= static_cast<int>((x >> i) & 1ULL);
+        return (pq << 2) | (b0 | (b1 << 1));
     }
 
     // HHA protocol queue (= DMC channel, 1:1 in the reference): (pa>>9) % pipes

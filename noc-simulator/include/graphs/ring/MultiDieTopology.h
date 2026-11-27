@@ -36,6 +36,18 @@ struct LinkDef {
     std::optional<std::uint32_t> ioPort;
 };
 
+// Optional V-ring PG SLLC detour configuration (loaded via `detour <file>` in
+// system.cfg; mirrors ESL bottom_daw.cfg detour keys).
+struct DetourConfig {
+    std::array<bool, kChannelCount> enabled{{false, false, false, false}};
+    std::array<int, kChannelCount> ha2haPct{{0, 0, 0, 0}};
+    std::array<int, kChannelCount> ha2topPct{{0, 0, 0, 0}};
+    std::array<int, kChannelCount> io3dPct{{0, 0, 0, 0}};
+    std::map<std::uint32_t, std::uint32_t> vringDetour3dioMap;
+
+    static DetourConfig load(const std::string &path);
+};
+
 // System description file (data/<system>/system.cfg):
 //   die   <id> <name> <manyring.csv> <noc GHz> <flit bytes> <dv200|any> [top]
 //   link  <name> <dieA> <portA[,portA2..]> <dieB> <portB[,portB2..]> [io=<port>] [type=3dio|sllc]
@@ -58,8 +70,13 @@ class MultiDieTopology {
     std::string dio3dPath; // empty = built-in defaults
     sllc::SllcConfig sllc;
     std::string sllcPath; // empty = built-in defaults
+    DetourConfig detour;
+    std::string detourPath; // empty = disabled
     std::map<std::string, fabric::Role> roles;
     std::string mechanisms = "all";
+    // Minimum DAT flit width (bytes) for NCBWrData on bottom dies (0 = use die flitBytes).
+    // Default 128 preserves ESL trace alignment; 12top spec sets 0 (512-bit = 64 B).
+    int bottomNcbwrFlitBytes = 128;
 
     const DieDef &die(int id) const;
     int dieIndex(int id) const;

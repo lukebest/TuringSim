@@ -29,6 +29,12 @@ struct CoreConfig {
     std::uint64_t bootProbeAddr = 0; // optional pre-kernel para-fetch physical address
     std::uint64_t interleave = 512; // used by the driver for the AddressMap
 
+    // Spec 07 / O11 calibration knobs (defaults preserve legacy behavior).
+    int issueIntervalCycles = 0;   // issue_interval_cycles: min AIC cycles between REQs (0 = unlimited)
+    int overheadCycles = 0;        // overhead_cycles: fixed per-block overhead in AIC cycles (0 = none)
+    enum class PortSelect { Addr, RR };
+    PortSelect portSelect = PortSelect::Addr; // port_select: addr | rr
+
     // cbusy based read throttling (BIF_REV_LIMIT). Waterlines in 64B units,
     // one per cbusy level 0..3.
     bool cbusyEn = false;

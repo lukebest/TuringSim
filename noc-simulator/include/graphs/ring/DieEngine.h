@@ -8,6 +8,7 @@
 #include "graphs/ring/RingNet.h"
 #include <map>
 #include <memory>
+#include <set>
 #include <vector>
 
 namespace ring {
@@ -60,6 +61,10 @@ class DieEngine : public fabric::Clocked {
         return ring >= 0 && ring < static_cast<int>(disabledD2dMask_.size()) &&
                ((disabledD2dMask_[ring] >> cs) & 1ull) != 0;
     }
+    bool hasPgPartner(std::uint32_t port) const;
+    std::uint32_t detourD2dPort(std::uint32_t srcPort, std::uint32_t origD2dPort, int nextDie, int ch) const;
+    std::uint32_t detour3dioPort(std::uint32_t srcPort, std::uint32_t orig3dioPort, const fabric::GlobalPortId &dst,
+                                 int nextDie, int ch) const;
     void collect(fabric::Stats &s, const std::string &prefix) const;
     void resetStats();
     void setFlitTrace(fabric::FlitTrace *t);
@@ -79,6 +84,7 @@ class DieEngine : public fabric::Clocked {
     std::map<std::uint32_t, int> gatewayPeerDie_;
     // Per ring CS bitmask of unconnected (PG) D2D_SLLC bridges.
     std::vector<std::uint64_t> disabledD2dMask_;
+    std::set<std::uint32_t> disabledD2dPorts_;
     void buildNets();
     void buildRbrgs();
     void buildBridges();

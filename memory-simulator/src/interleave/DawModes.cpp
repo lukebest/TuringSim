@@ -27,7 +27,10 @@ constexpr int kHaToPartition188[188] = {
 
 // IO port, COC super pipe / ring port / local pipe from the HA's partition (doc 3.4 step 9).
 void coc(const InterleaveConfig &c, DawResult &d) {
-    if (c.usePortPartitionMap && c.hhaNum == 188 && d.haId >= 0 && d.haId < 188) {
+    if (!c.haToPartition.empty() && d.haId >= 0 && d.haId < static_cast<int>(c.haToPartition.size())) {
+        d.partitionId = c.haToPartition[static_cast<std::size_t>(d.haId)];
+        d.ioPortId = (d.partitionId < 8) ? 1 : 0;
+    } else if (c.usePortPartitionMap && c.hhaNum == 188 && d.haId >= 0 && d.haId < 188) {
         d.partitionId = kHaToPartition188[d.haId];
         d.ioPortId = (d.partitionId < 8) ? 1 : 0;
     } else {
@@ -43,13 +46,14 @@ void coc(const InterleaveConfig &c, DawResult &d) {
 
 } // namespace
 
-DawResult dawMode4(const InterleaveConfig &c, std::uint64_t pa) {
+DawResult dawMode4(const InterleaveConfig &c, std::uint64_t pa, int lowBitsOverride) {
     const std::uint64_t a = pa >> c.intlvLog;
-    const int lb = c.lowBits();
+    const int lb = lowBitsOverride >= 0 ? lowBitsOverride : c.lowBits();
     const std::uint64_t low = a & lowMask(lb), high = lb >= 64 ? 0 : a >> lb;
     const std::uint64_t p = c.ipoly.permute(low) | (lb >= 64 ? 0 : high << lb);
     const std::uint64_t mod = c.modBits == 0 ? p : ((p & lowMask(lb)) >> c.modBits) | (high << (lb - c.modBits));
     DawResult d;
+    d.perm = p;
     d.asymId = static_cast<int>(mod % static_cast<std::uint64_t>(c.nWays));
     if (c.memDieNum == 2 && c.localHaBits >= 1) {
         const int homeMemDie = static_cast<int>(p & 1ULL);
@@ -63,6 +67,7 @@ DawResult dawMode4(const InterleaveConfig &c, std::uint64_t pa) {
     d.symIdDMC = static_cast<int>((p >> c.localHaBits) & lowMask(c.dmcBits));
     d.symIdBA = static_cast<int>((p >> (c.localHaBits + c.dmcBits)) & lowMask(c.baBits));
     d.haPipId = d.symIdDMC;
+    d.dmcChannel = d.haId * c.dmcPerHha + d.symIdDMC;
     coc(c, d);
     return d;
 }
@@ -80,6 +85,7 @@ DawResult dawMode1(const InterleaveConfig &c, std::uint64_t a) {
     d.symIdDMC = d.haPipId;
     const int perDie = c.hhaNum; // hhaCntPerDie
     d.haId = (multiWay + partition * perDie / (c.partitionNum << 1)) % c.hhaNum;
+    d.dmcChannel = d.haId * c.dmcPerHha + d.symIdDMC;
     d.asymId = multiWay;
     // TOP die: 3DIO a[14]^a[24]^a[29]; COC pipe {15,25,30},{16,26,31}; bank a[28]
     d.ioPortId = bit(a, 14) ^ bit(a, 24) ^ bit(a, 29);
@@ -100,6 +106,7 @@ DawResult dawMode3(const InterleaveConfig &c, std::uint64_t pa) {
     const std::uint64_t r = x >> 32;
     d.haPipId = static_cast<int>(r & 1);
     d.symIdDMC = static_cast<int>((r >> 1) & 1);
+    d.dmcChannel = d.haId * c.dmcPerHha + d.symIdDMC;
     d.symIdBA = static_cast<int>(((r >> 2) & 1) << 2); // only the cobLocalBankId bit is drawn
     coc(c, d);
     return d;

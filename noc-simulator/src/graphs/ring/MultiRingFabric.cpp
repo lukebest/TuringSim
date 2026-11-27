@@ -35,6 +35,7 @@ MultiRingFabric::MultiRingFabric(std::shared_ptr<const MultiDieTopology> topo, M
         }
         for (auto &b : de->bridges()) {
             if (b->dev.deviceKind != DeviceKind::D2D || b->gateway()) continue;
+            de->disabledD2dPorts_.insert(b->dev.portId);
             for (auto &leg : b->dev.legs) {
                 const NiAddr &a = leg[fabric::idx(fabric::Channel::REQ)];
                 de->disabledD2dMask_[a.ring] |= 1ull << a.cs;

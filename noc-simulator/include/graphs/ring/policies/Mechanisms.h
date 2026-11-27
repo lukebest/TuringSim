@@ -18,10 +18,12 @@ struct Mechanisms {
     bool cbusy = true;    // congestion marking            (policies/Cbusy.h)
     bool leafTag = true;  // static / dynamic leaf tags    (policies/LeafTag.h)
     bool flowCtrl = true; // static token-bucket injection (policies/FlowCtrl.h)
+    bool uturn = true;    // UturnConnect CC/CW slot swap  (RingNet::tryUTurn)
+    bool detour = true;   // V-ring PG SLLC detour         (Bridge / MultiRing)
 
     static Mechanisms none() {
         Mechanisms m;
-        m.itag = m.etag = m.l1Swap = m.l2Swap = m.cbusy = m.leafTag = m.flowCtrl = false;
+        m.itag = m.etag = m.l1Swap = m.l2Swap = m.cbusy = m.leafTag = m.flowCtrl = m.uturn = m.detour = false;
         return m;
     }
     // "itag,etag,-l2Swap" style list: names switch on, "-name" switches off,

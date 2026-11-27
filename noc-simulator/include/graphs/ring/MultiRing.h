@@ -33,6 +33,7 @@ struct Route {
     std::vector<std::vector<RouteNode>> paths;
     std::vector<int> priDist, secDist;
     int selectId = 0;
+    int vringDetourIdx = -1; // index into paths for V-ring PG SLLC detour, or -1
 };
 
 // One ConnectDev line: a device and its NI(s). nis[k][ch] is the NI of
@@ -84,6 +85,8 @@ class MultiRing {
     // Ports whose config enables ha_special_routing on any channel (the
     // targets of sllc_special_routing).
     std::vector<std::uint32_t> specialHaPorts;
+    // Per-channel SpecialRoute overrides keyed by (srcPort<<32)|tgtPort.
+    std::array<std::unordered_map<std::uint64_t, Route>, kChannelCount> specialRoutes;
 
     bool isH(int r) const { return r < hRingCnt; }
     bool isV(int r) const { return r >= hRingCnt; }
@@ -121,6 +124,8 @@ class MultiRing {
     void gen1Hop(Channel ch, RouteNode s, RouteNode t, Route &r) const;
     void gen2Hop(Channel ch, std::uint32_t srcId, std::uint32_t tgtId, RouteNode s, RouteNode t,
                  Route &r) const;
+    void genVringDetour(Channel ch, std::uint32_t srcId, std::uint32_t tgtId, RouteNode s, RouteNode t,
+                        Route &r) const;
     const RingParams &rp(int ring, Channel ch) const { return rings[ring][fabric::idx(ch)]; }
     std::vector<RouteNode> nodesOf(std::uint32_t port, Channel ch) const;
 };

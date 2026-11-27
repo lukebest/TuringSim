@@ -198,7 +198,7 @@ void Dmc::tick(Cycle c) {
             if (writes) {
                 banks_.write(b.dram.bank, c);
             } else {
-                const Tick at = banks_.read(b.dram.bank, c) * period_;
+                const Tick at = (banks_.read(b.dram.bank, c) + cfg_.tCmdPhy + cfg_.tDatPhy) * period_;
                 const DmcReqPtr r = b.req;
                 inFlight_++;
                 k_.scheduleAt(at, [this, r, at] {

@@ -87,6 +87,7 @@ class RingNet {
     // statistics
     std::uint64_t ejectFailures = 0, ejections = 0, injections = 0;
     std::uint64_t leafSet = 0, leafCleared = 0, l2Marked = 0;
+    std::uint64_t uturnSwaps = 0, uturnFlits = 0;
     std::int64_t staticSlots = 0; // permanent leaf-tag placeholder flits
 
   private:
@@ -96,6 +97,8 @@ class RingNet {
     bool awake_ = true;
 
     void evaluateCs(CrossStation &c, std::int64_t now);
+    static bool canUTurn(const Flit *f);
+    void tryUTurn(CrossStation &c);
     bool isTgtCs(Flit *f, CrossStation &c, bool &initTgt);
     void wayToLocal(CrossStation &c, int dir, std::int64_t now);
     void itagProcess(CrossStation &c, int dir, std::int64_t now);

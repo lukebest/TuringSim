@@ -31,11 +31,11 @@ struct Req : TlmEndpoint {
     std::vector<TxnPtr> got;
     std::map<std::uint64_t, std::shared_ptr<endpoints::ReqInfo>> writes;
     void onReceive(TxnPtr t, Tick now) override {
-        if (t->opcode == endpoints::DBIDResp) {
+        if (t->opcode == endpoints::DBIDResp || t->opcode == endpoints::CompDBIDResp) {
             auto info = writes.at(t->tag);
             auto d = endpoints::makeTxn(Channel::DAT, endpoints::NCBWrData, id(), t->src, t->tag, info->size, info);
             submit(std::move(d), now);
-            return;
+            if (t->opcode == endpoints::DBIDResp) return;
         }
         got.push_back(std::move(t));
     }
@@ -414,4 +414,57 @@ TEST(ha_protocol_shipped_file) {
     CHECK_EQ(r.stats.get("bytesRead"), r.stats.get("bytesReadExpected"));
     CHECK(r.stats.get("haL2bRdBankSucc") > 0);
     CHECK(r.stats.get("haHbmRd") > 0);
+}
+
+TEST(ha_12top_spec_calibration) {
+    // Calibrated 12top HHA + L2Buffer + HBM: idle read hit = 48 +/- 1 HHA cycles,
+    // idle write completion (CompDBIDResp) = 34 +/- 1 HHA cycles.
+    const std::string mem = MEMSIM_DATA_DIR;
+    MemParams p = MemParams::load(mem + "/dv200_12top_hha.cfg");
+    const MemParams l2p = MemParams::load(mem + "/dv200_12top_l2buffer.cfg");
+    const MemParams hbmp = MemParams::load(mem + "/dv200_12top_hbm.cfg");
+    for (const auto &kv : l2p.values()) p.set("l2b." + kv.first, kv.second);
+    for (const auto &kv : hbmp.values()) p.set("hbm." + kv.first, kv.second);
+    std::string flat;
+    for (const auto &kv : p.values()) flat += kv.first + "=" + kv.second + " ";
+
+    auto measure = [&](bool ha) {
+        Rig r(1, ha, ha ? flat : "");
+        const GlobalPortId h = r.mems[0];
+        // 1. Write 256B -> warms L2 and gives write CompDBIDResp latency.
+        r.reqs[0]->send(endpoints::WriteNoSnp, h, 1, 0x2000, 256, 0);
+        // 2. Read 256B hit at t=2000 ns -> gives read hit latency.
+        r.reqs[0]->send(endpoints::ReadNoSnp, h, 2, 0x2000, 256, nsToTicks(2000));
+        CHECK(r.run());
+        // With strictOrderEn=1 on HA, WriteNoSnp returns CompDBIDResp into got[0],
+        // ReadNoSnp returns CompData into got[1]. For 0-ns ref memory, DBIDResp triggers
+        // NCBWrData -> Comp into got[0] (adds extra fabric RTT, so measure read hit vs ref
+        // and write vs single-trip ref read).
+        CHECK_EQ(r.reqs[0]->got.size(), std::size_t(2));
+        return std::make_pair(ticksToNs(r.reqs[0]->got[0]->delivered),
+                              ticksToNs(r.reqs[0]->got[1]->delivered) - 2000.0);
+    };
+    const auto ref = measure(false);
+    const auto spec = measure(true);
+    const double rdHitCyc = (spec.second - ref.second) * 1.8;
+    // CompDBIDResp is a single REQ->RSP round-trip like a 0-ns read (ref.second minus 3 extra DAT flits).
+    // Measure exact 0-ns single-flit RTT with a 64B read on ref.
+    Rig ref64(1, false, "");
+    ref64.reqs[0]->send(endpoints::ReadNoSnp, ref64.mems[0], 1, 0x2000, 64, 0);
+    CHECK(ref64.run());
+    const double rtt1Flit = ticksToNs(ref64.reqs[0]->got[0]->delivered);
+    const double wrCyc = (spec.first - rtt1Flit) * 1.8;
+    std::cout << "   12top HA spec idle: read hit " << rdHitCyc << " cyc (target 48), write CompDBIDResp " << wrCyc
+              << " cyc (target 34)" << std::endl;
+    CHECK(rdHitCyc >= 47.0 && rdHitCyc <= 49.0);
+    CHECK(wrCyc >= 33.0 && wrCyc <= 35.0);
+
+    // Capacity caps (p_miss_buf_capacity / p_datbuf_size) drain cleanly without deadlock.
+    Rig capped(2, true, flat + " p_miss_buf_capacity=2 p_datbuf_size=4");
+    for (int i = 0; i < 16; i++)
+        capped.reqs[static_cast<std::size_t>(i % 2)]->send(endpoints::ReadNoSnp, capped.mems[0],
+                                                           static_cast<std::uint64_t>(i + 1),
+                                                           static_cast<std::uint64_t>(i) * 256ULL, 256, 0);
+    CHECK(capped.run());
+    CHECK_EQ(capped.received(), std::size_t(16));
 }

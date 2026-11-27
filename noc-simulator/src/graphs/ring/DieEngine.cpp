@@ -265,6 +265,66 @@ std::uint32_t DieEngine::localTarget(std::uint32_t srcPort, const fabric::Global
     return best->dev.portId;
 }
 
+bool DieEngine::hasPgPartner(std::uint32_t port) const {
+    if (disabledD2dPorts_.empty()) return false;
+    auto git = mr.groupOfPort.find(port);
+    if (git == mr.groupOfPort.end()) return false;
+    for (std::uint32_t member : mr.groups.at(git->second))
+        if (member != port && disabledD2dPorts_.count(member)) return true;
+    return false;
+}
+
+std::uint32_t DieEngine::detourD2dPort(std::uint32_t srcPort, std::uint32_t origD2dPort, int nextDie, int ch) const {
+    const DeviceAttach *origDev = mr.device(origD2dPort);
+    if (!origDev || origDev->legs.empty()) return origD2dPort;
+    const int origRing = origDev->legs[0][ch].ring;
+    if (origRing < 12 || origRing >= 28) return origD2dPort;
+    const int adjRing = origRing ^ 2; // adjacent V-ring in same vring_group_map group
+    const Channel c = static_cast<Channel>(ch);
+    const Bridge *best = nullptr;
+    int bestPri = std::numeric_limits<int>::max();
+    for (const Bridge *g : fabric.gateways(def.id, nextDie)) {
+        if (g->dev.deviceKind != DeviceKind::D2D || g->dev.legs.empty()) continue;
+        if (g->dev.legs[0][ch].ring != adjRing) continue;
+        const Route &r = mr.route(c, srcPort, g->dev.portId);
+        if (!r.reachable || r.vringDetourIdx < 0) continue;
+        const int pri = r.priDist[static_cast<std::size_t>(r.vringDetourIdx)];
+        if (pri < bestPri) {
+            bestPri = pri;
+            best = g;
+        }
+    }
+    return best ? best->dev.portId : origD2dPort;
+}
+
+std::uint32_t DieEngine::detour3dioPort(std::uint32_t srcPort, std::uint32_t orig3dioPort,
+                                        const fabric::GlobalPortId &dst, int nextDie, int ch) const {
+    const auto &mp = fabric.topology().detour.vringDetour3dioMap;
+    auto it = mp.find(orig3dioPort);
+    if (it == mp.end()) return orig3dioPort;
+    const std::uint32_t cand = it->second;
+    const Bridge *candGw = nullptr;
+    for (const Bridge *g : fabric.gateways(def.id, nextDie))
+        if (g->dev.portId == cand) {
+            candGw = g;
+            break;
+        }
+    if (!candGw || !candGw->gateway()) return orig3dioPort;
+    // Never divert onto a 3DIO link whose peer cannot reach `dst` (e.g. a COC IO port pinned to one link).
+    const Channel c = static_cast<Channel>(ch);
+    const fabric::DieLink *candLink = &candGw->gateway()->link();
+    bool peerReaches = false;
+    for (const Bridge *pg : fabric.gateways(nextDie, def.id)) {
+        if (&pg->gateway()->link() == candLink && pg->costTo(dst, c) >= 0) {
+            peerReaches = true;
+            break;
+        }
+    }
+    if (!peerReaches) return orig3dioPort;
+    const Route &r = mr.route(c, srcPort, cand);
+    return (r.reachable && r.vringDetourIdx >= 0) ? cand : orig3dioPort;
+}
+
 void DieEngine::expandTargets(Flit &f, int ringId) const {
     if (!f.txn || f.txn->dst.die == def.id) return;
     // Strip unconnected (PG) D2D_SLLC CSs on the final ring so portIdGroup
@@ -360,7 +420,8 @@ std::int64_t DieEngine::staticSlots() const {
 
 void DieEngine::collect(fabric::Stats &s, const std::string &pre) const {
     std::uint64_t inj = 0, ej = 0, ejFail = 0, itagI = 0, itagR = 0, itagC = 0, etagT = 0, etagG = 0, etagH = 0,
-                  etagTo = 0, l1E = 0, l1C = 0, l2E = 0, l2C = 0, cb = 0, fcB = 0, leafS = 0, leafC = 0, l2M = 0;
+                  etagTo = 0, l1E = 0, l1C = 0, l2E = 0, l2C = 0, cb = 0, fcB = 0, leafS = 0, leafC = 0, l2M = 0,
+                  uturnS = 0, uturnF = 0;
     std::uint64_t busy = 0, vbusy = 0, slots = 0;
     for (auto &ring : nets_)
         for (auto &ch : ring)
@@ -371,6 +432,8 @@ void DieEngine::collect(fabric::Stats &s, const std::string &pre) const {
                 leafS += n->leafSet;
                 leafC += n->leafCleared;
                 l2M += n->l2Marked;
+                uturnS += n->uturnSwaps;
+                uturnF += n->uturnFlits;
                 for (int c = 0; c < n->csCount(); c++) {
                     const CrossStation &x = n->cs(c);
                     itagI += x.itagIssued;
@@ -413,12 +476,18 @@ void DieEngine::collect(fabric::Stats &s, const std::string &pre) const {
     s.set(pre + "L2SwapMarkedFlits", static_cast<double>(l2M));
     s.set(pre + "CbusyMarks", static_cast<double>(cb));
     s.set(pre + "FlowCtrlBlocks", static_cast<double>(fcB));
+    std::uint64_t detourF = 0;
+    for (const auto &b : bridges_) detourF += b->detourFlits;
     s.set(pre + "LeafTagsSet", static_cast<double>(leafS));
     s.set(pre + "LeafTagsCleared", static_cast<double>(leafC));
+    s.set(pre + "UturnSwaps", static_cast<double>(uturnS));
+    s.set(pre + "UturnFlits", static_cast<double>(uturnF));
+    s.set(pre + "DetourFlits", static_cast<double>(detourF));
 }
 
 void DieEngine::resetStats() {
     cycles = 0;
+    for (auto &b : bridges_) b->detourFlits = 0;
     for (auto &ring : nets_)
         for (auto &ch : ring)
             for (auto &n : ch) {
@@ -428,6 +497,8 @@ void DieEngine::resetStats() {
                 n->leafSet = 0;
                 n->leafCleared = 0;
                 n->l2Marked = 0;
+                n->uturnSwaps = 0;
+                n->uturnFlits = 0;
                 for (int c = 0; c < n->csCount(); c++) {
                     CrossStation &x = n->cs(c);
                     x.itagIssued = 0;

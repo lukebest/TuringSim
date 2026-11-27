@@ -91,16 +91,57 @@ bool Bridge::startNext(int ch, int sub, std::int64_t) {
         t = stage_.take(static_cast<Channel>(ch), sub);
     }
     Active &a = active_[ch][sub];
+    a.useDetour = false;
     int rr = 0;
     a.localPort = die_.localTarget(dev.portId, t->dst, ch, rr);
+    const DetourConfig &dcfg = die_.fabric.topology().detour;
+    if (die_.mech.detour && !die_.def.topDie && dcfg.enabled[ch]) {
+        const bool crossing = t->dst.die != die_.def.id;
+        if (crossing && die_.mr.kindOf(a.localPort) == DeviceKind::D2D && die_.hasPgPartner(a.localPort)) {
+            int cat = -1;
+            int pct = 0;
+            if (dev.deviceKind == DeviceKind::HA) {
+                const bool dstTop = die_.fabric.topology().die(t->dst.die).topDie;
+                cat = dstTop ? 1 : 0;
+                pct = dstTop ? dcfg.ha2topPct[ch] : dcfg.ha2haPct[ch];
+            } else if (dev.deviceKind == DeviceKind::IO3D) {
+                cat = 2;
+                pct = dcfg.io3dPct[ch];
+            }
+            if (cat >= 0 && pct > 0) {
+                const int nextDie = die_.fabric.topology().nextHop(die_.def.id, t->dst.die);
+                const std::uint32_t dp = die_.detourD2dPort(dev.portId, a.localPort, nextDie, ch);
+                if (dp != a.localPort) {
+                    int &acc = detourAcc_[ch][sub][cat];
+                    acc += pct;
+                    if (acc >= 100) {
+                        acc -= 100;
+                        a.localPort = dp;
+                        a.useDetour = true;
+                        t->vringDetour = true;
+                    }
+                }
+            }
+        } else if (dev.deviceKind == DeviceKind::D2D && t->vringDetour) {
+            if (crossing && die_.mr.kindOf(a.localPort) == DeviceKind::IO3D) {
+                const int nextDie = die_.fabric.topology().nextHop(die_.def.id, t->dst.die);
+                const std::uint32_t dp = die_.detour3dioPort(dev.portId, a.localPort, t->dst, nextDie, ch);
+                if (dp != a.localPort) a.localPort = dp;
+            }
+            a.useDetour = true;
+        }
+    }
     a.route = &die_.mr.route(static_cast<Channel>(ch), dev.portId, a.localPort);
+    if (a.useDetour && a.route->vringDetourIdx < 0) a.useDetour = false;
     if (!a.route->reachable)
         throw std::runtime_error("no ring route on die " + std::to_string(die_.def.id) + " from port " +
                                  std::to_string(dev.portId) + " to port " + std::to_string(a.localPort) +
                                  " for " + fabric::channelName(static_cast<Channel>(ch)));
+    const int ncbwrFb = die_.fabric.topology().bottomNcbwrFlitBytes;
     const std::uint32_t fb =
-        (!die_.def.topDie && t->opcode == endpoints::NCBWrData)
-            ? std::max<std::uint32_t>(static_cast<std::uint32_t>(die_.def.flitBytes), 128u)
+        (!die_.def.topDie && t->opcode == endpoints::NCBWrData && ncbwrFb > 0)
+            ? std::max<std::uint32_t>(static_cast<std::uint32_t>(die_.def.flitBytes),
+                                       static_cast<std::uint32_t>(ncbwrFb))
             : static_cast<std::uint32_t>(die_.def.flitBytes);
     a.total = ch == fabric::idx(Channel::DAT) ? std::max<std::uint32_t>(1, (t->sizeBytes + fb - 1) / fb) : 1;
     a.next = 0;
@@ -117,6 +158,14 @@ int Bridge::pickNi(Flit *f, int ch, int sub) {
     const int legs = static_cast<int>(nis.size());
     if (legs == 1) return 0;
     const Route &r = *f->route;
+    if (die_.mech.detour && f->txn && f->txn->vringDetour && r.vringDetourIdx >= 0 &&
+        f->routeSelect == r.vringDetourIdx) {
+        const RouteNode &n = r.paths[static_cast<std::size_t>(r.vringDetourIdx)][0];
+        for (int j = 0; j < legs; j++) {
+            NetworkInterface *ni = nis[j][ch][sub];
+            if (n.ring == ni->net.ring && n.cs == ni->cs && n.slot == ni->slot) return j;
+        }
+    }
     std::array<int, 2> shortLen{{std::numeric_limits<int>::max(), std::numeric_limits<int>::max()}};
     int pathCnt = 0, preferred = -1;
     const bool transit = f->txn && f->txn->dst.die != die_.def.id;
@@ -124,6 +173,7 @@ int Bridge::pickNi(Flit *f, int ch, int sub) {
         NetworkInterface *ni = nis[j][ch][sub];
         bool match = false;
         for (std::size_t i = 0; i < r.paths.size(); i++) {
+            if (static_cast<int>(i) == r.vringDetourIdx) continue;
             const RouteNode &n = r.paths[i][0];
             const RouteNode &endNode = r.paths[i].back();
             if (transit && die_.isDisabledD2d(endNode.ring, endNode.cs)) continue;
@@ -159,6 +209,7 @@ int Bridge::pickNi(Flit *f, int ch, int sub) {
     NetworkInterface *cur = nis[pick][ch][sub];
     int best = std::numeric_limits<int>::max();
     for (std::size_t i = 0; i < r.paths.size(); i++) {
+        if (static_cast<int>(i) == r.vringDetourIdx) continue;
         const RouteNode &n = r.paths[i][0];
         const RouteNode &endNode = r.paths[i].back();
         if (transit && die_.isDisabledD2d(endNode.ring, endNode.cs)) continue;
@@ -180,7 +231,7 @@ void Bridge::inject(std::int64_t cycle) {
             f->seq = a.next;
             f->total = a.total;
             f->route = a.route;
-            f->routeSelect = a.route->selectId;
+            f->routeSelect = (a.useDetour && a.route->vringDetourIdx >= 0) ? a.route->vringDetourIdx : a.route->selectId;
             f->routerLevel = 0;
             f->localPort = a.localPort;
             f->dfwLevel = a.txn->dfwLevel;
@@ -191,6 +242,7 @@ void Bridge::inject(std::int64_t cycle) {
                 die_.pool.release(f);
                 continue;
             }
+            if (a.useDetour && a.route->vringDetourIdx >= 0) detourFlits++;
             if (fabric::FlitTrace *tr = die_.flitTrace()) {
                 f->flitId = tr->nextFlitId();
                 const fabric::Tick now = die_.now();

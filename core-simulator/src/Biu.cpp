@@ -48,7 +48,25 @@ int CbusyThrottle::limit(Tick now) {
 // ------------------------------------------------------------ Biu
 
 Biu::Biu(const CoreConfig &cfg, const AddressMap &amap, Tick corePeriod, CoreCounters &ctr)
-    : cfg_(cfg), amap_(amap), ctr_(ctr), throttle_(cfg, corePeriod, ctr) {}
+    : cfg_(cfg), amap_(amap), corePeriod_(corePeriod), ctr_(ctr), throttle_(cfg, corePeriod, ctr) {}
+
+std::size_t Biu::selectChannel(std::uint64_t addr) {
+    if (cfg_.portSelect == CoreConfig::PortSelect::RR) {
+        const std::size_t ch = rrChan_;
+        rrChan_ ^= 1;
+        return ch;
+    }
+    return (addr / cfg_.rdBursts.front()) & 1;
+}
+
+bool Biu::hasReadyRead(Tick now) const {
+    if (readQ_.empty() || readsInFlight_ >= cfg_.robDepth) return false;
+    const int units = static_cast<int>((readQ_.front().op.size + 63) / 64);
+    if (readOstd64B_ + units > cfg_.readOstd64B) return false;
+    if (cfg_.cbusyEn && readOstd64B_ > 0 && readOstd64B_ + units > const_cast<CbusyThrottle &>(throttle_).limit(now))
+        return false;
+    return true;
+}
 
 void Biu::bind(std::array<std::pair<std::size_t, const fabric::PortInfo *>, 2> chanPorts, Submit submit, Done done) {
     chan_ = chanPorts;
@@ -108,7 +126,7 @@ std::uint64_t Biu::emitRead(const MemOp &op, int units, Tick now) {
     const std::uint64_t tag = nextTag_++;
     Inflight f;
     f.op = op;
-    f.chan = channelOf(op.addr);
+    f.chan = selectChannel(op.addr);
     f.target = amap_.target(op.addr);
     f.created = now;
     f.units = units;
@@ -120,6 +138,7 @@ std::uint64_t Biu::emitRead(const MemOp &op, int units, Tick now) {
     info->addr = op.addr;
     f.info = info;
     submit_(request(tag, f, endpoints::ReadNoSnp), chan_[f.chan].first);
+    if (cfg_.issueIntervalCycles > 0) nextIssueTick_ = now + static_cast<Tick>(cfg_.issueIntervalCycles) * corePeriod_;
     (f.chan ? ctr_.requestsPort1 : ctr_.requestsPort0)++;
     readOstd64B_ += units;
     readsInFlight_++;
@@ -134,7 +153,7 @@ std::uint64_t Biu::emitWrite(const MemOp &op, Tick now, bool countStb) {
     const std::uint64_t tag = nextTag_++;
     Inflight f;
     f.op = op;
-    f.chan = channelOf(op.addr);
+    f.chan = selectChannel(op.addr);
     f.target = amap_.target(op.addr);
     f.created = now;
     f.units = 0;
@@ -149,6 +168,7 @@ std::uint64_t Biu::emitWrite(const MemOp &op, Tick now, bool countStb) {
                            : op.kind == MemOp::Kind::AtomicStore ? endpoints::AtomicStore
                                                                  : endpoints::AtomicLoad;
     submit_(request(tag, f, opcode), chan_[f.chan].first);
+    if (cfg_.issueIntervalCycles > 0) nextIssueTick_ = now + static_cast<Tick>(cfg_.issueIntervalCycles) * corePeriod_;
     (f.chan ? ctr_.requestsPort1 : ctr_.requestsPort0)++;
     if (countStb) {
         stbUsed_++;
@@ -164,6 +184,7 @@ std::uint64_t Biu::emitWrite(const MemOp &op, Tick now, bool countStb) {
 void Biu::issueReads(Tick now) {
     if (dfwParams_.enabled) return;
     while (!readQ_.empty()) {
+        if (!canIssueReq(now)) break;
         const MemOp &op = readQ_.front().op;
         const int units = static_cast<int>((op.size + 63) / 64);
         if (readsInFlight_ >= cfg_.robDepth) break;

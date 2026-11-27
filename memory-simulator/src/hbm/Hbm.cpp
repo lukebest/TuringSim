@@ -69,10 +69,14 @@ class Hbm::Channel final : public IDmc {
         r->last = std::max(r->last, axi_.r(at, cfg_.burstBytes()));
         if (--r->left == 0) finish(r, r->last);
     }
-    // Posted write: B one DMC cycle after the data is in the write queue.
+    // Posted write: B one DMC cycle after the data is in the write queue,
+    // or at least write_ack_latency_ns after issue when configured (spec 08).
     void writeTaken(const DmcReqPtr &r, Tick at) {
         r->left = 0;
-        finish(r, at + axi_.period());
+        Tick ack = at + axi_.period();
+        if (cfg_.writeAckLatencyNs > 0)
+            ack = std::max(ack, r->issued + fabric::nsToTicks(cfg_.writeAckLatencyNs));
+        finish(r, ack);
     }
 };
 

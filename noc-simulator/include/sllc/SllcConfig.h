@@ -30,11 +30,19 @@ struct SllcConfig {
     PerChannel remoteCredit{{64, 64, 64, 68}};
 
     // Fixed one-way pipeline latency stages (in PHY cycles):
-    //   sllc_to_sioe_delay + sllc_cross_sio_delay + sioe_to_sllc_delay + sync_lat
+    //   sllc2ring + sllcToSioe + sllcCrossSio + syncLat + sioeSyncLat +
+    //   sioeToSllc + decoder + ring2sllc + txBuf
+    // Extra 12top stages default to 0 so legacy sllc_d2d.cfg keeps 13 cycles;
+    // 12top spec sets 1+1+8+3+3+1+0+1+1 = 19 PHY cycles (05_3dio_sllc.md §3.3).
     int sllcToSioeDelay = 1;
     int sllcCrossSioDelay = 8;
     int sioeToSllcDelay = 1;
     int syncLat = 3;
+    int ring2sllcDelay = 0;
+    int sllc2ringDelay = 0;
+    int sioeSyncLat = 0;
+    int decoderDelay = 0;
+    int txBufDelay = 0;
 
     // Bandwidth budget per PHY cycle (in bits) and per-channel flit widths.
     int txPldBits = 769;
@@ -45,7 +53,10 @@ struct SllcConfig {
     static SllcConfig parse(const std::string &text, const std::string &origin);
     void validate(const std::string &origin) const;
 
-    int pipelineLatency() const { return sllcToSioeDelay + sllcCrossSioDelay + sioeToSllcDelay + syncLat; }
+    int pipelineLatency() const {
+        return sllc2ringDelay + sllcToSioeDelay + sllcCrossSioDelay + syncLat + sioeSyncLat +
+               sioeToSllcDelay + decoderDelay + ring2sllcDelay + txBufDelay;
+    }
     int transitCycles(Channel) const { return pipelineLatency() > 0 ? pipelineLatency() : 1; }
 };
 

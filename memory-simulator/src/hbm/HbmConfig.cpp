@@ -14,7 +14,8 @@ const std::set<std::string> kKeys = {
     "hbm_dmc_clk_frequency", "tDFI", "INTLV_LOG_SIZE", "PERFECT_DMC_EN", "ZHUQUE_ENABLE", "ZHUQUE_BA_MODE",
     "TDM_BYP", "TDM_IDLE_TH", "TDM_TH", "TDM_IDEL2BUSY_CH1_TH", "TDM_IDEL2BUSY_CH2_TH", "TDM_IDEL2BUSY_CH3_TH",
     "DDR_TYPE", "DMC_RATE", "NUM_CHANS", "TIMEOUT_PRI_RD", "TIMEOUT_PRI_WR", "JEDEC_DATA_BUS_BITS",
-    "DMC_DATA_BUS_BITS", "WCK2DFI_RATIO", "BL", "RL", "WL", "tRCD", "tRPpb", "tCCD_S", "tCCD_L", "tFAW", "tRAS",
+    "DMC_DATA_BUS_BITS", "WCK2DFI_RATIO", "BL", "RL", "WL", "tCMD_PHY", "tDAT_PHY", "write_ack_latency_ns",
+    "tRCD", "tRPpb", "tCCD_S", "tCCD_L", "tFAW", "tRAS",
     "tRRD_S", "tRRD_L", "tWR", "tRTP", "tWTR_S", "tWTR_L", "tRTW", "AREF_EN", "PBR_EN", "tREFI", "tRFC", "tRFCpb",
     "row_bytes", "banks_per_bg", "rd_queue_depth", "wr_queue_depth", "wr_drain_high", "wr_drain_low",
     "axi_bytes_per_cycle", "ctrl_latency", "deintlv_ways",
@@ -102,6 +103,11 @@ HbmConfig HbmConfig::from(const MemParams &p) {
     c.bl = intOf(p, "BL", c.bl, 1);
     c.rl = intOf(p, "RL", c.rl, 0);
     c.wl = intOf(p, "WL", c.wl, 0);
+    c.tCmdPhy = intOf(p, "tCMD_PHY", c.tCmdPhy, 0);
+    c.tDatPhy = intOf(p, "tDAT_PHY", c.tDatPhy, 0);
+    c.writeAckLatencyNs = p.num("write_ack_latency_ns", c.writeAckLatencyNs);
+    if (c.writeAckLatencyNs < 0)
+        throw std::runtime_error("hbm param 'write_ack_latency_ns' must not be negative");
     c.tRCD = intOf(p, "tRCD", c.tRCD, 0);
     c.tRPpb = intOf(p, "tRPpb", c.tRPpb, 0);
     c.tCCD_S = intOf(p, "tCCD_S", c.tCCD_S, 1);
