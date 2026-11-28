@@ -31,9 +31,9 @@ using fabric::Tick;
 class CoalesceBuffer final : public ICoalesceBuffer {
   public:
     CoalesceBuffer(const CocConfig &cfg, fabric::SimKernel &k, Host &host, CocCounters &ctr,
-                   std::shared_ptr<const Interleaver> intlv)
+                   std::shared_ptr<const Interleaver> intlv, int topDie)
         : cfg_(cfg), k_(k), host_(host), ctr_(ctr), period_(fabric::periodFromGHz(cfg.ghz)),
-          schd_(cfg.scheduleBuffer), lanes_(cfg.pipeLanes, cfg.interleaveBytes, std::move(intlv)),
+          schd_(cfg.scheduleBuffer), lanes_(cfg.pipeLanes, cfg.interleaveBytes, std::move(intlv), topDie),
           lock_(cfg.lockTable, cfg.cachelineBytes, cfg.sectorBytes(), cfg.maxCoalesce), txReq_(cfg.txReqBuffer),
           bypass_(cfg.bypassFifo), limiter_(cfg.rdReqLimit, cfg.rdReqLimitBytesPerCycle, cfg.rdReqLimitThreshold) {}
 
@@ -289,8 +289,8 @@ void CoalesceBuffer::retire(std::uint64_t downId, Tick now) {
 
 std::unique_ptr<ICoalesceBuffer> makeCoalesceBuffer(const CocConfig &cfg, fabric::SimKernel &k,
                                                     ICoalesceBuffer::Host &host, CocCounters &ctr,
-                                                    std::shared_ptr<const Interleaver> intlv) {
-    return std::make_unique<CoalesceBuffer>(cfg, k, host, ctr, std::move(intlv));
+                                                    std::shared_ptr<const Interleaver> intlv, int topDie) {
+    return std::make_unique<CoalesceBuffer>(cfg, k, host, ctr, std::move(intlv), topDie);
 }
 
 } // namespace memsim

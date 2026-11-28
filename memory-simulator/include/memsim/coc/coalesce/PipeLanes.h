@@ -18,8 +18,9 @@ class PipeLanes {
   public:
     static constexpr int kStages = 4;
 
-    PipeLanes(int lanes, std::uint32_t interleaveBytes, std::shared_ptr<const Interleaver> intlv = nullptr)
-        : next_(static_cast<std::size_t>(lanes), 0), intlv_(std::move(intlv)) {
+    PipeLanes(int lanes, std::uint32_t interleaveBytes, std::shared_ptr<const Interleaver> intlv = nullptr,
+              int topDie = -1)
+        : next_(static_cast<std::size_t>(lanes), 0), intlv_(std::move(intlv)), topDie_(topDie) {
         while ((1u << shift_) < interleaveBytes) shift_++;
         // doc 08 3.9: DAW cobLocalPipeId must stay below p_local_pipeline_cnt
         // (to be confirmed for io_port_idx >= 2); fail loudly, never truncate.
@@ -28,7 +29,11 @@ class PipeLanes {
                                      " but p_local_pipeline_cnt is " + std::to_string(lanes));
     }
     int laneOf(std::uint64_t addr) const {
-        if (intlv_) return intlv_->daw(addr).cobLocalPipeId;
+        if (intlv_) {
+            const int pipe = topDie_ >= 0 ? intlv_->daw(addr, topDie_).cobLocalPipeId
+                                          : intlv_->daw(addr).cobLocalPipeId;
+            return pipe;
+        }
         return static_cast<int>((addr >> shift_) & static_cast<std::uint64_t>(next_.size() - 1));
     }
     // Enter `lane` in cycle `c`; false if the lane already took a request then.
@@ -42,6 +47,7 @@ class PipeLanes {
     std::vector<fabric::Cycle> next_; // first cycle each lane is free again
     unsigned shift_ = 0;
     std::shared_ptr<const Interleaver> intlv_;
+    int topDie_ = -1;
 };
 
 } // namespace memsim

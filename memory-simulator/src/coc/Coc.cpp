@@ -49,8 +49,10 @@ ReqKind reqKind(CocKind k) {
 
 } // namespace
 
-Coc::Coc(std::string name, const CocConfig &cfg, std::uint32_t id, std::shared_ptr<const Interleaver> intlv)
-    : TlmEndpoint(std::move(name)), cfg_(cfg), intlv_(std::move(intlv)), id_(id), period_(fabric::periodFromGHz(cfg.ghz)) {}
+Coc::Coc(std::string name, const CocConfig &cfg, std::uint32_t id, std::shared_ptr<const Interleaver> intlv,
+         int topDie)
+    : TlmEndpoint(std::move(name)), cfg_(cfg), intlv_(std::move(intlv)), topDie_(topDie), id_(id),
+      period_(fabric::periodFromGHz(cfg.ghz)) {}
 
 void Coc::start() {
     ASSERT(ports_.size() == static_cast<std::size_t>(cfg_.ringPorts) + 1,
@@ -61,7 +63,8 @@ void Coc::start() {
     die_ = ports_[0]->info().id.die;
     for (fabric::NocPort *p : ports_)
         ASSERT(p->info().id.die == die_, name() << ": port " << p->info().name << " is not on die " << die_);
-    cb_ = makeCoalesceBuffer(cfg_, *kernel_, *this, ctr_, intlv_);
+    const int routeDie = topDie_ >= 0 ? topDie_ : die_;
+    cb_ = makeCoalesceBuffer(cfg_, *kernel_, *this, ctr_, intlv_, routeDie);
 }
 
 bool Coc::busy() const { return (cb_ && cb_->busy()) || !down_.empty() || pendingSends() > 0; }
@@ -319,11 +322,11 @@ void Coc::fromHome(const TxnPtr &t, Tick now) {
 // ------------------------------------------------------------- factory
 
 std::unique_ptr<fabric::Endpoint> createCocNode(const MemParams &params, std::uint32_t cocId, ICocNode **out,
-                                                std::shared_ptr<const Interleaver> intlv) {
+                                                std::shared_ptr<const Interleaver> intlv, int topDie) {
     const CocConfig cfg = CocConfig::from(params);
     if (intlv && intlv->granule() != cfg.interleaveBytes)
         throw std::runtime_error("coc param 'p_interleave_size' must equal the DAW interleave granule");
-    auto c = std::make_unique<Coc>("coc" + std::to_string(cocId), cfg, cocId, std::move(intlv));
+    auto c = std::make_unique<Coc>("coc" + std::to_string(cocId), cfg, cocId, std::move(intlv), topDie);
     if (out) *out = c.get();
     return c;
 }

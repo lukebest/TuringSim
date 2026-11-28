@@ -8,6 +8,7 @@
 #include "graphs/ring/LinkGateway.h"
 #include "graphs/ring/MultiDieTopology.h"
 #include "graphs/ring/policies/Mechanisms.h"
+#include <functional>
 #include <memory>
 #include <unordered_map>
 #include <vector>
@@ -39,6 +40,12 @@ class MultiRingFabric : public fabric::Fabric {
     const MultiDieTopology &topology() const { return *topo_; }
     const Mechanisms &mechanisms() const { return mech_; }
     GatewaySelect gatewaySelect() const { return gw_; }
+    // Top-die request -> local 3DIO. Returns false to keep the port hash.
+    // `link` is the index in link-definition order (local 3DIO 0..7);
+    // `member` is the port bit (0 = 0x40+2k, 1 = 0x41+2k).
+    using TopLinkSelect = std::function<bool(int topDie, std::uint64_t addr, int &link, int &member)>;
+    void setTopLinkSelect(TopLinkSelect fn) { topLinkSelect_ = std::move(fn); }
+    const TopLinkSelect &topLinkSelect() const { return topLinkSelect_; }
     DieEngine &die(int id);
     fabric::SimKernel &kernel() const { return *kernel_; }
     // Gateway bridges of die `d` whose link leads to die `next`.
@@ -61,6 +68,7 @@ class MultiRingFabric : public fabric::Fabric {
     std::shared_ptr<const MultiDieTopology> topo_;
     Mechanisms mech_;
     GatewaySelect gw_;
+    TopLinkSelect topLinkSelect_;
     FlitPool pool_;
     fabric::FlitTrace *flitTrace_ = nullptr;
     std::vector<std::unique_ptr<DieEngine>> dies_;

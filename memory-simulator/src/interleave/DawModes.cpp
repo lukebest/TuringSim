@@ -8,34 +8,41 @@ namespace {
 int bit(std::uint64_t a, int i) { return static_cast<int>((a >> i) & 1ULL); }
 std::uint64_t lowMask(int bits) { return bits >= 64 ? ~std::uint64_t(0) : (std::uint64_t(1) << bits) - 1; }
 
-// Exact 188-HA ha_id -> partition_id table from ESL export_dv200_12top_2bot
-// (daw.cfg portId_to_partition_map + cross-domain map; verified 1:1 against
-// trace/log/trace_af01/report.json.gz).
+// 188-HA ha_id -> partition. Both dies use ((port & 0xffff) - 0x200) / 6
+// (docs/external_impl/top_die_ha_3dio_mapping.md §2). Die7 matches die0;
+// it is not the ESL flit.csv cross-half column.
 constexpr int kHaToPartition188[188] = {
     // die0: ha_id 0..93 (ports 0x200..0x25f excluding 0x254, 0x255)
     0,  0,  0,  0,  0,  0,  1,  1,  1,  1,  1,  1,  2,  2,  2,  2,  2,  2,  3,  3,  3,  3,  3,  3,
     4,  4,  4,  4,  4,  4,  5,  5,  5,  5,  5,  5,  6,  6,  6,  6,  6,  6,  7,  7,  7,  7,  7,  7,
     8,  8,  8,  8,  8,  8,  9,  9,  9,  9,  9,  9,  10, 10, 10, 10, 10, 10, 11, 11, 11, 11, 11, 11,
     12, 12, 12, 12, 12, 12, 13, 13, 13, 13, 13, 13, 14, 14, 14, 14, 15, 15, 15, 15, 15, 15,
-    // die7: ha_id 94..187
-    14, 15, 15, 10, 14, 12, 15, 14, 14, 15, 14, 15, 12, 13, 13, 12, 13, 12, 15, 7,
-    13, 13, 12, 12, 11, 11, 10, 10, 11, 8,  11, 10, 10, 14, 11, 10, 9,  8,  8,  9,
-    9,  8,  11, 9,  8,  3,  8,  9,  6,  7,  7,  6,  6,  6,  13, 6,  7,  7,  7,  5,
-    6,  4,  5,  4,  5,  4,  4,  4,  5,  5,  5,  4,  2,  3,  2,  3,  2,  3,  3,  2,
-    3,  2,  9,  1,  2,  1,  0,  1,  0,  1,  1,  0,  0,  1,
+    // die7: ha_id 94..187, same local ports, same partitions
+    0,  0,  0,  0,  0,  0,  1,  1,  1,  1,  1,  1,  2,  2,  2,  2,  2,  2,  3,  3,  3,  3,  3,  3,
+    4,  4,  4,  4,  4,  4,  5,  5,  5,  5,  5,  5,  6,  6,  6,  6,  6,  6,  7,  7,  7,  7,  7,  7,
+    8,  8,  8,  8,  8,  8,  9,  9,  9,  9,  9,  9,  10, 10, 10, 10, 10, 10, 11, 11, 11, 11, 11, 11,
+    12, 12, 12, 12, 12, 12, 13, 13, 13, 13, 13, 13, 14, 14, 14, 14, 15, 15, 15, 15, 15, 15,
 };
 
-// IO port, COC super pipe / ring port / local pipe from the HA's partition (doc 3.4 step 9).
+// IO port, COC super pipe / ring port / local pipe from the HA's partition.
+// The mapped path is group A of top3dioRoute (doc top_die_ha_3dio_mapping.md §3).
+// daw(pa) stays on group A so trace columns match the ESL group-A view.
+// The unmapped fallback keeps ioPortId = partition & 1.
 void coc(const InterleaveConfig &c, DawResult &d) {
+    bool mapped = false;
     if (!c.haToPartition.empty() && d.haId >= 0 && d.haId < static_cast<int>(c.haToPartition.size())) {
         d.partitionId = c.haToPartition[static_cast<std::size_t>(d.haId)];
-        d.ioPortId = (d.partitionId < 8) ? 1 : 0;
+        mapped = true;
     } else if (c.usePortPartitionMap && c.hhaNum == 188 && d.haId >= 0 && d.haId < 188) {
         d.partitionId = kHaToPartition188[d.haId];
-        d.ioPortId = (d.partitionId < 8) ? 1 : 0;
+        mapped = true;
     } else {
         d.partitionId = d.haId % c.partitionNum;
         d.ioPortId = d.partitionId & 1;
+    }
+    if (mapped) {
+        applyTop3dio(c, d, false);
+        return;
     }
     const int p = d.partitionId % 8;
     d.cobSuperPipeId = (p % 2 == 0) ? (p / 2) : (7 - p / 2);

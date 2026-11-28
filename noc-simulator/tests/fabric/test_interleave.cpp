@@ -7,6 +7,7 @@
 #include "memsim/api/Interleave.h"
 #include "memsim/coc/coalesce/PipeLanes.h"
 #include "memsim/hbm/dmc/AddressMap.h"
+#include "memsim/interleave/DawModes.h"
 #include "memsim/interleave/InterleaveConfig.h"
 #include "memsim/l2buffer/l2b/BankMap.h"
 #include "test_main.h"
@@ -294,12 +295,14 @@ TEST(intlv_188ha_esl_anchors) {
     CHECK_EQ(hi.config().nWays, 47);
     CHECK_EQ(hi.config().lowBits(), 23);
 
+    // haId 141 is die7 local 47. Partition follows ((port & 0xffff) - 0x200) / 6,
+    // so it matches die0 local 47 (partition 7), not the old ESL cross-half column.
     const DawResult a0 = hi.daw(0x90C0000000ULL);
     CHECK_EQ(a0.haId, 141);
-    CHECK_EQ(a0.partitionId, 9);
-    CHECK_EQ(a0.ioPortId, 0);
-    CHECK_EQ(a0.cobSuperPipeId, 7);
-    CHECK_EQ(a0.cobRingPortIdx, 14);
+    CHECK_EQ(a0.partitionId, 7);
+    CHECK_EQ(a0.ioPortId, 1);
+    CHECK_EQ(a0.cobSuperPipeId, 4);
+    CHECK_EQ(a0.cobRingPortIdx, 9);
 
     CHECK_EQ(hi.daw(0x9C00000000ULL).haId, 56);
     CHECK_EQ(hi.daw(0x9C00000200ULL).haId, 152);
@@ -367,7 +370,10 @@ TEST(intlv_12top_msd_multiwindow_and_tables) {
     CHECK_EQ(a.haId, 141);
     CHECK_EQ(a.dmcChannel, 283);
     CHECK_EQ(a.cocLocalSetId, 28);
-    CHECK_EQ(a.ioPortId, 0);
+    CHECK_EQ(a.partitionId, 7);
+    CHECK_EQ(a.ioPortId, 1);
+    CHECK_EQ(a.cobSuperPipeId, 4);
+    CHECK_EQ(a.cobRingPortIdx, 9);
 
     // Window 2 anchor: 0x9D9D70000 -> HA 47.
     CHECK_EQ(spec.daw(0x9D9D70000ULL).haId, 47);
@@ -398,4 +404,71 @@ TEST(intlv_12top_msd_multiwindow_and_tables) {
     }
     for (int c : haCnt) CHECK(c >= 2251 && c <= 2252);
     for (int c : dmcCnt) CHECK(c >= 1125 && c <= 1126);
+}
+
+TEST(intlv_top_die_3dio_group) {
+    // docs/external_impl/top_die_ha_3dio_mapping.md §2 and §3.2.
+    const auto cfg = MemParams::load(std::string(MEMSIM_DATA_DIR) + "/dv200_12top_daw.cfg");
+    const Interleaver I(cfg, 188);
+    CHECK(I.config().top3dioRoute);
+    // group A idx/port, group B idx/port for partition 0..15
+    static const int kRoute[16][4] = {
+        {0, 1, 3, 0}, {7, 1, 4, 0}, {1, 1, 2, 0}, {6, 1, 5, 0}, {2, 1, 1, 0}, {5, 1, 6, 0},
+        {3, 1, 0, 0}, {4, 1, 7, 0}, {0, 0, 3, 1}, {7, 0, 4, 1}, {1, 0, 2, 1}, {6, 0, 5, 1},
+        {2, 0, 1, 1}, {5, 0, 6, 1}, {3, 0, 0, 1}, {4, 0, 7, 1},
+    };
+    for (int p = 0; p < 16; ++p) {
+        const memsim::intlv::Top3dioRoute a = memsim::intlv::top3dioRoute(p, false);
+        const memsim::intlv::Top3dioRoute b = memsim::intlv::top3dioRoute(p, true);
+        CHECK_EQ(a.local, kRoute[p][0]);
+        CHECK_EQ(a.port, kRoute[p][1]);
+        CHECK_EQ(b.local, kRoute[p][2]);
+        CHECK_EQ(b.port, kRoute[p][3]);
+    }
+    const auto &parts = I.config().haToPartition;
+    const auto &die0 = I.haPortsDie0();
+    const auto &die1 = I.haPortsDie1();
+    CHECK_EQ(parts.size(), std::size_t(188));
+    auto partOf = [](std::uint32_t port) { return static_cast<int>(((port & 0xffffu) - 0x200u) / 6u); };
+    for (int i = 0; i < 94; ++i) {
+        CHECK_EQ(parts[static_cast<std::size_t>(i)], partOf(die0[static_cast<std::size_t>(i)]));
+        CHECK_EQ(parts[static_cast<std::size_t>(94 + i)], partOf(die1[static_cast<std::size_t>(i)]));
+    }
+    std::uint64_t a4 = 0, a8 = 0;
+    for (std::uint64_t i = 0; i < 8192 && (a4 == 0 || a8 == 0); ++i) {
+        const std::uint64_t a = 0x90C0000000ULL + i * 512ULL;
+        const int p = I.daw(a).partitionId;
+        if (p == 4 && a4 == 0) a4 = a;
+        if (p == 8 && a8 == 0) a8 = a;
+    }
+    CHECK(a4 != 0);
+    CHECK(a8 != 0);
+    // Doc example 1: partition 4. Die 1 local 2 / port 1; die 4 local 1 / port 0.
+    const DawResult g1 = I.daw(a4, 1);
+    const DawResult g4 = I.daw(a4, 4);
+    CHECK_EQ(g1.partitionId, 4);
+    CHECK_EQ(g1.haId, g4.haId);
+    CHECK_EQ(g1.cobSuperPipeId, 2);
+    CHECK_EQ(g1.ioPortId, 1);
+    CHECK_EQ(g1.cobRingPortIdx, 5);
+    CHECK_EQ(g4.cobSuperPipeId, 1);
+    CHECK_EQ(g4.ioPortId, 0);
+    CHECK_EQ(g4.cobRingPortIdx, 2);
+    CHECK_EQ((g1.cobLocalPipeId >> 1) & 1, g1.ioPortId);
+    CHECK_EQ((g4.cobLocalPipeId >> 1) & 1, g4.ioPortId);
+    CHECK_EQ(g1.cobLocalPipeId & 1, g4.cobLocalPipeId & 1);
+    CHECK_EQ(I.daw(a4).cobSuperPipeId, g1.cobSuperPipeId);
+    CHECK_EQ(I.daw(a4, 8).ioPortId, g1.ioPortId);
+    CHECK_EQ(I.daw(a4, 11).cobSuperPipeId, g4.cobSuperPipeId);
+    CHECK_EQ(I.daw(a4, 11).ioPortId, g4.ioPortId);
+    // Doc example 2: partition 8 reuses local 0 on group A with the port bit flipped.
+    const DawResult h1 = I.daw(a8, 1);
+    const DawResult h4 = I.daw(a8, 4);
+    CHECK_EQ(h1.partitionId, 8);
+    CHECK_EQ(h1.cobSuperPipeId, 0);
+    CHECK_EQ(h1.ioPortId, 0);
+    CHECK_EQ(h1.cobRingPortIdx, 0);
+    CHECK_EQ(h4.cobSuperPipeId, 3);
+    CHECK_EQ(h4.ioPortId, 1);
+    CHECK_EQ(h4.cobRingPortIdx, 7);
 }

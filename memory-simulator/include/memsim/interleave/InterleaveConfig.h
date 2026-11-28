@@ -33,6 +33,8 @@ class InterleaveConfig {
     int partitionNum = 16;            // HApartitionNum
     int memDieNum = 1;                // mem_die_num: 1 (single bottom die) or 2 (die0 + die7)
     bool usePortPartitionMap = false; // port_partition_map: exact 188-HA ha_id -> partition_id table
+    bool top3dioRoute = false;        // top_3dio_route: partition -> 3DIO depends on the source top die
+    std::vector<int> top3dioGroupBDies; // top_3dio_group_b_dies: dies that use local^3 and a flipped port bit
     bool ipolyClip = false;           // ipoly_clip: mask IPoly bits >= lowBits instead of throwing
     int cocSetMode = 0;               // coc_set_interleave_mode: 0 (legacy XOR) or 5 (09 §5.3 matrix)
     std::uint64_t chipAddrOffset = 0; // chip_addr_offset: 0 (disabled) or power-of-two mask (0x10000000000)

@@ -317,14 +317,12 @@ top die 的 DAW 通过 `m_pRepresentBottomDieDaw` 读取 bottom 的 `m_hhaNum=18
 
 ```python
 haPort = bottomDaw.m_hhaPortList[haId]
+# 去掉 chip 前缀。die0 与 die7 同一本地 port 得到同一 partition，不看是否跨 half。
+partition = ((haPort & 0xffff) - 0x200) // 6
 
-# memDieIndex 是 top die 所属 half 的编号（die1-6 为 0，die8-13 为 1）
-# 跨 half：memDieIndex 与 homeMemDie 不同时，用 remote 映射
-if memDieIndex != home:
-    partition = portId_to_partition_map[ hha_home_remote_map_list[haPort] ]
-else:
-    partition = portId_to_partition_map[ haPort ]
-
+# butterfly(p % 8) = [0,7,1,6,2,5,3,4]
+# group A（top 1,2,3,8,9,10）：local = butterfly，port = 0 if partition >= 8 else 1
+# group B（top 4,5,6,11,12,13）：local = butterfly ^ 3，port 取反
 # 12top 的 top 表每个 (partition, topDie) 只配置 1 对链路，表查询不带子索引
 local3dio, ioPort = table_3dio_port_by_HApartitionId[partition][topDie]
 # 代码支持每 partition 配 2 对链路；只有这种情况才用 n3DioIndexId = dmcSel & 1 选第 0/1 对
@@ -338,7 +336,7 @@ cocLocalBank = (baSym >> 2) & 1
 
 关键点：
 
-- `3dio_port_by_HApartitionId` 是**表驱动**，不是算术公式；`parameter_AI_top/daw.cfg:166-182` 有 16 行 × 12 个 top die，每个 `(partition, topDie)` 只给一对 `(3DioIdx, ioPort)`；
+- ESL 的 `3dio_port_by_HApartitionId` 是表（`parameter_AI_top/daw.cfg:166-182`，16 行 × 12 个 top die，每个 `(partition, topDie)` 一对 `(3DioIdx, ioPort)`）；12top 这张表与上面的 butterfly 一致；
 - 代码里 `n3DioIndexId = symIdDMC & 1` 只在某 `(partition, topDie)` 配了两对链路时才用于选第 0/1 对（`TDaw.cpp:3755-3767` 的 `num3Dio==2` 分支）；12top 配置均为 1 对，故该索引不生效；
 - `ha_position_aware true`（`parameter_AI_top/daw.cfg:163`）使 `TDaw::getTgtPort()` 对 COC/3DIO 目标直接用
   `getV200CobRingPortIdx()` 选 ring port（`TDaw.cpp:2916-2921`），保证“HA 位置感知”的选路；

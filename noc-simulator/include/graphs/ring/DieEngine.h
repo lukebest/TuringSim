@@ -48,9 +48,10 @@ class DieEngine : public fabric::Clocked {
     void addGateway(LinkGateway *g) { gateways_.push_back(g); }
 
     // Local target for a transaction that has to reach `dst` from `srcPort`
-    // on this die (the port itself or a gateway towards dst.die).
+    // on this die (the port itself or a gateway towards dst.die). `addr` is
+    // the PA; 0 keeps the port-hash gateway choice.
     std::uint32_t localTarget(std::uint32_t srcPort, const fabric::GlobalPortId &dst, int ch,
-                              int &rrCounter) const;
+                              int &rrCounter, std::uint64_t addr = 0) const;
     InFlight &inflight(const fabric::Transaction *t);
     void retire(const fabric::Transaction *t);
     fabric::Tick now() const;

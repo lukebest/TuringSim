@@ -17,6 +17,8 @@ int Interleaver::mode() const { return cfg_->mode; }
 
 int Interleaver::memDieNum() const { return cfg_->memDieNum; }
 
+bool Interleaver::top3dioRoute() const { return cfg_->top3dioRoute; }
+
 // Every mode builds the COC local pipe from two bits ({symIdDMC&1, ioPortId}
 // or symIdBA&3 or two address XORs), so it never exceeds 3.
 int Interleaver::maxCobLocalPipeId() const { return 3; }
@@ -116,6 +118,21 @@ DawResult Interleaver::daw(std::uint64_t pa) const {
     for (int b = 7; b < 48; b += 2) evenP ^= static_cast<int>((pa >> b) & 1ULL);
     for (int b = 8; b < 48; b += 2) oddP ^= static_cast<int>((pa >> b) & 1ULL);
     d.l3tCqId = (evenP << 1) | oddP;
+    return d;
+}
+
+DawResult Interleaver::daw(std::uint64_t pa, int topDie) const {
+    DawResult d = daw(pa);
+    // Mode 1 picks the 3DIO port from address XORs, not from the partition butterfly.
+    if (!cfg_->top3dioRoute || cfg_->mode == 1) return d;
+    bool groupB = false;
+    for (int die : cfg_->top3dioGroupBDies)
+        if (die == topDie) {
+            groupB = true;
+            break;
+        }
+    if (!groupB) return d;
+    intlv::applyTop3dio(*cfg_, d, true);
     return d;
 }
 

@@ -293,6 +293,20 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
     } else {
         amapPtr = std::make_unique<coresim::AddressMap>(mems, granule);
     }
+    if (intlv && intlv->top3dioRoute()) {
+        mrf->setTopLinkSelect([intlv](int topDie, std::uint64_t addr, int &link, int &member) {
+            try {
+                const memsim::DawResult d = intlv->daw(addr, topDie);
+                link = d.cobSuperPipeId;
+                member = d.ioPortId;
+                return true;
+            } catch (const std::out_of_range &) {
+                return false;
+            }
+        });
+    } else {
+        mrf->setTopLinkSelect({});
+    }
     const coresim::AddressMap &amap = *amapPtr;
     std::map<fabric::GlobalPortId, std::uint32_t> haIndex;
     for (std::size_t i = 0; i < mems.size(); i++) haIndex[mems[i]] = static_cast<std::uint32_t>(i);
@@ -323,7 +337,13 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
             nLinksByMemDie[mp.die] = nLinks;
         }
         const bool useDaw = spec.dawEnabled();
-        return [useDaw, intlv, mems, granule, nLinksByMemDie](std::uint64_t addr) -> std::uint32_t {
+        return [useDaw, intlv, mems, granule, nLinksByMemDie, coreDie](std::uint64_t addr) -> std::uint32_t {
+            if (useDaw && intlv->top3dioRoute()) {
+                try {
+                    return static_cast<std::uint32_t>(intlv->daw(addr, coreDie).cobSuperPipeId);
+                } catch (const std::out_of_range &) {
+                }
+            }
             const std::size_t idx = useDaw ? (static_cast<std::size_t>(intlv->daw(addr).haId) % mems.size())
                                            : static_cast<std::size_t>((addr / granule) % mems.size());
             const fabric::GlobalPortId &dst = mems[idx];
@@ -427,7 +447,8 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
             const int die = l.die[l.topSide];
             const int botDie = l.die[1 - l.topSide];
             memsim::ICocNode *cn = nullptr;
-            auto &e = nodes.adopt(memsim::createCocNode(cp, static_cast<std::uint32_t>(cocNodes.size()), &cn, intlv));
+            auto &e = nodes.adopt(
+                memsim::createCocNode(cp, static_cast<std::uint32_t>(cocNodes.size()), &cn, intlv, die));
             for (std::uint32_t p : l.ports[l.topSide]) nodes.bind(e, *fab.port(fabric::GlobalPortId{die, p}));
             nodes.bind(e, *fab.port(fabric::GlobalPortId{die, *l.ioPort}));
             if (dfw.enabled) cn->setDfwEnabled(true);

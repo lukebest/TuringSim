@@ -9,6 +9,8 @@
 #include "memsim/homeagent/HaConfig.h"
 #include "test_main.h"
 #include "test_paths.h"
+#include <string>
+#include <utility>
 
 using namespace fabric;
 
@@ -136,4 +138,49 @@ TEST(spec_12top_aic_port_bandwidth) {
     CHECK(rd >= 192.0 * 0.97 && rd <= 192.0 * 1.03);
     CHECK(wrIn >= 96.0 * 0.97 && wrIn <= 96.0 * 1.03);
     CHECK(wrOut >= 96.0 * 0.97 && wrOut <= 96.0 * 1.03);
+}
+
+TEST(spec_12top_partition_selects_3dio) {
+    // An address in partition 4 takes 3dio2 / 0x45 from die 1 (group A)
+    // and 3dio25 / 0x42 from die 4 (group B). Die 8 and die 11 are the
+    // same local choice on the other bottom die.
+    const auto topo = ring::MultiDieTopology::load(ft::dataDir() + "/dv200_12top/system.cfg");
+    ring::MultiRingFabric fab(topo, ring::Mechanisms::none());
+    const auto intlv = memsim::makeInterleaver(
+        memsim::MemParams::load(std::string(MEMSIM_DATA_DIR) + "/dv200_12top_daw.cfg"), 188);
+    fab.setTopLinkSelect([intlv](int topDie, std::uint64_t addr, int &link, int &member) {
+        const memsim::DawResult d = intlv->daw(addr, topDie);
+        link = d.cobSuperPipeId;
+        member = d.ioPortId;
+        return true;
+    });
+    std::uint64_t addr = 0;
+    for (std::uint64_t i = 0; i < 8192; ++i) {
+        const std::uint64_t a = 0x90C0000000ULL + i * 512ULL;
+        if (intlv->daw(a).partitionId == 4) {
+            addr = a;
+            break;
+        }
+    }
+    CHECK(addr != 0);
+    const GlobalPortId ha{0, 0x200};
+    auto chosen = [&](int die) {
+        int rr = 0;
+        const std::uint32_t port = fab.die(die).localTarget(0x0, ha, idx(Channel::REQ), rr, addr);
+        const ring::Bridge *b = fab.die(die).bridge(port);
+        CHECK(b && b->gateway());
+        return std::make_pair(port, b->gateway()->link().name());
+    };
+    const auto d1 = chosen(1);
+    const auto d4 = chosen(4);
+    const auto d8 = chosen(8);
+    const auto d11 = chosen(11);
+    CHECK_EQ(d1.first, 0x45u);
+    CHECK_EQ(d1.second, std::string("3dio2"));
+    CHECK_EQ(d4.first, 0x42u);
+    CHECK_EQ(d4.second, std::string("3dio25"));
+    CHECK_EQ(d8.first, 0x45u);
+    CHECK_EQ(d8.second, std::string("3dio50"));
+    CHECK_EQ(d11.first, 0x42u);
+    CHECK_EQ(d11.second, std::string("3dio73"));
 }

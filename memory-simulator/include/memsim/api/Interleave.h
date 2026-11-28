@@ -71,6 +71,8 @@ class Interleaver {
     std::uint64_t granule() const { return std::uint64_t(1) << intlvLog_; }
     int mode() const;
     int memDieNum() const;
+    // True when the top-die 3DIO link comes from the partition butterfly.
+    bool top3dioRoute() const;
     // Largest cobLocalPipeId daw() can return (COC lanes must exceed it).
     int maxCobLocalPipeId() const;
     const InterleaveConfig &config() const { return *cfg_; }
@@ -82,8 +84,14 @@ class Interleaver {
         return ch;
     }
 
-    // DAW. Throws std::out_of_range for an address outside the MSD window(s).
+    // DAW, group A 3DIO view. Throws std::out_of_range for an address outside
+    // the MSD window(s).
     DawResult daw(std::uint64_t pa) const;
+    // Same IDs, with the top-die 3DIO view. When top_3dio_route is set and
+    // topDie is in top_3dio_group_b_dies, cobSuperPipeId / ioPortId /
+    // cobRingPortIdx / cobLocalPipeId follow the mirrored butterfly. Other
+    // fields, and every group A die, match daw(pa).
+    DawResult daw(std::uint64_t pa, int topDie) const;
 
     // Linearizes `pa` using chip_addr_offset and the matching MSD window.
     std::uint64_t linearize(std::uint64_t pa) const;

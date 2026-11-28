@@ -14,7 +14,8 @@ const std::string kRowPrefix = "ipoly_bit_config_";
 
 const std::set<std::string> kKeys = {
     "interleave_log_size", "hha_intlv_mode", "hha_intlv_mod_bits", "zhuque_en", "cob_intlv_vh_seperate",
-    "HApartitionNum", "mem_die_num", "port_partition_map", "ipoly_clip", "coc_set_interleave_mode",
+    "HApartitionNum", "mem_die_num", "port_partition_map", "top_3dio_route", "top_3dio_group_b_dies",
+    "ipoly_clip", "coc_set_interleave_mode",
     "chip_addr_offset", "msd_size_msb", "msd_window_cnt", "msd_window_base", "msd_window_size",
     "dmc_per_hha", "intlv_seed", "ha_table_file",
 };
@@ -191,6 +192,11 @@ InterleaveConfig InterleaveConfig::from(const MemParams &p, int hhaNum) {
     c.partitionNum = intOf(p, "HApartitionNum", c.partitionNum, 1, 1 << 16);
     c.memDieNum = intOf(p, "mem_die_num", c.memDieNum, 1, 2);
     c.usePortPartitionMap = p.flag("port_partition_map", c.usePortPartitionMap);
+    c.top3dioRoute = p.flag("top_3dio_route", c.top3dioRoute);
+    c.top3dioGroupBDies = intListOf(p, "top_3dio_group_b_dies");
+    for (int die : c.top3dioGroupBDies)
+        if (die < 0 || die > 15)
+            throw std::runtime_error("daw param 'top_3dio_group_b_dies' die id out of range: " + std::to_string(die));
     c.ipolyClip = p.flag("ipoly_clip", c.ipolyClip);
     c.cocSetMode = intOf(p, "coc_set_interleave_mode", c.cocSetMode, 0, 5);
     if (c.cocSetMode != 0 && c.cocSetMode != 5)

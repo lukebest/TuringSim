@@ -97,15 +97,12 @@ dmcChannel = haId*2 + symIdDMC                     # 0..375
 ### 5.1 partition
 
 ```
-ha_port = bottom.m_hhaPortList[haId]
-if 请求跨 half（top 所在 half != homeMemDie）:
-    mapped_port = bottom.m_hhaHomeRemoteMap[ha_port]   # hha_home_remote_map_list
-    partition   = portId_to_partition_map[mapped_port]
-else:
-    partition   = portId_to_partition_map[ha_port]
+ha_port = bottom.m_hhaPortList[haId]          # 去掉 chip 前缀后的本地 port
+partition = ((ha_port & 0xffff) - 0x200) / 6  # 每 6 个连续 HA port 一个 partition
 ```
 
-- `portId_to_partition_map` 与 `hha_home_remote_map_list` 都在 bottom `daw.cfg`；按表查，不推导。
+- partition 与请求来自哪个 top die、是否跨 half 无关。die0 与 die7 上同一个本地 port 落在同一个 partition。`hha_home_remote_map_list` 只用于跨 half 的 HA proxy，不参与 partition。
+- 该式与 `portId_to_partition_map` 的 192 个 HA port 一致。`0x254`/`0x255` 不在 94-HA port list 里，所以 partition 14 每 die 实际 4 个 HA。
 - `HApartitionNum=16`（`daw.cfg:13`）。
 
 ### 5.2 3DIO 链路与 COC
@@ -113,6 +110,9 @@ else:
 `3dio_port_by_HApartitionId` 每行给出 12 个 `(topDie, 3DioIdx, 3DioPortIdx)`。TOP die 的 DAW 解析自己的 `parameter_AI_top/daw.cfg:166-182`，其中 `3DioIdx` 是**本地 0..7**（本 half 内的 3DIO/COC 序号）；bottom 侧 `parameter_AI_bottom/daw.cfg:244-260` 的同一张表用 half 内全局链路号 0..47（第二个 half 从 0 重新开始）。
 
 ```python
+# group A（top die 1,2,3,8,9,10）：local = butterfly(p % 8)，port = 0 if p >= 8 else 1
+# group B（top die 4,5,6,11,12,13）：local = butterfly ^ 3，port = 1 if p >= 8 else 0
+# butterfly = [0,7,1,6,2,5,3,4]
 local3dio, port_idx = topTable[partition][topDie]   # local3dio 0..7
 coc_local      = local3dio
 coc_global     = (topDie_pos - 1) * 8 + coc_local   # 0..95，与 CoalesceLog 编号一致

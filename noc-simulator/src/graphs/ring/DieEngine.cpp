@@ -106,7 +106,8 @@ fabric::Tick DieEngine::now() const { return fabric.kernel().now(); }
 InFlight &DieEngine::inflight(const fabric::Transaction *t) { return fabric.inflight(t); }
 void DieEngine::retire(const fabric::Transaction *t) { fabric.retire(t); }
 
-std::uint32_t DieEngine::localTarget(std::uint32_t srcPort, const fabric::GlobalPortId &dst, int ch, int &) const {
+std::uint32_t DieEngine::localTarget(std::uint32_t srcPort, const fabric::GlobalPortId &dst, int ch, int &,
+                                  std::uint64_t addr) const {
     if (dst.die == def.id) {
         if (!mr.device(dst.port))
             throw std::runtime_error("die " + std::to_string(def.id) + " has no port " + dst.str());
@@ -152,6 +153,37 @@ std::uint32_t DieEngine::localTarget(std::uint32_t srcPort, const fabric::Global
             linkOrder.push_back(linkOf(g));
     const Bridge *best = nullptr;
     int bestCost = std::numeric_limits<int>::max();
+    // Top-die requests with a PA use the DAW partition butterfly (local 3DIO
+    // and port bit). Responses (addr 0) and IO-port destinations stay on the
+    // hash / pin path below.
+    if (def.topDie && addr != 0 && !fabric.ioGateway(dst)) {
+        const auto &sel = fabric.topLinkSelect();
+        if (sel) {
+            int link = -1, member = 0;
+            if (sel(def.id, addr, link, member) && link >= 0 && link < static_cast<int>(linkOrder.size())) {
+                const fabric::DieLink *l = linkOrder[static_cast<std::size_t>(link)];
+                const Bridge *preferred = nullptr;
+                const Bridge *nearest = nullptr;
+                int nearestCost = std::numeric_limits<int>::max();
+                int seen = 0;
+                for (const Bridge *g : gws) {
+                    if (linkOf(g) != l) continue;
+                    const int cst = cost(g);
+                    if (cst < nearestCost) {
+                        nearestCost = cst;
+                        nearest = g;
+                    }
+                    if (seen == member) preferred = g;
+                    seen++;
+                }
+                if (preferred) {
+                    const Route &r = mr.route(c, srcPort, preferred->dev.portId);
+                    if (r.reachable) return preferred->dev.portId;
+                }
+                if (nearest) return nearest->dev.portId;
+            }
+        }
+    }
     const bool isD2dSllc = !def.topDie && !fabric.topology().die(next).topDie;
     if (isD2dSllc) {
         // Bottom-to-bottom D2D SLLC:

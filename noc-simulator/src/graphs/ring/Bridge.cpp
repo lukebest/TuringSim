@@ -112,7 +112,7 @@ bool Bridge::startNext(int ch, int sub, std::int64_t) {
     Active &a = active_[ch][sub];
     a.useDetour = false;
     int rr = 0;
-    a.localPort = die_.localTarget(dev.portId, t->dst, ch, rr);
+    a.localPort = die_.localTarget(dev.portId, t->dst, ch, rr, t->addr);
     const DetourConfig &dcfg = die_.fabric.topology().detour;
     if (die_.mech.detour && !die_.def.topDie && dcfg.enabled[ch]) {
         const bool crossing = t->dst.die != die_.def.id;

@@ -26,7 +26,8 @@ namespace memsim {
 // (DBIDResp: the latest one seen).
 class Coc final : public fabric::TlmEndpoint, public ICocNode, private ICoalesceBuffer::Host {
   public:
-    Coc(std::string name, const CocConfig &cfg, std::uint32_t id, std::shared_ptr<const Interleaver> intlv = nullptr);
+    Coc(std::string name, const CocConfig &cfg, std::uint32_t id, std::shared_ptr<const Interleaver> intlv = nullptr,
+        int topDie = -1);
 
     // fabric::Endpoint
     void start() override;
@@ -62,6 +63,7 @@ class Coc final : public fabric::TlmEndpoint, public ICocNode, private ICoalesce
 
     CocConfig cfg_;
     std::shared_ptr<const Interleaver> intlv_;
+    int topDie_ = -1; // source top die for the group-B 3DIO port bit; -1 = the bound die
     std::uint32_t id_;
     fabric::Tick period_;
     CocCounters ctr_;

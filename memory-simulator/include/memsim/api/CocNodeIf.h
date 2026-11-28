@@ -171,7 +171,7 @@ class ICocNode {
 // 0); without it the address bits above the interleave granule. Throws
 // std::runtime_error on invalid parameters.
 std::unique_ptr<fabric::Endpoint> createCocNode(const MemParams &params, std::uint32_t cocId, ICocNode **out,
-                                                std::shared_ptr<const Interleaver> intlv = nullptr);
+                                                std::shared_ptr<const Interleaver> intlv = nullptr, int topDie = -1);
 
 } // namespace memsim
 
