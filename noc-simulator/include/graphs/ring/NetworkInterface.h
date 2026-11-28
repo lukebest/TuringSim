@@ -65,6 +65,7 @@ class NetworkInterface {
     int outSlotsWithCrd() const;
     void pushFlitToOut(Flit *f, int dir, std::int64_t now, const Mechanisms &m);
     Flit *getFlitFromOut(std::int64_t now, const Mechanisms &m); // normal NI -> device
+    const Flit *peekOut(std::int64_t now) const;                    // same readiness, does not pop
     int outOccupancy() const;
     // True when the NI holds no flit and no state that evolves on its own;
     // an all-idle ring network is skipped until something wakes it.

@@ -49,18 +49,20 @@ struct DetourConfig {
 };
 
 // Device-side CHI port that runs slower than its die's NoC clock. Per port
-// cycle every non-DAT (channel, sub) moves at most one flit, DAT moves at most
-// datFlitsPerCycle flits per direction, and a received CompData flit costs
-// compDataFlitCost of that DAT budget.
+// cycle every non-DAT (channel, sub) moves at most one flit. DAT is split by
+// direction: txDatFlitsPerCycle write-data flits leave the device, and
+// rxDatFlitsPerCycle read-return flits enter it. A CompData flit costs
+// compDataFlitCost of the read-return budget.
 struct DevicePortDef {
     double ghz = 0;
-    int datFlitsPerCycle = 1;
+    int txDatFlitsPerCycle = 1; // write subchannel: NCBWrData flits per cycle
+    int rxDatFlitsPerCycle = 1; // read subchannels: CompData flits per cycle
     int compDataFlitCost = 1;
 };
 
 // System description file (data/<system>/system.cfg):
 //   die   <id> <name> <manyring.csv> <noc GHz> <flit bytes> <dv200|any> [top]
-//   devport <DeviceKind name> <port GHz> <DAT flits/cycle> <CompData flit cost>  (optional)
+//   devport <DeviceKind name> <port GHz> <write DAT flits/cycle> <read DAT flits/cycle> [CompData flit cost]
 //   link  <name> <dieA> <portA[,portA2..]> <dieB> <portB[,portB2..]> [io=<port>] [type=3dio|sllc]
 //   3dio  <3Dio.cfg>           (optional, defaults = dio3d::Dio3dConfig)
 //   sllc  <sllc_d2d.cfg>       (optional, defaults = sllc::SllcConfig)

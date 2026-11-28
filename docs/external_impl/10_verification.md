@@ -134,7 +134,7 @@ timeout 1800 ./sim 3000000
 | HA 内存侧 | 76.8 GB/s 读+写共享（2 × 38.4） | 2 个 DMC，HBM 模型按 `burstBytes/tDFI` 计；`dmc_model=stub` 取同一引脚速率 | 同上 |
 | L2Buffer 读 / 写 | 230.4 / 230.4 GB/s；混合 ≤307.2 | `rd_link_cnt=2` / `wr_link_cnt=2` 条 direct-link，bufferless 下每条只用 DAT 子通道 0（`dat_sub_port_en=0`）；bank 阵列 8×64 B/3 周期 = 170.7 B/cycle 限制混合 | `l2b_12top_spec_bandwidth`、`l2b_mixed_read_write_bandwidth` |
 | HBM 单通道 | 38.4 GB/s 读写共享 | `burstBytes()/tDfiNs = 32 B / 0.834 ns` | `hbm_*` |
-| AIC 单 port / 单核 | 写 96 / 192 GB/s；读有效 48 / 96 GB/s（64 B CompData 计 2 flit） | `system.cfg: devport AIC 1.5 1 2`：AIC bridge 只在 1.5 GHz 端口拍收发，每拍每方向 1 个 DAT flit，收到的 CompData 每 flit 扣 2 | `spec_12top_aic_port_bandwidth` |
+| AIC 单 port / 单核 | 读 192 / 384 GB/s（2 个读子通道，2 / 4 flit/拍）；写 96 / 192 GB/s（1 个写子通道，1 / 2 flit/拍） | `system.cfg: devport AIC 1.5 1 2`：`<write flits> <read flits>`，AIC bridge 只在 1.5 GHz 端口拍收发 | `spec_12top_aic_port_bandwidth` |
 
 ## 5. 日志与计数器口径
 

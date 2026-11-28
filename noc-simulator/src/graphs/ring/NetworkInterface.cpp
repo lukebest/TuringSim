@@ -448,6 +448,11 @@ void NetworkInterface::popFromOut(std::int64_t now, const Mechanisms &m) {
     mergeOut++;
 }
 
+const Flit *NetworkInterface::peekOut(std::int64_t now) const {
+    if (outBuf.empty() || outBuf.front()->readyTime > now) return nullptr;
+    return outBuf.front();
+}
+
 Flit *NetworkInterface::getFlitFromOut(std::int64_t now, const Mechanisms &m) {
     if (outBuf.empty() || outBuf.front()->readyTime > now) return nullptr;
     if (cfg.l1SwapEn && m.l1Swap && !swap.l1 && outSlotsWithCrd() < cfg.l1SwapOutBufferThLow)

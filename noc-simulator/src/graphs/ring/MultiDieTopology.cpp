@@ -166,10 +166,13 @@ std::shared_ptr<MultiDieTopology> MultiDieTopology::load(const std::string &path
         } else if (key == "devport") {
             std::string kind;
             DevicePortDef p;
-            if (!(ss >> kind >> p.ghz >> p.datFlitsPerCycle >> p.compDataFlitCost) || p.ghz <= 0 ||
-                p.datFlitsPerCycle < 1 || p.compDataFlitCost < 1)
-                throw std::runtime_error(ctx +
-                                         ": devport <kind> <GHz > 0> <DAT flits/cycle >= 1> <CompData flit cost >= 1>");
+            int compCost = 1;
+            if (!(ss >> kind >> p.ghz >> p.txDatFlitsPerCycle >> p.rxDatFlitsPerCycle) || p.ghz <= 0 ||
+                p.txDatFlitsPerCycle < 1 || p.rxDatFlitsPerCycle < 1 ||
+                ((ss >> compCost) && compCost < 1))
+                throw std::runtime_error(ctx + ": devport <kind> <GHz > 0> <write DAT flits/cycle >= 1> "
+                                                 "<read DAT flits/cycle >= 1> [CompData flit cost >= 1]");
+            p.compDataFlitCost = compCost;
             if (!t->devicePorts.emplace(kind, p).second)
                 throw std::runtime_error(ctx + ": duplicate devport for " + kind);
         } else if (key == "mechanisms") {

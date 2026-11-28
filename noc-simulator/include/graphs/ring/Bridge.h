@@ -81,8 +81,8 @@ class Bridge : public fabric::NocPort {
 
     // Device port pacing (setDevicePort); portMhz_ == 0 means the die clock.
     std::int64_t portMhz_ = 0, nocMhz_ = 0;
-    int datFlits_ = 0, compDataCost_ = 1;
-    int txDatCredit_ = 0, rxDatCredit_ = 0;
+    int txDatFlits_ = 0, rxDatFlits_ = 0, compDataCost_ = 1;
+    int txDatCredit_ = 0, rxReadCredit_ = 0, rxWriteCredit_ = 0;
     int txDatRr_ = 0, rxDatRr_ = 0;
 
     bool portCycle(std::int64_t cycle) const;

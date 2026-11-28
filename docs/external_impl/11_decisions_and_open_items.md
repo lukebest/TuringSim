@@ -14,7 +14,7 @@
 | D5 | 3DIO = **96 条链路**（48/bottom，8/top），RSP/DAT 2 子通道 = 128 B/flit；SLLC D2D = **28 条**（配置仅列 die0→die7，按双向物理链路实现），D2U = **0 条有效**（20 条配置指向未实例化 IO die） | `daw.cfg` 链路表；`3DioLog` 96 份；`soc_md.cfg` 无 IO die |
 | D6 | HBM = **38.4 GB/s/pseudo-channel**，总 14.44 TB/s；DMC 接口 51.2 GB/s 不是 DRAM 有效带宽 | 32 bit × BL8 / 0.834 ns；`48BA_zhuque_hbm3_9600M.ini`；`01` A2 |
 | D7 | 不实现 snoop/目录一致性；数据面只需 `ReadNoSnp` / `WriteNoSnp`（af01 占 ≥99%） | `p_device_attr_en=false`；COC 日志 `READ_NO_SNP`/`WRITE_NO_SNP_FULL` |
-| D8 | AIC 不执行 ISA/opcode/`.bin`；block 级流量模型，af01 标定 `issue_interval=1` AIC cycle、`overhead=0`，节拍由 AIC 端口限速（`devport AIC 1.5 1 2`）给出 | 3528 × (读 4 + 写 2) = 21,168 AIC cycles；旧值 7056×3+1932 = 23,100 是端口未限速时的等效标定（`07` §3.3） |
+| D8 | AIC 不执行 ISA/opcode/`.bin`；block 级流量模型，af01 标定 `issue_interval=1` AIC cycle、`overhead=0`，节拍由 AIC 端口限速（`devport AIC 1.5 1 2`：写 1 flit/拍、读 2 flit/拍）给出 | 旧的 3528 × (读 4 + 写 2) = 21,168 AIC cycles 对应读返回按 2 flit 计费时的 48 GB/s/port；现在每口读返回 2 flit/拍（192 GB/s），写仍是 1 flit/拍（96 GB/s）。7056×3+1932 = 23,100 是更早、端口未限速时的等效标定（`07` §3.3） |
 | D9 | L2Buf 为 bufferless 模式：HHA↔L2Buf **4 条 direct-link**（port1/2 读，3/4 写/SNP/DAT） | `l2_bufferless_en=true`；`TL2Config.cpp:59-70`；`SoC.cpp:1116-1122` |
 | D10 | HHA tag/L2 set 采用“功能等价 + 可标定”hash；L2Buf bank 采用 bit-exact 公式 | L2 命中率 0.018%，set 细节对总量影响小；bank 公式已从 `peekAddrBank` 提取 |
 | D11 | 文档只保留中文；旧 6top 文档与 `en/` 归档，不再维护 | 用户选择“Chinese only”“archive legacy” |
@@ -47,8 +47,8 @@
 | O15 | COC 超时/重试机制（40000 / 10000 / 64×4 计数与重试窗口）当前未建模 | `dv200_12top_coc.cfg` 显式列出其余已支持键（含 `p_top_use_snp_channel_for_req=1`、`p_strict_order_en=1`、`p_tx_req_buf_capacity=8`、`p_tx_req_buffer_size=28`），超时/重试记为已知缺口 | 正常 af01 负载下不触发超时；故障/压测场景如需验证再补建 |
 | O16 | ESL trace 实测配置（32 SLLC × 128 B DAT、底 die `NCBWrData` 128 B、跨 half HHA proxy）与规范基线（28 SLLC × 64 B DAT、底 die 64 B、`haProxy=off`）并存 | 两套配置并存：`data/dv200_2bot/system_188ha.cfg` + `experiments/dv200_af01_trace/` 保持不动用于 trace 对齐；`data/dv200_12top/` + `experiments/dv200_12top_af01_spec/` 按规范基线建模。规范基线 SLLC 按 2 lane × 769 bit（346.05 GB/s/方向，DAT 2 × 760 bit/周期 = 有效载荷 128 B/周期）建模，28 条单向 DAT 上限 6.45 TB/s（ESL 实测峰值 6.35 TB/s）。全芯片 af01 实测 51,293 SoC cyc（+19.0%；18.32 μs，HBM 读 5.92 TB/s；HBM 读 423,360、均值延迟 66.20 ns、每通道 1,126、L2 命中率 0.00% 均通过）。SLLC 不再是带宽瓶颈（PLD 利用率 49%，REQ/RSP/SNP 传输 ≈19 拍），DAT 最长传输 1,200 拍、`sllcTxBlockedCycles` 82,436 来自收端底 die ring 反压。演变：1 lane 时 80,552（O11 重新标定前）→ 77,260（重新标定后）→ 2 lane 51,293 | 剩余偏差在 SLLC 之后的底 die（NCBWrData 64 B 拥塞、跨 half 汇聚）；需与 ESL 侧确认底 die NCBWrData 宽度口径 |
 
-| O17 | AIC CA port 的时钟口径：`BANDWIDTH_SPEC` §3.2 为 1.5 GHz（96 GB/s/port、单核 192 GB/s） | **已实现**：`system.cfg: devport AIC 1.5 1 2`，AIC bridge 只在 1.5 GHz 端口拍（2.5 GHz ring 每 5 拍取 3 拍）收发，每拍每方向至多 1 个 DAT flit；`spec_12top_aic_port_bandwidth` 测得写 96.3 / 96.4 GB/s/port | 已随 O11 重新标定 |
-| O18 | AIC 读 flit 计数加倍（`BANDWIDTH_SPEC` §3.3：ESL 中 64 B 读数据占 2 个 flit，单核读有效带宽 96 GB/s 而非 192） | **已实现**：同一 `devport` 的第 4 列，AIC 收到的 CompData 每 flit 扣 2 个 DAT 额度；测得 48.2 GB/s/port。af01 读阶段由此成为瓶颈（`maxReadOstd64B` 达 512） | 已随 O11 重新标定 |
+| O17 | AIC CA port 的时钟口径：1.5 GHz，每口 DAT 为 2 个读子通道 + 1 个写子通道 | **已实现**：`system.cfg: devport AIC 1.5 1 2`（写 flit/拍、读 flit/拍）。AIC bridge 只在 1.5 GHz 端口拍收发。写数据每口 1 flit/拍（96 GB/s，一核 2 口为 2 flit/拍）；读返回每口 2 flit/拍（192 GB/s，一核 2 口为 4 flit/拍） | `spec_12top_aic_port_bandwidth` |
+| O18 | AIC 读返回是否仍按「64 B 计 2 flit」把有效读带宽打成 48 GB/s/port | **不再加倍**。读返回按 2 个读子通道各 1 flit/拍接收，CompData 每 flit 扣 1 个读额度 | 与 O17 同一条 `devport` |
 | O19 | L2Buffer 读/写口径：`06` §4.1 旧算法取 bank 侧 170.7 B/cycle（307 GB/s），`BANDWIDTH_SPEC` §9 取 direct-link 侧 128 B/cycle（230.4 GB/s） | 按 `BANDWIDTH_SPEC` §9：bufferless 模式每条 direct-link 只用 DAT 子通道 0，读/写各 230.4 GB/s，bank 阵列 307.2 GB/s 只限制读写混合 | af01 下单 HHA 实际约 37 GB/s，两种口径都不是瓶颈；若 ESL L2Log 显示单向超过 230.4 GB/s，需改回 `dat_sub_port_en=1` |
 
 ## 3. 旧文档修正表

@@ -38,7 +38,8 @@ void Bridge::setDevicePort(const DevicePortDef &port, double nocGHz) {
     if (portMhz_ > nocMhz_)
         throw std::runtime_error(info_.name + ": devport " + std::to_string(port.ghz) +
                                  " GHz is faster than the die NoC clock");
-    datFlits_ = port.datFlitsPerCycle;
+    txDatFlits_ = port.txDatFlitsPerCycle;
+    rxDatFlits_ = port.rxDatFlitsPerCycle;
     compDataCost_ = port.compDataFlitCost;
 }
 
@@ -243,7 +244,7 @@ void Bridge::inject(std::int64_t cycle) {
     const bool paced = portMhz_ > 0;
     if (paced) {
         if (!portCycle(cycle)) return;
-        txDatCredit_ = std::min(txDatCredit_ + datFlits_, datFlits_);
+        txDatCredit_ = std::min(txDatCredit_ + txDatFlits_, txDatFlits_);
     }
     const int datCh = fabric::idx(Channel::DAT);
     for (int ch = 0; ch < fabric::kChannelCount; ch++) {
@@ -294,7 +295,12 @@ void Bridge::drain(std::int64_t cycle) {
     const fabric::Tick now = die_.now();
     const bool paced = portMhz_ > 0;
     const bool tick = portCycle(cycle);
-    if (paced && tick) rxDatCredit_ = std::min(rxDatCredit_ + datFlits_, datFlits_);
+    if (paced && tick) {
+        // Read returns refill the 2 read subchannels; other inbound DAT uses the
+        // 1 write subchannel. Credits do not carry across a port cycle.
+        rxReadCredit_ = std::min(rxReadCredit_ + rxDatFlits_, rxDatFlits_);
+        rxWriteCredit_ = std::min(rxWriteCredit_ + txDatFlits_, txDatFlits_);
+    }
     const int datCh = fabric::idx(Channel::DAT);
     // Keep ready_ / toLink_ queues and deviceCredits isolated per CHI channel
     // (REQ/RSP/SNP/DAT) so backpressure on REQ (e.g. full HA/COC lock table)
@@ -311,13 +317,22 @@ void Bridge::drain(std::int64_t cycle) {
             NetworkInterface *ni = nis[static_cast<std::size_t>(i / subs)][ch][static_cast<std::size_t>(i % subs)];
             ni->deviceCredits = std::max(0, credits);
             if (rq.size() >= kOutCap || tq.size() >= kOutCap) continue;
-            if (paced && (!tick || (ch == datCh && rxDatCredit_ <= 0))) continue;
+            if (paced && !tick) continue;
+            const bool readReturn =
+                paced && ch == datCh && [&] {
+                    const Flit *peek = ni->peekOut(cycle);
+                    return peek && peek->txn && peek->txn->opcode == endpoints::CompData;
+                }();
+            if (paced && ch == datCh) {
+                if (readReturn ? rxReadCredit_ < compDataCost_ : rxWriteCredit_ <= 0) continue;
+            }
             Flit *f = ni->getFlitFromOut(cycle, die_.mech);
             if (!f) continue;
             fabric::Transaction *t = f->txn;
             ASSERT(t, "placeholder flit reached a device bridge");
             if (paced && ch == datCh) {
-                rxDatCredit_ -= t->opcode == endpoints::CompData ? compDataCost_ : 1;
+                if (t->opcode == endpoints::CompData) rxReadCredit_ -= compDataCost_;
+                else rxWriteCredit_--;
                 rxDatRr_ = (i + 1) % count;
             }
             if (fabric::FlitTrace *tr = die_.flitTrace()) {

@@ -19,8 +19,9 @@ TEST(spec_12top_topology_and_instance_counts) {
     CHECK_EQ(topo->sllc.pipelineLatency(), 19);
     CHECK_EQ(topo->sllc.datFlitBytes, 64);
     CHECK_EQ(topo->devicePorts.at("AIC").ghz, 1.5);
-    CHECK_EQ(topo->devicePorts.at("AIC").datFlitsPerCycle, 1);
-    CHECK_EQ(topo->devicePorts.at("AIC").compDataFlitCost, 2);
+    CHECK_EQ(topo->devicePorts.at("AIC").txDatFlitsPerCycle, 1);
+    CHECK_EQ(topo->devicePorts.at("AIC").rxDatFlitsPerCycle, 2);
+    CHECK_EQ(topo->devicePorts.at("AIC").compDataFlitCost, 1);
 
     int topDies = 0, botDies = 0;
     for (const auto &d : topo->dies) {
@@ -123,15 +124,16 @@ double datStreamGBps(std::uint32_t src, std::uint32_t dst, endpoints::Opcode op,
 } // namespace
 
 TEST(spec_12top_aic_port_bandwidth) {
-    // BANDWIDTH_SPEC §3.3: an AIC CHI port is 64 B x 1.5 GHz = 96 GB/s per
-    // direction, and every 64 B of CompData counts as 2 flits (48 GB/s).
+    // One AIC CHI port: 2 read subchannels accept 2 CompData flits/cycle
+    // (64 B x 2 x 1.5 GHz = 192 GB/s) and 1 write subchannel sends 1
+    // NCBWrData flit/cycle (96 GB/s). Two ports per AIC: read 4, write 2.
     const std::uint32_t aic = 0x0, coc = 0x44;
     const double rd = datStreamGBps(coc, aic, endpoints::CompData, 200);
     const double wrIn = datStreamGBps(coc, aic, endpoints::NCBWrData, 200);
     const double wrOut = datStreamGBps(aic, coc, endpoints::NCBWrData, 200);
     std::cout << "   AIC port DAT: CompData in " << rd << " GB/s, NCBWrData in " << wrIn << " GB/s, out " << wrOut
               << " GB/s" << std::endl;
-    CHECK(rd >= 48.0 * 0.97 && rd <= 48.0 * 1.03);
+    CHECK(rd >= 192.0 * 0.97 && rd <= 192.0 * 1.03);
     CHECK(wrIn >= 96.0 * 0.97 && wrIn <= 96.0 * 1.03);
     CHECK(wrOut >= 96.0 * 0.97 && wrOut <= 96.0 * 1.03);
 }
