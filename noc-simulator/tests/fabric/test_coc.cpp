@@ -259,7 +259,7 @@ CoreRunResult runSpec(const std::string &spec, const std::string &workload) {
 TEST(coc_config_defaults_and_shipped_file) {
     const CocConfig d = CocConfig::from(MemParams());
     CHECK_EQ(d.scheduleBuffer, 32);
-    CHECK_EQ(d.lockTable, 96);
+    CHECK_EQ(d.lockTable, 384);
     CHECK_EQ(d.maxCoalesce, 10);
     CHECK_EQ(d.datFlitBytes(), 64u);
     CHECK_EQ(d.sectorBytes(), 64u);
