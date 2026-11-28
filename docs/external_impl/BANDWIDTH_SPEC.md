@@ -1,6 +1,6 @@
 # DV200（Hi195x / Hi198x）ESL 模型带宽规格
 
-> 本文整理自对 `export_dv200_12top_2bot` 参考工程的代码与配置核对，覆盖单 AICore 到 COC / L2Buffer / HBM 的读写路径、Top/Bottom die NoC、COC、3DIO、HA、L2Buffer、HBM 的绝对带宽、总线位宽与频率。
+> 本文整理自对 `export_dv200_12top_2bot` 参考工程的代码与配置核对，覆盖单 AICore 到 COC / L2Buffer / HBM 的读写路径、Top/Bottom die NoC、COC、3DIO、D2D SLLC、HA、L2Buffer、HBM 的绝对带宽、总线位宽与频率。
 >
 > 计算基准：`1 flit = 512 bit = 64 B`；`BW = 位宽/8 × 频率 × 子通道数`；GB/s 为十进制 `10^9 B/s`。
 
@@ -19,6 +19,7 @@
 | 3DIO 顶侧 port | 512 bit | 2.5 GHz | 160.0 GB/s | 160 / 320 / 160 / 320 | **960.0 GB/s** |
 | 3DIO 底侧单 port | 512 bit | 1.8 GHz | 115.2 GB/s | 115.2 / 230.4 / 115.2 / 230.4 | **691.2 GB/s** |
 | 单个 3DIO 模块（1 顶 + 2 底） | 512 bit | 2.5 / 1.8 GHz | — | — | **960.0 GB/s/方向（顶侧受限）** |
+| D2D SLLC 单链路（2 lane） | 2 × 769 bit | 1.8 GHz | 173.025 GB/s/lane | 35.775 / 31.50 / 35.775 / 342.00（PHY bit；DAT 有效载荷 230.4）；HSCB 35.325 | **346.05 GB/s（通道共享）** |
 | HA ring port | 512 bit | 1.8 GHz | 115.2 GB/s | 115.2 / 230.4 / 115.2 / 230.4 | **691.2 GB/s** |
 | L2Buffer 读/写总线 | 512 bit | 1.8 GHz | 115.2 GB/s | 读 230.4 / 写 230.4（2 bank group） | **230.4 + 230.4 GB/s** |
 | HBM 单 32-bit pseudo-channel | 32 bit | 9.6 Gbps | 38.4 GB/s | 读 38.4 / 写 38.4（共享） | **38.4 GB/s** |
@@ -29,6 +30,7 @@
 - **单 AICore 读有效约 96 GB/s，写约 192 GB/s**（AIC 读 flit 计数加倍）。
 - **单 COC 下行读 REQ 限流 155 GB/s**（62 B/cycle × 2.5 GHz）。
 - **单 3DIO 模块跨 die 有效 960 GB/s/方向**（顶侧 960，底侧 2×691.2=1382.4）。
+- **单条 D2D SLLC 346.05 GB/s/方向（PHY），DAT 有效载荷 230.4 GB/s**；28 条合计 DAT **6.45 TB/s/方向**，是跨 half 流量的唯一通路。
 - **单 HA ring 口 691.2 GB/s/方向，但内存侧只有 76.8 GB/s 读 + 76.8 GB/s 写，且读写共享。**
 - **单 HBM 32-bit 通道 38.4 GB/s，读写共享，不能相加。**
 
@@ -77,6 +79,7 @@
 | COC port | 512 bit | 2.5 GHz | 160.0 GB/s | `coalesce_buffer.cfg` |
 | 3DIO 顶侧/内部 | 512 bit | 2.5 GHz | 160.0 GB/s | `3Dio.cfg` |
 | 3DIO 底侧 | 512 bit | 1.8 GHz | 115.2 GB/s | bottom NoC 1.8 GHz |
+| D2D SLLC PHY | 769 bit/lane × 2 lane | 1.8 GHz | 173.025 GB/s/lane | `sllc_d2d_common.toml [phy] sllc_phy_clk_GHz=1.8`、txPLD 769 bit |
 | HHA ring port | 512 bit | 1.8 GHz | 115.2 GB/s | `hha.conf` |
 | L2Buffer 数据通路 | 512 bit | 1.8 GHz | 115.2 GB/s | `L2Buf.csv` |
 | HHA→DMC | 256 bit | DFI 1.2 GHz（9.6 Gbps，WCK2DFI=4） | 38.4 GB/s | `hbm3_9600M.ini` + `IniReader.cpp` |
@@ -103,7 +106,7 @@ AIC (CA ×2)
   → HBM
 ```
 
-AIC 不直连 COC：`AIC → top ring → COC`；COC miss 后 `COC → 3DIO → bottom ring → HA → L2 → DMC → HBM`。
+AIC 不直连 COC：`AIC → top ring → COC`；COC miss 后 `COC → 3DIO → bottom ring → HA → L2 → DMC → HBM`。home HA 在另一个 half 时，在 bottom ring 之后多一跳 `D2D SLLC → 对端 bottom ring`（die0 ↔ die7，28 条）。
 
 ### 3.2 各跳链路能力
 
@@ -120,6 +123,7 @@ AIC 不直连 COC：`AIC → top ring → COC`；COC miss 后 `COC → 3DIO → 
 | 3DIO 顶侧 port | 512b/2.5G | 160.0 | 320.0 | 160.0 | 320.0 | 960.0 |
 | 3DIO 底侧单 port | 512b/1.8G | 115.2 | 230.4 | 115.2 | 230.4 | 691.2 |
 | Bottom ring 单 ring | 512b/1.8G | 115.2 | 230.4 | 115.2 | 230.4 | 691.2 |
+| D2D SLLC 单链路（跨 half） | 2×769b/1.8G | 35.775 | 31.50 | 35.775 | 342.00（载荷 230.4） | 346.05（共享） |
 | HA ring port | 512b/1.8G | 115.2 | 230.4 | 115.2 | 230.4 | 691.2 |
 | L2 读/写总线 | 512b/1.8G | — | — | — | 读 230.4 / 写 230.4 | 230.4 读+写 |
 | HBM 单 32b 通道 | 32b/9.6Gbps | — | — | — | 读 38.4 / 写 38.4 | 38.4 共享 |
@@ -219,7 +223,7 @@ COC 配置：2.5 GHz、512-bit、`ring_port_cnt=2`、`io_port_cnt=1`、`cache_po
 
 ---
 
-## 7. 单个 3DIO 各方向带宽
+## 7. 单个 3DIO 与 D2D SLLC 各方向带宽
 
 ### 7.1 端口结构
 
@@ -250,6 +254,27 @@ m_3DioPortNum = 2 + 1 = 3
 - 3DIO 配置没有位宽参数，512-bit 为推断值；其 TX buffer 深度只有 2，峰值突发吸收能力很小。
 
 依据：`parameter_base/3Dio.cfg`、`3DIO/src/3Dio.cpp`、`SoC_MP_1982/src/SoC_MD.cpp:929-948`、bottom `manyring.csv`。
+
+### 7.3 D2D SLLC（bottom die0 ↔ die7）
+
+28 条链路（每个 bottom die 32 个 D2D_SLLC 口中用 28 个），每条在两侧 bottom die 各接 1 个 D2D_SLLC ring 口（512 bit × 1.8 GHz，`sub_channel_cnt 1,2,1,2`）。PHY 每方向 2 个 lane，每 lane 每周期 769 bit txPLD，所有通道共享同一预算；每个通道每 PHY 周期至多发子通道数个 flit。
+
+| 通道 | flit 位宽 | flit/周期 | PHY 带宽 GB/s | CHI 有效载荷 GB/s |
+|---|---:|---:|---:|---:|
+| REQ | 159 bit | 1 | **35.775** | 30.6（17 B） |
+| RSP | 70 bit | 2 | **31.50** | 28.08（7.8 B） |
+| SNP | 159 bit | 1 | **35.775** | 30.6（17 B） |
+| DAT | 760 bit | 2 | **342.00** | **230.4**（64 B） |
+| HSCB | 157 bit | 1 | **35.325** | — |
+| 单 lane | 769 bit | — | 173.025 | — |
+| 单方向（2 lane，共享） | 1538 bit | — | **346.05** | DAT 打满时 230.4 |
+| 28 条合计/方向 | — | — | 9689.4 | DAT **6451.2** |
+
+- 各通道上限之和（480.375）大于 346.05，通道之间共享 2 lane 预算，不能相加。
+- 2 个 DAT flit 占 1520 bit，只剩 18 bit，任何 REQ/RSP/SNP/HSCB flit（≥70 bit）都放不下；同一周期只要有一个控制 flit，DAT 就只能发 1 个。
+- DAT 有效载荷 230.4 GB/s 与 D2D_SLLC ring 口 DAT（2 × 64 B × 1.8 GHz）相同；REQ/SNP 1 flit/周期、RSP/DAT 2 flit/周期也与 ring 口每子通道 1 flit/周期一致，SLLC 不额外收窄单链路。
+- 28 条 DAT 合计 6.45 TB/s/方向，与 ESL 实测跨 half 峰值 6.35 TB/s 吻合；1 lane 口径（DAT 1 × 64 B/周期，28 条 3.23 TB/s）偏低。
+- HSCB 不属于 CHI 四通道，不承载 CHI 事务；外部模型不建模 HSCB 流量（`05` §3.1）。
 
 ---
 
@@ -337,6 +362,7 @@ HBM 配置：`JEDEC_DATA_BUS_BITS=32`、`DMC_RATE=9600`、`NUM_CHANS=1`（每个
 | HA ring port | 512b/1.8G | **691.2** | 230.4 | 319.68 |
 | COC ring port | 512b/2.5G | **960.0** | 320.0 | 444.0（RSP 单子通道发送时 424.5） |
 | COC IO port | 512b/2.5G | **960.0** | 320.0 | 444.0；REQ 限流 155.0 |
+| D2D SLLC 单链路 | 2×769b/1.8G | **346.05**（PHY，非 6-plane） | 342.00（PHY）/ 230.4（载荷） | ≤230.4（2 DAT 占满时其他通道放不下） |
 
 说明：
 
@@ -357,6 +383,8 @@ HBM 配置：`JEDEC_DATA_BUS_BITS=32`、`DMC_RATE=9600`、`NUM_CHANS=1`（每个
 | 单 COC 下行读 REQ | **155 GB/s** | 62 B/cycle × 2.5 GHz |
 | 单 COC DAT | **320 GB/s/ring port**，2 port 640 | `dat_flit_throughput=2` |
 | 单 3DIO 模块 | **960 GB/s/方向** | 顶侧 960，底侧 2×691.2=1382.4 |
+| 单 D2D SLLC 链路 | **346.05 GB/s/方向**（PHY）；DAT 载荷 **230.4** | 2 lane × 769 bit × 1.8 GHz，通道共享 |
+| 28 条 D2D SLLC 合计 | DAT 载荷 **6.45 TB/s/方向** | 跨 half 流量唯一通路 |
 | 单 HA ring 口 | **691.2 GB/s/方向** | 512 bit × 1.8 GHz × 6 |
 | 单 HA 内存侧 | **76.8 GB/s 读 + 76.8 GB/s 写，共享** | 2×32 bit × 9.6 Gbps |
 | 单 L2 读/写 | **230.4 / 230.4 GB/s**；混合 ≤307.2 | 2 bank group |
@@ -367,6 +395,7 @@ HBM 配置：`JEDEC_DATA_BUS_BITS=32`、`DMC_RATE=9600`、`NUM_CHANS=1`（每个
 - 单 AICore 读自身上限约 96 GB/s，写约 192 GB/s；若读全部 miss 到同一个 HBM 32-bit 通道，则被 HBM 的 38.4 GB/s 限制；落到同一 HA 的 2 个通道则是 76.8 GB/s。
 - 多核汇聚时，单个 COC 的下行读 REQ 只有 155 GB/s，单个 HA 的内存侧只有 76.8 GB/s，是最容易先饱和的两个点。
 - NoC 本身（top ring 960 GB/s/ring、bottom ring 691.2 GB/s/ring）远高于单 COC/HA 的端口能力，通常不是单核路径的瓶颈。
+- 跨 half 的读写都经过 28 条 D2D SLLC，合计 DAT 6.45 TB/s/方向。af01 地址均匀交织，一半读写数据跨 half（全芯片 108.4 MB / 216.8 MB），按 15.4 μs 折合每方向约 3.52 TB/s（读 + 写），约为上限的 55%。
 
 ---
 
@@ -382,6 +411,7 @@ HBM 配置：`JEDEC_DATA_BUS_BITS=32`、`DMC_RATE=9600`、`NUM_CHANS=1`（每个
 - `.../parameter_AI_bottom/L2Buf.csv`
 - `.../parameter_AI_bottom/hha.conf`
 - `.../parameter_base/3Dio.cfg`
+- `.../parameter_base/sllc_d2d_common.toml`（`[phy] sllc_phy_clk_GHz=1.8`）
 - `.../parameter_base/HBM/hbmsystem.ini`
 - `.../parameter_base/HBM/hbm3_9600M.ini`
 
@@ -420,6 +450,7 @@ HBM 配置：`JEDEC_DATA_BUS_BITS=32`、`DMC_RATE=9600`、`NUM_CHANS=1`（每个
 | COC 下行 REQ | 310 GB/s（REQ+SNP） | **155 GB/s（当前路径）** | `getCoalesceBufferChannel()` 仅绑定未调用 |
 | L2 读/写 | 115.2 / 115.2 GB/s | **230.4 / 230.4 GB/s（2 bank group）**；保守 115.2 / 115.2 | 每 group 每 cycle 可发 1 读 + 1 写 |
 | COC RSP | 320 GB/s/ring port | **入口 320；发送 160** | `p_is_ring_port_rsp_single_subchnl=true` |
+| D2D SLLC | 1 lane × 769 bit = 173.025 GB/s/方向，DAT 1 flit/周期（载荷 115.2），各通道只受位宽预算限制 | **2 lane = 346.05 GB/s/方向**；REQ 35.775 / RSP 31.50 / SNP 35.775 / DAT 342.00（载荷 230.4）/ HSCB 35.325 | 单方向 2 lane；每子通道每 PHY 周期至多 1 flit |
 
 ---
 
@@ -429,6 +460,7 @@ HBM 配置：`JEDEC_DATA_BUS_BITS=32`、`DMC_RATE=9600`、`NUM_CHANS=1`（每个
 - **Bottom die NoC**：64 B/flit × 1.8 GHz = **115.2 GB/s per plane/方向**；DAT **230.4 GB/s**；raw 6-plane **691.2 GB/s/ring**；28 ring 合计 **19.35 TB/s/方向**。
 - **COC**：8 个/top die，2 ring + 4 逻辑 cache + 1 IO；DAT **320 GB/s/ring port**；下行 REQ **155 GB/s/IO port**；RSP 发送 **160 GB/s/ring port**。
 - **3DIO**：1 顶 + 2 底；顶侧 **960 GB/s/方向**，底侧单 port **691.2**、2 port **1382.4**；模块有效 **960 GB/s/方向**；DAT-only 顶侧 **320**、底侧 2 port **460.8**。
+- **D2D SLLC**：28 条（die0 ↔ die7）；单条 2 lane × 769 bit × 1.8 GHz = **346.05 GB/s/方向**，REQ **35.775** / RSP **31.50** / SNP **35.775** / DAT **342.00**（载荷 **230.4**）/ HSCB **35.325**，通道共享；28 条 DAT 载荷 **6.45 TB/s/方向**。
 - **HA**：512-bit × 1.8 GHz × 6 = **691.2 GB/s/方向**；DAT **230.4**；内存侧 **76.8 GB/s 读 + 76.8 GB/s 写，共享**；TXDAT cap **158.4**。
 - **L2Buffer**：单 512-bit 通路 **115.2 GB/s/方向**；2 bank group **230.4 读 + 230.4 写**；bank 阵列合计 **307.2 GB/s**。
 - **HBM**：单 32-bit pseudo-channel **38.4 GB/s 读 + 38.4 GB/s 写，共享**；单 HHA 2 通道 **76.8 GB/s**；单 HBM3E stack **1.2288 TB/s**。

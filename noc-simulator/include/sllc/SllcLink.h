@@ -15,8 +15,9 @@ namespace sllc {
 // Symmetric point-to-point D2D SLLC link (port 0 on side A, port 1 on side B).
 // Each direction has:
 //   - per-(channel, sub) rx buffer (depth rxBuf, granting credits to NoC peer)
-//   - txPLD bit-budget packing per PHY cycle (round-robin across streams,
-//     optional DAT mixing, capped by remoteCredit per (channel, sub))
+//   - txPLD bit-budget packing per PHY cycle over laneCnt lanes (round-robin
+//     across streams, optional DAT mixing, per-channel flit cap, capped by
+//     remoteCredit per (channel, sub))
 //   - fixed pipeline latency (sllcToSioe + crossSio + sioeToSllc + sync)
 //   - per-(channel, sub) tx buffer delivering under remote LinkPeer credits
 //

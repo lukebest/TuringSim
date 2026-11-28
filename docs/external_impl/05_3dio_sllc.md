@@ -95,6 +95,8 @@ cbusy 作为反压信号送给上游 COC/Ring；第一版可实现为“级别 �
 | 子通道 | `[[1,2,1,2],[1,2,1,2]]` | 同上 |
 | PHY 频率 | 1.8 GHz（D2D） | `sllc_d2d_common.toml [phy] sllc_phy_clk_GHz`；`TopologyAndIDMap.cfg:50` 同值 |
 | 每 PHY 周期 | 1 个 SLLC flit/方向，打包 HSCB/REQ/SNP/RSP/DAT | 同上 §5.2 |
+| 单向带宽 | 2 lane × 769 bit × 1.8 GHz = 2 × 173.025 = **346.05 GB/s**，各通道共享 | `sllc_d2d_12top.cfg`：`tx_pld_bits 769`、`lane_cnt 2` |
+| 分通道上限 | REQ 35.775（1 × 159 bit）/ RSP 31.50（2 × 70）/ SNP 35.775（1 × 159）/ DAT 342.00（2 × 760，有效载荷 2 × 64 B = 230.4）/ HSCB 35.325（1 × 157）GB/s，即每子通道每 PHY 周期至多 1 个 flit | `max_flits_per_cycle_{req,rsp,snp,dat} 1,2,1,2`；HSCB 不建模（模型中没有 HSCB 流量） |
 | DAT 拆包 | 64 B → 最多 9 个 payload unit | `p_txPLD_dat=9` |
 
 D2D Xbar：`xbar_id = srcSllc/2`，`port = srcSllc%2 + 2`（`sllc_model_spec.md` §10.3）。

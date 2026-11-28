@@ -285,7 +285,9 @@ ejects (found by `tests/fabric/test_mechanisms.cpp`).
   `data/dv200_12top/sllc_d2d_12top.cfg` for spec 19-cycle latency with 64 B
   DAT flits: `ring2sllc + sllc2ring + sllcToSioe + crossSio + sioeToSllc +
   sync + sioe_sync_lat + decoder + tx_buf`, and per-PHY-cycle `txPLD`
-  bit-budget packing). D2D NIXbar, `T3_SLLC` encoding/compression, cbusy and
+  bit-budget packing over `lane_cnt 2` x 769 bit = 346.05 GB/s per direction,
+  with `max_flits_per_cycle` 1/2/1/2 giving REQ 35.775 / RSP 31.50 /
+  SNP 35.775 / DAT 342.00 GB/s). D2D NIXbar, `T3_SLLC` encoding/compression, cbusy and
   srcfc_dfw on SLLC are not modelled yet. The 4 PG D2D ports per bottom die
   (die0 `0x00/0x08/0x10/0x18`, die7 `0x04/0x0c/0x14/0x1c`), D2U (10 exported
   ports/bottom die vs spec 16, O13) and STARS remain unconnected and get sink

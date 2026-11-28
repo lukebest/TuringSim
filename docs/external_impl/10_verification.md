@@ -128,6 +128,7 @@ timeout 1800 ./sim 3000000
 | COC ring port RSP 发送 | 160 GB/s/port（只用 1 个 RSP 子通道） | `Coc::respond` 的 RSP 固定走子通道 0 | `coc_protocol_spec_and_stats` |
 | COC 下行读 REQ | 155 GB/s（62 B/cycle × 2.5 GHz） | `RateLimiter(62, 4096)`，只作用于 IO port 的读 | `coc_buffer_read_rate_limit` |
 | 3DIO 模块 | 960 GB/s（顶侧 1 port 受限；底侧 2 port = 1382.4） | `buildDio3dLink` 建 1 个顶侧 + 2 个底侧 gateway，各自按本 die 时钟每子通道 1 flit/周期 | `dio3d_*`、`spec_12top_*` |
+| D2D SLLC 单链路单向 | 346.05 GB/s（2 lane × 769 bit × 1.8 GHz）；REQ 35.775 / RSP 31.50 / SNP 35.775 / DAT 342.00（有效载荷 230.4）/ HSCB 35.325 | `sllc_d2d_12top.cfg`：`lane_cnt 2` 共享 1538 bit/周期，`max_flits_per_cycle` 1/2/1/2；HSCB 不建模 | `sllc_12top_two_lane_channel_bandwidth` |
 | HA ring port | 691.2 GB/s；DAT 230.4；RSP 230.4 | 1 个 ring port，子通道 1/2/1/2 @1.8 GHz | `ha_protocol_shipped_file` |
 | HA TXDAT 限流 | 158.4 GB/s（44 B/cycle × 2 子通道 × 1.8 GHz） | 每 DAT 子通道一个 `RateLimiter(44, 1024)`，不构成瓶颈 | `ha_read_bandwidth_dmc_and_tx_limit` |
 | HA 内存侧 | 76.8 GB/s 读+写共享（2 × 38.4） | 2 个 DMC，HBM 模型按 `burstBytes/tDFI` 计；`dmc_model=stub` 取同一引脚速率 | 同上 |

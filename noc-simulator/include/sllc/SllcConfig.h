@@ -44,10 +44,16 @@ struct SllcConfig {
     int decoderDelay = 0;
     int txBufDelay = 0;
 
-    // Bandwidth budget per PHY cycle (in bits) and per-channel flit widths.
+    // Bandwidth budget per PHY cycle: laneCnt lanes of txPldBits each, shared
+    // by all channels; per-channel flit widths. maxFlitsPerCycle caps the
+    // flits a channel packs per PHY cycle (0 = only the bit budget limits).
     int txPldBits = 769;
+    int laneCnt = 1;
     PerChannel flitBits{{159, 70, 159, 760}};
+    PerChannel maxFlitsPerCycle{{0, 0, 0, 0}};
     bool txPldDatMixEnable = true;
+
+    int pldBitsPerCycle() const { return txPldBits * laneCnt; }
 
     static SllcConfig load(const std::string &path);
     static SllcConfig parse(const std::string &text, const std::string &origin);

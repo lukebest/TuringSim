@@ -98,7 +98,7 @@ overhead_cycles       = 0
 256 B 读占 4 周期、256 B 写占 2 周期 → 3528 × (4 + 2) = 21,168 AIC 周期
 ```
 
-旧标定 `issue_interval=3`、`overhead=1932`（7056 × 3 + 1932 = 23,100）在 AIC 端口按 ring 2.5 GHz 收发、读不计 2 flit 时成立；其中的 3 正是读 4 / 写 2 周期的平均。AIC 端口按 `system.cfg: devport AIC 1.5 1 2` 建模后，端口本身给出这一节拍，因此改为 `issue_interval=1`（每 AIC 周期至多发 1 个请求）、`overhead=0`：半芯片 af01 为 45,160 SoC cycles（+4.7%），HBM 读带宽 3.36 TB/s（−4.5%）。`overhead` 已降为 0，剩余偏差来自 block 尾部（最慢 block 比平均多约 2,100 AIC 周期），不能再靠该参数吸收。两个参数仍是 af01 的标定值，不是硬件承诺，实现必须允许按 workload 覆盖。
+旧标定 `issue_interval=3`、`overhead=1932`（7056 × 3 + 1932 = 23,100）在 AIC 端口按 ring 2.5 GHz 收发、读不计 2 flit 时成立；其中的 3 正是读 4 / 写 2 周期的平均。AIC 端口按 `system.cfg: devport AIC 1.5 1 2` 建模后，端口本身给出这一节拍，因此改为 `issue_interval=1`（每 AIC 周期至多发 1 个请求）、`overhead=0`：D2D SLLC 为 1 lane 时半芯片 af01 为 45,160 SoC cycles（+4.7%）；SLLC 按 2 lane（346.05 GB/s/方向，`05` §3.1）建模后为 40,666 SoC cycles（−5.7%），HBM 读带宽 3.73 TB/s（+6.0%）。两个参数仍是 af01 的标定值，不是硬件承诺，实现必须允许按 workload 覆盖。
 
 ## 4. CHI 注入契约
 

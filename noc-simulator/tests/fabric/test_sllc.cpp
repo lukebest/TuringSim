@@ -342,6 +342,72 @@ TEST(dv200_2bot_core_protocol_smoke) {
     fs::remove_all(outDir);
 }
 
+namespace {
+
+// Floods side A of a link built from `cfg` on every sub-channel of `chans`
+// and returns the flits delivered per PHY cycle on side B, plus the link stats.
+double floodFlitsPerCycle(const sllc::SllcConfig &cfg, std::vector<Channel> chans, int n, Stats *stats = nullptr) {
+    sllc::SllcLink link("sllc_flood", cfg);
+    MockPeer peerA, peerB;
+    link.port(0).bind(&peerA);
+    link.port(1).bind(&peerB);
+    SimKernel k;
+    link.elaborate(k);
+    struct Driver : Clocked {
+        sllc::SllcLink &link;
+        SimKernel &k;
+        const sllc::SllcConfig &cfg;
+        std::vector<Channel> chans;
+        int total, sent = 0;
+        Driver(sllc::SllcLink &l, SimKernel &kern, const sllc::SllcConfig &c, std::vector<Channel> ch, int n)
+            : link(l), k(kern), cfg(c), chans(std::move(ch)), total(n) {}
+        void evaluate(Cycle) override {}
+        void commit(Cycle) override {
+            for (Channel ch : chans)
+                for (int sub = 0; sub < cfg.subChannels[idx(ch)]; sub++)
+                    while (sent < total && link.port(0).credits(ch, sub) > 0)
+                        link.port(0).send(makeLinkFlit(ch, sub, ch == Channel::DAT ? 64 : 0,
+                                                       static_cast<std::uint64_t>(++sent)),
+                                          k.now());
+        }
+    };
+    Driver drv(link, k, cfg, std::move(chans), n);
+    k.addClocked(k.addDomain("sllc_clk", cfg.phyGhz), &drv);
+    k.runUntil([&] { return static_cast<int>(peerB.got.size()) == n && link.idle(); }, nsToTicks(20000));
+    CHECK_EQ(static_cast<int>(peerB.got.size()), n);
+    if (stats) link.collectStats(*stats);
+    const double cycles = static_cast<double>(peerB.got.back().at - peerB.got.front().at) /
+                          static_cast<double>(periodFromGHz(cfg.phyGhz));
+    return static_cast<double>(n - 1) / cycles;
+}
+
+} // namespace
+
+TEST(sllc_12top_two_lane_channel_bandwidth) {
+    // 2 lanes x 769 bit @ 1.8 GHz = 346.05 GB/s per direction; per channel at
+    // most one flit per sub-channel per PHY cycle: REQ 35.775, RSP 31.50,
+    // SNP 35.775, DAT 342.00 GB/s.
+    const auto cfg = sllc::SllcConfig::load(ft::dataDir() + "/dv200_12top/sllc_d2d_12top.cfg");
+    CHECK_EQ(cfg.pldBitsPerCycle(), 1538);
+    CHECK(std::abs(cfg.pldBitsPerCycle() * cfg.phyGhz / 8.0 - 346.05) < 1e-9);
+    const double want[] = {35.775, 31.50, 35.775, 342.00};
+    for (Channel ch : {Channel::REQ, Channel::RSP, Channel::SNP, Channel::DAT}) {
+        const double fpc = floodFlitsPerCycle(cfg, {ch}, 400);
+        const double gbps = fpc * cfg.flitBits[idx(ch)] * cfg.phyGhz / 8.0;
+        std::cout << "   SLLC " << channelName(ch) << ": " << fpc << " flits/cycle = " << gbps << " GB/s" << std::endl;
+        CHECK(std::abs(fpc - cfg.subChannels[idx(ch)]) < 0.05);
+        CHECK(std::abs(gbps - want[idx(ch)]) < want[idx(ch)] * 0.03);
+    }
+    // All channels at once share the 1538-bit budget: 2 DAT flits fill 1520
+    // bits, so a cycle that carries any other flit (>= 70 bits) has room for
+    // only one DAT flit.
+    Stats st;
+    const double mixed = floodFlitsPerCycle(cfg, {Channel::REQ, Channel::RSP, Channel::SNP, Channel::DAT}, 1200, &st);
+    std::cout << "   SLLC all channels: " << mixed << " flits/cycle" << std::endl;
+    CHECK(st.get("sllcPldBitsUsed") <= st.get("sllcPldBitsCapacity"));
+    CHECK(mixed < 6.0);
+}
+
 TEST(sllc_12top_19_cycle_pipeline) {
     // Default sllc_d2d.cfg keeps 13 PHY cycles; dv200_12top/sllc_d2d_12top.cfg uses 19 PHY cycles.
     const auto legacy = sllc::SllcConfig::load(ft::dataDir() + "/dv200/parameter_base/sllc_d2d.cfg");

@@ -64,6 +64,7 @@ std::map<std::string, Setter> setters() {
     m["decoder_delay"] = i(&SllcConfig::decoderDelay);
     m["tx_buf_delay"] = i(&SllcConfig::txBufDelay);
     m["tx_pld_bits"] = i(&SllcConfig::txPldBits);
+    m["lane_cnt"] = i(&SllcConfig::laneCnt);
     m["tx_pld_dat_mix_enable"] = b(&SllcConfig::txPldDatMixEnable);
     m["sub_channel_cnt"] = [](SllcConfig &c, const std::string &v, const std::string &x) {
         std::stringstream ss(v);
@@ -84,6 +85,7 @@ std::map<std::string, Setter> setters() {
         m["tx_" + n + "_buffer_size"] = per(&SllcConfig::txBuf);
         m["remote_credit_" + n] = per(&SllcConfig::remoteCredit);
         m["flit_bits_" + n] = per(&SllcConfig::flitBits);
+        m["max_flits_per_cycle_" + n] = per(&SllcConfig::maxFlitsPerCycle);
     }
     return m;
 }
@@ -135,6 +137,7 @@ void SllcConfig::validate(const std::string &origin) const {
     if (decoderDelay < 0) fail("decoder_delay must be >= 0");
     if (txBufDelay < 0) fail("tx_buf_delay must be >= 0");
     if (txPldBits < 1) fail("tx_pld_bits must be >= 1");
+    if (laneCnt < 1) fail("lane_cnt must be >= 1");
     for (int ch = 0; ch < kChannelCount; ch++) {
         const std::string n = kChanKey[ch];
         if (subChannels[ch] < 1 || subChannels[ch] > 4) fail("sub_channel_cnt values must be 1..4");
@@ -143,6 +146,7 @@ void SllcConfig::validate(const std::string &origin) const {
         if (remoteCredit[ch] < 1) fail("remote_credit_" + n + " must be >= 1");
         if (flitBits[ch] < 1 || flitBits[ch] > txPldBits)
             fail("flit_bits_" + n + " must be in 1..tx_pld_bits");
+        if (maxFlitsPerCycle[ch] < 0) fail("max_flits_per_cycle_" + n + " must be >= 0");
     }
 }
 

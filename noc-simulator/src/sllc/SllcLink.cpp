@@ -161,7 +161,8 @@ void SllcLink::rx2pipe() {
     for (int srcIdx = 0; srcIdx < 2; srcIdx++) {
         Port &in = *ports_[srcIdx];
         Port &out = *ports_[srcIdx ^ 1];
-        int budget = cfg_.txPldBits;
+        int budget = cfg_.pldBitsPerCycle();
+        std::array<int, kChannelCount> packed{};
         bool packedAny = false;
         bool packedDat = false;
         bool progress = true;
@@ -173,6 +174,7 @@ void SllcLink::rx2pipe() {
                 const int sub = streams_[si].sub;
                 Fifo &rq = in.rx[c][sub];
                 if (rq.empty()) continue;
+                if (cfg_.maxFlitsPerCycle[c] > 0 && packed[c] >= cfg_.maxFlitsPerCycle[c]) continue;
                 const bool isDat = c == fabric::idx(Channel::DAT);
                 if (!cfg_.txPldDatMixEnable && ((isDat && packedAny) || (!isDat && packedDat))) continue;
                 const int bits = cfg_.flitBits[c];
@@ -189,6 +191,7 @@ void SllcLink::rx2pipe() {
                 in.returning[c][sub]++;
                 pendingCredits_++;
                 budget -= bits;
+                packed[c]++;
                 packedAny = true;
                 if (isDat) packedDat = true;
                 in.rrStream = (si + 1) % nStreams;
@@ -239,7 +242,7 @@ void SllcLink::collectStats(fabric::Stats &s) const {
     }
     s.add("sllcDatBytes", static_cast<double>(totalBytes));
     s.add("sllcPldBitsUsed", static_cast<double>(totalPldBits));
-    const double capBits = 2.0 * static_cast<double>(elapsed) * static_cast<double>(cfg_.txPldBits);
+    const double capBits = 2.0 * static_cast<double>(elapsed) * static_cast<double>(cfg_.pldBitsPerCycle());
     s.add("sllcPldBitsCapacity", capBits);
     const double totCap = s.get("sllcPldBitsCapacity");
     s.set("sllcPldUtil", totCap > 0.0 ? s.get("sllcPldBitsUsed") / totCap : 0.0);
@@ -253,7 +256,7 @@ std::string SllcLink::detailHeader() const {
 
 void SllcLink::writeDetail(std::ostream &out) const {
     const fabric::Cycle elapsed = kernel_ ? (kernel_->cycles(domain_) - statsStartCycle_) : 0;
-    const double capBits = static_cast<double>(elapsed) * static_cast<double>(cfg_.txPldBits);
+    const double capBits = static_cast<double>(elapsed) * static_cast<double>(cfg_.pldBitsPerCycle());
     for (int p = 0; p < 2; p++) {
         for (int ch = 0; ch < kChannelCount; ch++) {
             const ChanStats &st = stats_[p][ch];
