@@ -480,10 +480,10 @@ for hring in 0..Hring_cnt-1:
   ```
 - 设备对是 **HA↔SLLC_D2D** 或 **3DIO↔SLLC_D2D**。
 
-路径选择：
+路径选择（以 `TMultiRing.cpp` 为准，两条 H ring 表的两个表项都是同一个环，所以 HA/3DIO 的半区下标不改变结果）：
 
-- 前向（tgt 是 D2D）：从 src 侧选最近的 ConnectPoint 上 H ring，H ring 固定为 `11`（V ring 为 <20 偶数或 ≥20 奇数）或 `10`（其余），再选到 tgt 侧最近的 ConnectPoint；
-- 后向（src 是 D2D）：沿 V ring 按固定方向走到**第一个**能上 mapped H ring 的 RBRG；`srcRing < 20` 时向 CW 走，否则向 CC 走；然后再选 H ring 上到 tgt 侧的最短 ConnectPoint。
+- 前向（tgt 是 D2D）：H ring 固定为 `8`（V ring 为 <20 偶数或 ≥20 奇数）或 `9`（其余）。从 src 侧选最近的 ConnectPoint，再选 H ring 上到 tgt 侧最近的 ConnectPoint；
+- 后向（src 是 D2D）：H ring 固定为 `11`（同一奇偶条件）或 `10`（其余）。沿 V ring 按固定方向走到**第一个**能上 mapped H ring 的 RBRG；`srcRing < 20` 时向 CW 走（`cur == csNum` 时才折回 0，因此会空探一个不存在的 CS id），否则向 CC 走；然后再选 H ring 上到 tgt 侧的最短 ConnectPoint。
 
 `m_vringDetourIdx` 记录该路径；`m_priDist` 只取最后一段 `con2v→tgt` 的距离（不是全路径总长），这是代码现状，外部实现照抄即可。运行时是否走 detour 由 DAW 决定，见 §5.5。
 
@@ -1127,6 +1127,8 @@ f.dir = dir
 
 `get_this_ring_tgt()` 是动态重算版本，按“目标 port 在本 ring 的 attachment / group / 下一 ring”选择目标位图和方向；它与静态 1-hop/2-hop 的路径枚举不同，必须单独实现（`TMultiRing.cpp:1499-1596`）。
 
+同环分支用 `firstDistance = 0xff`，只有权重**严格小于 256** 才更新方向，并且只有这时才返回。权重更大时位图已经置上，搜索落入换环分支，方向保持调用方传入的值（ESL 在 RBRG 里这个局部变量是未初始化的，外部实现应传入 flit 当前的 `outport`）。换环分支的哨兵是 `0xffff`。方向一律走 `calOutputDirection`（即 `routeDir[cs][dst]`），同 CS 也不改用端口号。`getGoSwapMainRingCs` 同样使用 `0xff`。
+
 ### 8.9 Bridge / 设备接口
 
 - 每个设备 port 一个 `Bridge`，内部按 `channel × sub` 维护 `pending_flit` 和 `flit_to_device[ni]`；
@@ -1218,7 +1220,7 @@ event: {cs, level, dir, tgt_cs, tgt_all, eject_ok/fail, loop}
 | 0-hop 扫描 | 同 ring 所有 src→dst 单 flit | 在目标 CS 首次命中即弹出，无绕环 |
 | 1-hop 扫描 | H↔V 所有 src→dst | level 1→3，目标 CS 正确，路径选择与 strategy 一致 |
 | 2-hop 扫描 | 白名单 V↔V | level 1→3→5；非白名单组合保持不可达 |
-| Detour | 配置 detour 的 src/tgt | routeSelect=detour idx，路径 H11/H10 正确 |
+| Detour | 配置 detour 的 src/tgt | routeSelect=detour idx；前向 H8/H9，后向 H11/H10 |
 | 阻塞 | 填满目标 NI 输出 | flit 绕环、e-tag 预留、最终弹出；无丢失/重复 |
 | 双 ring RR | HA/3DIO 等长路径 | NI 选择序列与 ESL 的 RR 一致 |
 | af01 | 12top_2bot 基线 | 路由分布 100%；flit 数 ≤1%；p50 延迟 ≤5% |
@@ -1279,7 +1281,9 @@ event: {cs, level, dir, tgt_cs, tgt_all, eject_ok/fail, loop}
 | 项 | `03_ring_noc.md` | 本文补充 |
 | --- | --- | --- |
 | 2-hop 组合 | 写“8 类组合” | 代码实际 9 类，且没有 HA↔HA/3DIO↔3DIO/D2D↔D2D |
+| V-ring detour 的 H ring | 前向 H11/H10、后向未单列 | 代码前向固定 H8/H9，后向固定 H11/H10 |
 | `Link` 数值 | 未区分物理延迟/权重 | 明确两个数分别用于时序和路由 |
+| PG D2D 剔除 | ESL 不剔除 | MoonSim 保留：12top 有些 D2D group 成员没有 SLLC 链路，弹出后 `Bridge::drain` 会断言该端口不是 gateway。剔除只发生在目标位图和 1x2 NI 选择，不改变路由表 |
 | top 跨 ring | 只说 2 条 H ring | 明确 top 无 ConnectPoint，跨 ring 由 COC group 完成 |
 | bufferless 资源 | 给 NI buffer 深度 | 明确 CS 只有本拍 flit、不是队列；弹出失败绕环 |
 | 外部实现 | 只给验收口径 | 给数据结构、编译流程、每拍算法、风险清单 |

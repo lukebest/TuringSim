@@ -1,0 +1,25 @@
+# Reconstructed port TOML from noc_setup.md / flowcontrol_setup.md.
+[common]
+insertAfterRemoval = true
+shareBufferEn = true
+singleSplitEn = true
+maxSplitNum = 2
+l1SwapEn = true
+l1SwapDirection = 2
+l1SwapEnterByIngress = false
+l1SwapExitByIngress = false
+l1SwapEnterByOutBuffer = true
+l1SwapOutBufferThLow = 9
+l1SwapOutBufferThHigh = 11
+l2SwapEn = true
+l2SwapInOutTh = 64
+l2SwapDuration = 42
+ejectCbusyEn = false
+[req]
+sllc_special_routing = true
+[snp]
+sllc_special_routing = true
+[dat]
+sllc_special_routing = true
+[rsp]
+sllc_special_routing = false

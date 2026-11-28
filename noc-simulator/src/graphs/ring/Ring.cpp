@@ -371,7 +371,9 @@ void RingParams::finalize() {
     }
     routeDir.assign(n, std::vector<int>(n, CC));
     for (int s = 0; s < n; s++) {
-        neighbourPort[s][s] = circleDirection[s];
+        // ESL stores circleDirection of CS id `pos(s)` into the self entry of
+        // node `s` (generateCsConfig indexes csConfig by the Node_list slot).
+        neighbourPort[s][s] = circleDirection[posOf[s]];
         for (int d = 0; d < n; d++) {
             if (dist[s][d] >= kInf)
                 throw std::runtime_error("ring is not connected");

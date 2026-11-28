@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <iomanip>
 #include <limits>
 #include <stdexcept>
 
@@ -18,6 +19,7 @@ DeviceKind deviceKindFromString(const std::string &s) {
     if (s == "D2D_SLLC") return DeviceKind::D2D;
     if (s == "D2U_SLLC") return DeviceKind::D2U;
     if (s == "STARS") return DeviceKind::STARS;
+    if (s == "SDMAM") return DeviceKind::SDMAM;
     return DeviceKind::Generic;
 }
 
@@ -30,6 +32,7 @@ const char *deviceKindName(DeviceKind k) {
     case DeviceKind::D2D: return "D2D_SLLC";
     case DeviceKind::D2U: return "D2U_SLLC";
     case DeviceKind::STARS: return "STARS";
+    case DeviceKind::SDMAM: return "SDMAM";
     case DeviceKind::RBRG: return "RBRG";
     default: return "Generic";
     }
@@ -87,6 +90,12 @@ std::uint64_t key(std::uint32_t a, std::uint32_t b) {
     return (static_cast<std::uint64_t>(a) << 32) | b;
 }
 
+// UP_PORT / DOWN_PORT in the ESL route node. Same-CS departures use this,
+// not the (unset) arrival node's direction.
+int leavingPort(Slot s) { return s == UP ? R_UP : R_DOWN; }
+
+bool starsFamily(DeviceKind k) { return k == DeviceKind::STARS || k == DeviceKind::SDMAM; }
+
 } // namespace
 
 std::shared_ptr<PortConfig> MultiRing::portConfig(const std::string &path) {
@@ -97,7 +106,8 @@ std::shared_ptr<PortConfig> MultiRing::portConfig(const std::string &path) {
     return cfg;
 }
 
-std::shared_ptr<MultiRing> MultiRing::load(const std::string &manyringPath, TwoHopPolicy policy) {
+std::shared_ptr<MultiRing> MultiRing::load(const std::string &manyringPath, TwoHopPolicy policy,
+                                              bool strictNiSlots) {
     auto mr = std::make_shared<MultiRing>();
     mr->origin = manyringPath;
     mr->twoHopPolicy = policy;
@@ -257,9 +267,12 @@ std::shared_ptr<MultiRing> MultiRing::load(const std::string &manyringPath, TwoH
         if (a.ring < 0 || a.ring >= mr->ringCnt || a.cs < 0 || a.cs >= mr->rings[a.ring][ch].csNum)
             throw std::runtime_error(manyringPath + ": " + who + " attaches outside the topology");
         auto k2 = std::make_pair(ch, a);
-        if (used.count(k2))
-            throw std::runtime_error(manyringPath + ": " + who + " and " + used[k2] + " share an NI slot");
-        used[k2] = who;
+        if (used.count(k2)) {
+            if (strictNiSlots)
+                throw std::runtime_error(manyringPath + ": " + who + " and " + used[k2] + " share an NI slot");
+        } else {
+            used[k2] = who;
+        }
     };
     for (auto &d : mr->devices) {
         for (auto &leg : d.legs)
@@ -288,8 +301,9 @@ std::shared_ptr<MultiRing> MultiRing::load(const std::string &manyringPath, TwoH
     for (int i = 0; i < R; i++) g[i][i] = 1;
     for (auto &cp : mr->connectPoints) {
         g[cp.a.ring][cp.b.ring] = g[cp.b.ring][cp.a.ring] = 2;
-        RouteNode na{cp.a.ring, cp.a.cs, cp.a.slot, cp.a.slot == UP ? R_UP : R_DOWN};
-        RouteNode nb{cp.b.ring, cp.b.cs, cp.b.slot, cp.b.slot == UP ? R_UP : R_DOWN};
+        // Arrival nodes keep dir unset; same-CS departures read the slot.
+        RouteNode na{cp.a.ring, cp.a.cs, cp.a.slot, kDirUnset};
+        RouteNode nb{cp.b.ring, cp.b.cs, cp.b.slot, kDirUnset};
         mr->connectRing[cp.a.ring][cp.b.ring].push_back(na);
         mr->connectRing[cp.b.ring][cp.a.ring].push_back(nb);
         mr->connectPeer[cp.a] = nb;
@@ -352,7 +366,7 @@ std::vector<RouteNode> MultiRing::nodesOf(std::uint32_t port, Channel ch) const 
     if (!d) return out;
     for (auto &leg : d->legs) {
         const NiAddr &a = leg[fabric::idx(ch)];
-        out.push_back({a.ring, a.cs, a.slot, a.slot == UP ? R_UP : R_DOWN});
+        out.push_back({a.ring, a.cs, a.slot, kDirUnset});
     }
     return out;
 }
@@ -368,9 +382,9 @@ int MultiRing::distOfRingToPort(int ringId, std::uint32_t port) const {
 void MultiRing::gen0Hop(Channel ch, RouteNode s, RouteNode t, Route &r) const {
     const RingParams &p = rp(s.ring, ch);
     r.reachable = true;
-    s.dir = s.cs == t.cs ? (t.slot == UP ? R_UP : R_DOWN) : p.routeDir[s.cs][t.cs];
+    s.dir = s.cs == t.cs ? leavingPort(t.slot) : p.routeDir[s.cs][t.cs];
     r.paths.push_back({s, t});
-    int len = p.dist[s.cs][t.cs];
+    const auto len = static_cast<std::uint32_t>(p.dist[s.cs][t.cs]);
     if (r.priDist.empty() || len < r.priDist[r.selectId]) r.selectId = static_cast<int>(r.priDist.size());
     r.priDist.push_back(len);
     r.secDist.push_back(0xffff);
@@ -383,11 +397,12 @@ void MultiRing::gen1Hop(Channel ch, RouteNode s, RouteNode t, Route &r) const {
     const RingParams &sp = rp(s.ring, ch), &dp = rp(t.ring, ch);
     for (const RouteNode &cpS : cps) {
         RouteNode src = s, cs = cpS, cd = connectPeer.at({cpS.ring, cpS.cs, cpS.slot});
-        src.dir = src.cs == cs.cs ? cs.dir : sp.routeDir[src.cs][cs.cs];
-        cd.dir = cd.cs == t.cs ? (t.slot == UP ? R_UP : R_DOWN) : dp.routeDir[cd.cs][t.cs];
+        src.dir = src.cs == cs.cs ? leavingPort(cs.slot) : sp.routeDir[src.cs][cs.cs];
+        cd.dir = cd.cs == t.cs ? leavingPort(t.slot) : dp.routeDir[cd.cs][t.cs];
         r.paths.push_back({src, cs, cd, t});
-        int a = sp.dist[src.cs][cs.cs], b = dp.dist[cd.cs][t.cs];
-        int pri = 0xffff, sec = 0xffff;
+        const auto a = static_cast<std::uint32_t>(sp.dist[src.cs][cs.cs]);
+        const auto b = static_cast<std::uint32_t>(dp.dist[cd.cs][t.cs]);
+        std::uint32_t pri = 0xffff, sec = 0xffff;
         switch (routingStrategy1Hop) {
         case 0: pri = a; sec = b; break;
         case 1: pri = b; sec = a; break;
@@ -412,10 +427,11 @@ void MultiRing::gen2Hop(Channel ch, std::uint32_t srcId, std::uint32_t tgtId, Ro
         DeviceKind a = kindOf(srcId), b = kindOf(tgtId);
         auto pair = [&](DeviceKind x, DeviceKind y) { return (a == x && b == y) || (a == y && b == x); };
         bool allowed = pair(DeviceKind::HA, DeviceKind::D2D) || pair(DeviceKind::STARS, DeviceKind::HA) ||
-                       pair(DeviceKind::STARS, DeviceKind::D2D) || pair(DeviceKind::STARS, DeviceKind::D2U) ||
-                       pair(DeviceKind::IO3D, DeviceKind::D2D) || pair(DeviceKind::IO3D, DeviceKind::HA) ||
-                       pair(DeviceKind::HA, DeviceKind::D2U) || pair(DeviceKind::IO3D, DeviceKind::D2U) ||
-                       pair(DeviceKind::D2D, DeviceKind::D2U);
+                       pair(DeviceKind::SDMAM, DeviceKind::HA) || pair(DeviceKind::STARS, DeviceKind::D2D) ||
+                       pair(DeviceKind::SDMAM, DeviceKind::D2D) || pair(DeviceKind::STARS, DeviceKind::D2U) ||
+                       pair(DeviceKind::SDMAM, DeviceKind::D2U) || pair(DeviceKind::IO3D, DeviceKind::D2D) ||
+                       pair(DeviceKind::IO3D, DeviceKind::HA) || pair(DeviceKind::HA, DeviceKind::D2U) ||
+                       pair(DeviceKind::IO3D, DeviceKind::D2U) || pair(DeviceKind::D2D, DeviceKind::D2U);
         if (!allowed) return;
         if (a == DeviceKind::HA || b == DeviceKind::HA) {
             static const int g0[] = {11, 8, 7, 4, 3, 0};
@@ -425,8 +441,9 @@ void MultiRing::gen2Hop(Channel ch, std::uint32_t srcId, std::uint32_t tgtId, Ro
             int id = static_cast<int>(((haPort & 0xffff) - 0x200) % 6);
             mappedMid = ((vring < 20 && vring % 2 == 0) || (vring >= 20 && vring % 2 == 1)) ? g0[id] : g1[id];
         }
-        if (a == DeviceKind::STARS) mappedMid = 8 + s.ring % 2;
-        else if (b == DeviceKind::STARS) mappedMid = 8 + t.ring % 2;
+        // STARS/SDMAM overwrites an HA mapping, matching generate2HopRouter.
+        if (starsFamily(a)) mappedMid = 8 + s.ring % 2;
+        else if (starsFamily(b)) mappedMid = 8 + t.ring % 2;
     }
     const RingParams &sp = rp(s.ring, ch), &dp = rp(t.ring, ch);
     for (int mid = 0; mid < ringCnt; mid++) {
@@ -441,16 +458,19 @@ void MultiRing::gen2Hop(Channel ch, std::uint32_t srcId, std::uint32_t tgtId, Ro
             for (const RouteNode &h2c : connectRing[mid][t.ring]) {
                 RouteNode src = s, cv1 = v1, ch1 = h1, ch2 = h2c;
                 RouteNode cv2 = connectPeer.at({h2c.ring, h2c.cs, h2c.slot});
-                src.dir = src.cs == cv1.cs ? cv1.dir : sp.routeDir[src.cs][cv1.cs];
-                ch1.dir = ch1.cs == ch2.cs ? ch2.dir : hp.routeDir[ch1.cs][ch2.cs];
-                cv2.dir = cv2.cs == t.cs ? (t.slot == UP ? R_UP : R_DOWN) : dp.routeDir[cv2.cs][t.cs];
+                src.dir = src.cs == cv1.cs ? leavingPort(cv1.slot) : sp.routeDir[src.cs][cv1.cs];
+                ch1.dir = ch1.cs == ch2.cs ? leavingPort(ch2.slot) : hp.routeDir[ch1.cs][ch2.cs];
+                cv2.dir = cv2.cs == t.cs ? leavingPort(t.slot) : dp.routeDir[cv2.cs][t.cs];
                 r.paths.push_back({src, cv1, ch1, ch2, cv2, t});
-                int pri, sec;
+                std::uint32_t pri, sec;
                 if (routingStrategy2Hop == 0) {
-                    pri = sp.dist[src.cs][cv1.cs] + dp.dist[cv2.cs][t.cs];
-                    sec = hp.dist[ch1.cs][ch2.cs];
+                    pri = static_cast<std::uint32_t>(sp.dist[src.cs][cv1.cs]) +
+                          static_cast<std::uint32_t>(dp.dist[cv2.cs][t.cs]);
+                    sec = static_cast<std::uint32_t>(hp.dist[ch1.cs][ch2.cs]);
                 } else {
-                    pri = sp.dist[src.cs][cv1.cs] + hp.dist[ch1.cs][ch2.cs] + dp.dist[cv2.cs][t.cs];
+                    pri = static_cast<std::uint32_t>(sp.dist[src.cs][cv1.cs]) +
+                          static_cast<std::uint32_t>(hp.dist[ch1.cs][ch2.cs]) +
+                          static_cast<std::uint32_t>(dp.dist[cv2.cs][t.cs]);
                     sec = 0xffff;
                 }
                 if (r.priDist.empty() || pri < r.priDist[r.selectId] ||
@@ -501,6 +521,8 @@ void MultiRing::genVringDetour(Channel ch, std::uint32_t srcId, std::uint32_t tg
             }
         }
     } else {
+        // ESL walks with `cur == csNum ? 0 : cur + 1` on rings < 20, so one
+        // iteration inspects a CS id that does not exist before wrapping.
         const int csNum = sp.csNum;
         int curCs = s.cs;
         for (int step = 0; step < csNum && !found1; step++) {
@@ -512,7 +534,9 @@ void MultiRing::genVringDetour(Channel ch, std::uint32_t srcId, std::uint32_t tg
                     break;
                 }
             }
-            if (!found1) curCs = (s.ring < 20) ? ((curCs + 1) % csNum) : ((curCs + csNum - 1) % csNum);
+            if (found1) break;
+            if (s.ring < 20) curCs = (curCs == csNum) ? 0 : curCs + 1;
+            else curCs = (curCs == 0) ? csNum - 1 : curCs - 1;
         }
     }
     if (!found1) return;
@@ -530,24 +554,35 @@ void MultiRing::genVringDetour(Channel ch, std::uint32_t srcId, std::uint32_t tg
     if (!found2) return;
 
     RouteNode src = s;
-    src.dir = src.cs == con1V.cs ? con1V.dir : sp.routeDir[src.cs][con1V.cs];
-    con1H.dir = con1H.cs == con2H.cs ? con2H.dir : hp.routeDir[con1H.cs][con2H.cs];
-    con2V.dir = con2V.cs == t.cs ? (t.slot == UP ? R_UP : R_DOWN) : dp.routeDir[con2V.cs][t.cs];
+    src.dir = src.cs == con1V.cs ? leavingPort(con1V.slot) : sp.routeDir[src.cs][con1V.cs];
+    con1H.dir = con1H.cs == con2H.cs ? leavingPort(con2H.slot) : hp.routeDir[con1H.cs][con2H.cs];
+    con2V.dir = con2V.cs == t.cs ? leavingPort(t.slot) : dp.routeDir[con2V.cs][t.cs];
 
     r.reachable = true;
     r.paths.push_back({src, con1V, con1H, con2H, con2V, t});
-    const int priLen = dp.dist[con2V.cs][t.cs];
-    r.priDist.push_back(priLen);
-    r.secDist.push_back(0xffff);
+    // pri is only the last segment; the path is not a selectId candidate.
+    r.priDist.push_back(static_cast<std::uint32_t>(dp.dist[con2V.cs][t.cs]));
+    r.secDist.push_back(std::numeric_limits<std::uint32_t>::max());
     r.vringDetourIdx = static_cast<int>(r.paths.size()) - 1;
 }
 
 void MultiRing::addPairRoutes(Channel ch, std::uint32_t srcId, std::uint32_t tgtId, Route &r) const {
     for (const RouteNode &s : nodesOf(srcId, ch))
         for (const RouteNode &t : nodesOf(tgtId, ch)) {
-            if (s.ring == t.ring) gen0Hop(ch, s, t, r);
-            else if (!connectRing[s.ring][t.ring].empty()) gen1Hop(ch, s, t, r);
-            else {
+            if (twoHopPolicy == TwoHopPolicy::DV200) {
+                // ESL pickSrcRouteDst: 0-hop, H<->V 1-hop, V->H->V 2-hop.
+                // Different H rings get no route.
+                if (s.ring == t.ring) gen0Hop(ch, s, t, r);
+                else if ((isH(s.ring) && isV(t.ring)) || (isV(s.ring) && isH(t.ring))) gen1Hop(ch, s, t, r);
+                else if (isV(s.ring) && isV(t.ring)) {
+                    gen2Hop(ch, srcId, tgtId, s, t, r);
+                    genVringDetour(ch, srcId, tgtId, s, t, r);
+                }
+            } else if (s.ring == t.ring) {
+                gen0Hop(ch, s, t, r);
+            } else if (!connectRing[s.ring][t.ring].empty()) {
+                gen1Hop(ch, s, t, r);
+            } else {
                 gen2Hop(ch, srcId, tgtId, s, t, r);
                 if (isV(s.ring) && isV(t.ring)) genVringDetour(ch, srcId, tgtId, s, t, r);
             }
@@ -570,13 +605,13 @@ void MultiRing::buildRoute(Channel ch, std::uint32_t src, std::uint32_t tgt, Rou
                 r = extra;
                 continue;
             }
-            const int base = static_cast<int>(r.paths.size());
             for (std::size_t i = 0; i < extra.paths.size(); i++) {
                 r.paths.push_back(extra.paths[i]);
                 r.priDist.push_back(extra.priDist[i]);
                 r.secDist.push_back(extra.secDist[i]);
             }
-            if (r.vringDetourIdx < 0 && extra.vringDetourIdx >= 0) r.vringDetourIdx = base + extra.vringDetourIdx;
+            // Appending keeps selectId and vringDetourIdx. A whole-router
+            // copy (the unreachable branch above) brings both across.
         }
     }
     // SpecialRoute overrides computed routes (ESL TMultiRing.cpp:654-666).
@@ -596,6 +631,11 @@ const Route &MultiRing::route(Channel ch, std::uint32_t src, std::uint32_t tgt) 
 
 void MultiRing::thisRingTgt(Channel ch, int ringId, int cs, std::uint32_t port, std::uint64_t &tgtCs,
                             std::uint64_t &tgtPort, int &dir) const {
+    // ESL getThisRingTgt keeps a 0xff / 0xffff sentinel. A same-ring hop whose
+    // weight is >= 256 does not win the direction and does not stop the search,
+    // so the cross-ring ConnectPoints are OR-ed in as well. `dir` is only
+    // written when a candidate beats the sentinel; otherwise the caller's value
+    // stays (ESL passes the flit outport, or an uninitialized local at an RBRG).
     tgtCs = tgtPort = 0;
     std::vector<std::uint32_t> targets;
     auto g = groupOfPort.find(port);
@@ -606,18 +646,19 @@ void MultiRing::thisRingTgt(Channel ch, int ringId, int cs, std::uint32_t port, 
         targets.push_back(port);
     }
     const RingParams &p = rp(ringId, ch);
-    int best = kInf;
+    std::uint32_t firstDistance = 0xff;
     for (auto t : targets)
         for (auto &n : nodesOf(t, ch))
             if (n.ring == ringId) {
-                if (p.dist[cs][n.cs] < best) {
-                    best = p.dist[cs][n.cs];
-                    dir = n.cs == cs ? n.dir : p.routeDir[cs][n.cs];
+                const auto hop = static_cast<std::uint32_t>(p.dist[cs][n.cs]);
+                if (firstDistance > hop) {
+                    firstDistance = hop;
+                    dir = p.routeDir[cs][n.cs];
                 }
                 tgtCs |= 1ull << n.cs;
                 if (n.slot == DOWN) tgtPort |= 1ull << n.cs;
             }
-    if (best < kInf) return;
+    if (firstDistance != 0xff) return;
 
     int dmin = kInf;
     std::vector<int> tgtRings;
@@ -632,13 +673,14 @@ void MultiRing::thisRingTgt(Channel ch, int ringId, int cs, std::uint32_t port, 
             }
         }
     ASSERT(!tgtRings.empty(), "no ring path from ring " << ringId << " to port " << port);
-    best = kInf;
+    std::uint32_t distance = 0xffff;
     for (int tr : tgtRings)
         for (int next : ringNext[ringId][tr])
             for (auto &cp : connectRing[ringId][next]) {
-                if (p.dist[cs][cp.cs] < best) {
-                    best = p.dist[cs][cp.cs];
-                    dir = cp.cs == cs ? cp.dir : p.routeDir[cs][cp.cs];
+                const auto hop = static_cast<std::uint32_t>(p.dist[cs][cp.cs]);
+                if (hop < distance) {
+                    distance = hop;
+                    dir = p.routeDir[cs][cp.cs];
                 }
                 tgtCs |= 1ull << cp.cs;
                 if (cp.slot == DOWN) tgtPort |= 1ull << cp.cs;
@@ -649,16 +691,51 @@ void MultiRing::goSwapMainRingCs(Channel ch, int ringId, int cs, std::uint64_t &
                                  std::uint64_t &tgtPort, int &dir) const {
     tgtCs = tgtPort = 0;
     const RingParams &p = rp(ringId, ch);
-    int best = 0xff;
+    // Same 0xff sentinel as ESL getGoSwapMainRingCs: hops >= 256 never win `dir`.
+    std::uint32_t firstDistance = 0xff;
     for (int mr : swapMainRings) {
         if (ringDist[ringId][mr] != 2) continue;
         for (auto &cp : connectRing[ringId][mr]) {
-            if (p.dist[cs][cp.cs] < best) {
-                best = p.dist[cs][cp.cs];
-                dir = cp.cs == cs ? cp.dir : p.routeDir[cs][cp.cs];
+            const auto hop = static_cast<std::uint32_t>(p.dist[cs][cp.cs]);
+            if (firstDistance > hop) {
+                firstDistance = hop;
+                dir = p.routeDir[cs][cp.cs];
             }
             tgtCs |= 1ull << cp.cs;
             if (cp.slot == DOWN) tgtPort |= 1ull << cp.cs;
+        }
+    }
+}
+
+bool MultiRing::portOnRing(std::uint32_t port, int ringId) const {
+    for (const RouteNode &n : nodesOf(port, Channel::REQ))
+        if (n.ring == ringId) return true;
+    return false;
+}
+
+void MultiRing::compileAll(Channel ch) const {
+    for (const DeviceAttach &s : devices)
+        for (const DeviceAttach &d : devices) (void)route(ch, s.portId, d.portId);
+}
+
+void MultiRing::dumpRoutes(Channel ch, std::ostream &out) const {
+    compileAll(ch);
+    for (const DeviceAttach &s : devices) {
+        for (const DeviceAttach &d : devices) {
+            const Route &r = route(ch, s.portId, d.portId);
+            if (!r.reachable) continue;
+            out << "src: 0x" << std::hex << s.portId << ", dst: 0x" << d.portId << std::dec
+                << ", router: <reachable=1,select=" << r.selectId;
+            for (const auto &path : r.paths) {
+                out << ",path=[";
+                for (const RouteNode &n : path) {
+                    const unsigned dir = n.dir < 0 ? 4294967295u : static_cast<unsigned>(n.dir);
+                    out << "<ring=" << n.ring << ",cs=" << n.cs << ",port=" << (n.slot == UP ? 2 : 3)
+                        << ",dir=" << dir << ">";
+                }
+                out << "]";
+            }
+            out << ">\n";
         }
     }
 }

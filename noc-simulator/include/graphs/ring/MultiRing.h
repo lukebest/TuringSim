@@ -5,8 +5,10 @@
 #include "graphs/ring/Ring.h"
 #include "graphs/ring/RingTypes.h"
 #include <array>
+#include <cstdint>
 #include <map>
 #include <memory>
+#include <ostream>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -15,12 +17,15 @@ namespace ring {
 
 // Output selector of a route node: CC / CW highway or local UP / DOWN NI.
 enum RouteDir : std::uint8_t { R_CC = 0, R_CW = 1, R_UP = 2, R_DOWN = 3 };
+// ESL leaves TRouterNode::m_direction uninitialized (printed as 4294967295)
+// on nodes that are arrived at rather than departed from.
+constexpr int kDirUnset = -1;
 
 struct RouteNode {
     int ring = -1;
     int cs = -1;
     Slot slot = UP;
-    int dir = R_CC; // direction to take when leaving this node on its ring
+    int dir = kDirUnset; // direction to take when leaving this node on its ring
 };
 
 // All candidate paths between two ports on one die for one channel.
@@ -31,7 +36,7 @@ struct RouteNode {
 struct Route {
     bool reachable = false;
     std::vector<std::vector<RouteNode>> paths;
-    std::vector<int> priDist, secDist;
+    std::vector<std::uint32_t> priDist, secDist;
     int selectId = 0;
     int vringDetourIdx = -1; // index into paths for V-ring PG SLLC detour, or -1
 };
@@ -59,7 +64,11 @@ class MultiRing {
   public:
     // manyringPath: ".../ring_cfg/manyring.csv". Ring and port files are
     // resolved relative to the directory that contains `ring_cfg/`.
-    static std::shared_ptr<MultiRing> load(const std::string &manyringPath, TwoHopPolicy policy);
+    // strictNiSlots rejects two devices on one (channel, ring, cs, slot). ESL's
+    // router still emits a table when a reconstructed export shares a slot;
+    // the timing engine keeps the check, the route dump can turn it off.
+    static std::shared_ptr<MultiRing> load(const std::string &manyringPath, TwoHopPolicy policy,
+                                           bool strictNiSlots = true);
 
     std::string origin;
     int ringCnt = 0;
@@ -103,6 +112,12 @@ class MultiRing {
     std::map<NiAddr, RouteNode> connectPeer;
 
     const Route &route(Channel ch, std::uint32_t src, std::uint32_t tgt) const;
+    // Fill the per-channel route cache for every device pair.
+    void compileAll(Channel ch) const;
+    // ESL `{module}_router_<channel>.txt` text. Only reachable routes are written.
+    void dumpRoutes(Channel ch, std::ostream &out) const;
+    // True when `port` has an attachment on `ring` (ESL isPortConnectToRing).
+    bool portOnRing(std::uint32_t port, int ring) const;
     int distOfRingToPort(int ring, std::uint32_t port) const;
     // Target CS set on `ring` for reaching `port` from (ring, cs) (used by
     // adaptive / L2-swap re-routing). dir receives the best direction.

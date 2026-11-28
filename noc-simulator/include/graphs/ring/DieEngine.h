@@ -89,7 +89,7 @@ class DieEngine : public fabric::Clocked {
     void buildNets();
     void buildRbrgs();
     void buildBridges();
-    void expandTargets(Flit &f, int ring) const;
+    void expandTargets(Flit &f, int ring, bool atInject) const;
     friend class MultiRingFabric;
 };
 

@@ -77,7 +77,7 @@ double Bridge::costTo(const fabric::GlobalPortId &dst, Channel ch) const {
     const Route &r = die_.mr.route(ch, dev.portId, tgt);
     if (!r.reachable) return -1;
     const int ringHops = static_cast<int>(r.paths[r.selectId].size()) / 2 - 1;
-    double c = static_cast<double>(ringHops) * 1000.0 + r.priDist[r.selectId];
+    double c = static_cast<double>(ringHops) * 1000.0 + static_cast<double>(r.priDist[r.selectId]);
     if (dst.die != die_.def.id) c += die_.fabric.linkCostHint();
     return c;
 }
@@ -177,22 +177,18 @@ int Bridge::pickNi(Flit *f, int ch, int sub) {
     const int legs = static_cast<int>(nis.size());
     if (legs == 1) return 0;
     const Route &r = *f->route;
-    if (die_.mech.detour && f->txn && f->txn->vringDetour && r.vringDetourIdx >= 0 &&
-        f->routeSelect == r.vringDetourIdx) {
-        const RouteNode &n = r.paths[static_cast<std::size_t>(r.vringDetourIdx)][0];
-        for (int j = 0; j < legs; j++) {
-            NetworkInterface *ni = nis[j][ch][sub];
-            if (n.ring == ni->net.ring && n.cs == ni->cs && n.slot == ni->slot) return j;
-        }
-    }
-    std::array<int, 2> shortLen{{std::numeric_limits<int>::max(), std::numeric_limits<int>::max()}};
+    // ESL TBridge NI selection. Detour paths compete like any other path, so a
+    // later min-priDist pass can replace m_vringDetourIdx. Paths that end on a
+    // D2D with no SLLC link are skipped: ejecting there hits Bridge::drain's
+    // gateway assert (ESL has a link on every D2D, so it does not filter).
+    std::array<std::uint32_t, 2> shortLen{{std::numeric_limits<std::uint32_t>::max(),
+                                           std::numeric_limits<std::uint32_t>::max()}};
     int pathCnt = 0, preferred = -1;
     const bool transit = f->txn && f->txn->dst.die != die_.def.id;
     for (int j = 0; j < legs; j++) {
         NetworkInterface *ni = nis[j][ch][sub];
         bool match = false;
         for (std::size_t i = 0; i < r.paths.size(); i++) {
-            if (static_cast<int>(i) == r.vringDetourIdx) continue;
             const RouteNode &n = r.paths[i][0];
             const RouteNode &endNode = r.paths[i].back();
             if (transit && die_.isDisabledD2d(endNode.ring, endNode.cs)) continue;
@@ -226,9 +222,8 @@ int Bridge::pickNi(Flit *f, int ch, int sub) {
         niRR_[ch][sub] = (pick + 1) % legs;
     }
     NetworkInterface *cur = nis[pick][ch][sub];
-    int best = std::numeric_limits<int>::max();
+    std::uint32_t best = std::numeric_limits<std::uint32_t>::max();
     for (std::size_t i = 0; i < r.paths.size(); i++) {
-        if (static_cast<int>(i) == r.vringDetourIdx) continue;
         const RouteNode &n = r.paths[i][0];
         const RouteNode &endNode = r.paths[i].back();
         if (transit && die_.isDisabledD2d(endNode.ring, endNode.cs)) continue;

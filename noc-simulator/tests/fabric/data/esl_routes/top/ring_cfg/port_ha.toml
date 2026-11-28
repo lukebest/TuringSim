@@ -1,0 +1,28 @@
+# Reconstructed port TOML from noc_setup.md / flowcontrol_setup.md.
+[common]
+insertAfterRemoval = true
+shareBufferEn = true
+shareBufferDepth = 14
+singleSplitEn = true
+inLatency = 2
+dualRingRRFlag = true
+ejectCbusyEn = false
+l1SwapEn = false
+l2SwapEn = false
+ha_special_routing = false
+[req]
+maxSplitNum = 2
+outputBufferDepth = 10
+outLatency = 1
+[rsp]
+maxSplitNum = 2
+outputBufferDepth = 6
+outLatency = 2
+[snp]
+maxSplitNum = 2
+outputBufferDepth = 10
+outLatency = 1
+[dat]
+maxSplitNum = 1
+outputBufferDepth = 12
+outLatency = 2

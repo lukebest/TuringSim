@@ -1,0 +1,11 @@
+reservedChangeRingSlot false
+reservedChangeRingSlotNum 2
+justCcRingSlot true
+etagReserveCycle 10
+flowCtrl_En false
+flowCtrlWindow 64
+flowCtrlTimeoutLine 128
+flowCtrlSpreadCnt 8
+flowCtrl_Static_Rate 72
+flowCtrl_Credit 4
+flowCtrlLevel 8 16 24 32 40 48 56

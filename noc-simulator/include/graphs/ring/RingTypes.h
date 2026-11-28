@@ -25,7 +25,7 @@ enum class Topology { FullRing, HalfRing };
 
 // Kind of device behind a ring NI. Only used for policy decisions that the
 // reference model makes per device type (e.g. SLLC split-buffer change).
-enum class DeviceKind { Generic, AIC, COC, HA, IO3D, D2D, D2U, STARS, RBRG };
+enum class DeviceKind { Generic, AIC, COC, HA, IO3D, D2D, D2U, STARS, SDMAM, RBRG };
 DeviceKind deviceKindFromString(const std::string &s);
 const char *deviceKindName(DeviceKind k);
 

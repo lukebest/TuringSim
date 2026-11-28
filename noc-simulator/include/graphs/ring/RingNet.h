@@ -16,9 +16,9 @@
 
 namespace ring {
 
-// Hook used for aic3dioAllTgtEn: lets the die widen a flit's target set to
-// every gateway on the current ring that leads to the same remote die.
-using TargetExpander = std::function<void(Flit &, int ring)>;
+// Hook used for aic3dioAllTgtEn. `atInject` is true in pushFlitToIn and false
+// when an RBRG recomputes the next ring; the two sites assign the masks differently.
+using TargetExpander = std::function<void(Flit &, int ring, bool atInject)>;
 
 // Cross station: CC/CW highway slots + up to two NIs (reference
 // TCrossStation + TCsHighWay).
@@ -66,6 +66,8 @@ class RingNet {
     const Mechanisms &mech;
     FlitPool &pool;
     TargetExpander expandTargets;
+    // True when `dieId` is a top die. Empty outside a multi-die fabric.
+    std::function<bool(int dieId)> dieIsTop;
     fabric::FlitTrace *flitTrace = nullptr;
     fabric::Tick currentTick = 0;
 

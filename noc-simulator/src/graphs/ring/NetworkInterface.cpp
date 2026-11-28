@@ -245,39 +245,45 @@ void NetworkInterface::popCandidate(int hwDir, std::int64_t) {
 void NetworkInterface::applyRouteTargets(Flit *f) {
     f->tgtCs = f->tgtAllCs = f->tgtPort = 0;
     const auto &paths = f->route->paths;
-    const bool pinnedDetour = f->txn && f->txn->vringDetour && f->route->vringDetourIdx >= 0 &&
-                              f->routeSelect == f->route->vringDetourIdx;
-    if (!pinnedDetour) {
-        for (std::size_t i = 0; i < paths.size(); i++) {
-            if (static_cast<int>(i) == f->route->vringDetourIdx) continue;
-            const auto &p = paths[i];
-            if (static_cast<int>(p.size()) <= f->routerLevel) continue;
-            const RouteNode &n = p[f->routerLevel];
-            if (n.ring != net.ring) continue;
-            f->tgtAllCs |= 1ull << n.cs;
-            if (n.slot == DOWN) f->tgtPort |= 1ull << n.cs;
-        }
+    for (const auto &p : paths) {
+        if (static_cast<int>(p.size()) <= f->routerLevel) continue;
+        const RouteNode &n = p[f->routerLevel];
+        if (n.ring != net.ring) continue;
+        f->tgtAllCs |= 1ull << n.cs;
+        if (n.slot == DOWN) f->tgtPort |= 1ull << n.cs;
     }
     const RouteNode &sel = paths[f->routeSelect][f->routerLevel];
     ASSERT(sel.ring == net.ring, "selected route node is not on this ring");
     f->tgtCs |= 1ull << sel.cs;
-    if (pinnedDetour) f->tgtAllCs = f->tgtCs;
     if (sel.slot == DOWN) f->tgtPort |= 1ull << sel.cs;
+}
+
+// ESL sllc_special_routing: traffic whose real target is one of eight bottom
+// HAs, while the local transit port is attached to this ring.
+bool sllcFarHa(const RingNet &net, const Flit *f) {
+    if (!f->txn || !net.dieIsTop) return false;
+    static constexpr std::uint32_t kFarHa[] = {0x205, 0x211, 0x21d, 0x229, 0x23b, 0x247, 0x253, 0x25f};
+    const std::uint32_t port = f->txn->dst.port & 0xffffu;
+    if (std::find(std::begin(kFarHa), std::end(kFarHa), port) == std::end(kFarHa)) return false;
+    if (net.dieIsTop(f->txn->dst.die)) return false;
+    return net.mr.portOnRing(f->localPort, net.ring);
 }
 
 void NetworkInterface::pushFlitToIn(Flit *f, std::int64_t now) {
     const MultiRing &mr = net.mr;
-    const bool pinnedDetour = f->txn && f->txn->vringDetour && f->route->vringDetourIdx >= 0 &&
-                              f->routeSelect == f->route->vringDetourIdx;
-    if (!pinnedDetour && (cfg.adaptRouteFlag || f->onceSecSwap)) {
+    if (cfg.adaptRouteFlag || f->onceSecSwap) {
         f->secSwap = false;
-        int dir = CC;
+        // Pass the current outport so an unassigned thisRingTgt direction keeps it.
+        int dir = f->outport;
         mr.thisRingTgt(net.channel, net.ring, cs, f->localPort, f->tgtCs, f->tgtPort, dir);
         f->outport = dir;
         f->tgtAllCs = f->tgtCs;
-        const auto &p0 = f->route->paths[f->routeSelect];
-        if (cfg.adaptRouteFlag && f->routerLevel == 0 && p0[0].ring == net.ring && p0[0].cs == cs)
-            f->outport = p0[0].dir;
+        const auto &paths = f->route->paths;
+        // ESL checks paths[0][0] for "injected at the source", then takes the
+        // direction from the selected path.
+        if (cfg.adaptRouteFlag && f->routerLevel == 0 && !paths.empty() && !paths[0].empty() &&
+            paths[0][0].ring == net.ring && paths[0][0].cs == cs)
+            f->outport = paths[f->routeSelect][0].dir;
         f->routerLevel++;
     } else {
         const RouteNode &n = f->route->paths[f->routeSelect][f->routerLevel];
@@ -288,11 +294,7 @@ void NetworkInterface::pushFlitToIn(Flit *f, std::int64_t now) {
             (mr.kindOf(f->localPort) == DeviceKind::D2D || mr.kindOf(f->localPort) == DeviceKind::D2U)) {
             out = haSpecialRR == 0 ? shortest : (shortest ^ 1);
             haSpecialRR = (haSpecialRR + 1) % 3;
-        } else if (cfg.sllcSpecialRouting && f->txn && f->txn->dst.die == net.die &&
-                   mr.kindOf(f->localPort) == DeviceKind::HA &&
-                   std::find(mr.specialHaPorts.begin(), mr.specialHaPorts.end(), f->localPort) !=
-                       mr.specialHaPorts.end() &&
-                   mr.distOfRingToPort(net.ring, f->localPort) == 1) {
+        } else if (cfg.sllcSpecialRouting && sllcFarHa(net, f)) {
             out = sllcSpecialRR == 0 ? shortest : (shortest ^ 1);
             sllcSpecialRR = (sllcSpecialRR + 1) % 3;
         }
@@ -304,7 +306,7 @@ void NetworkInterface::pushFlitToIn(Flit *f, std::int64_t now) {
         f->routerLevel++;
         applyRouteTargets(f);
     }
-    if (net.expandTargets) net.expandTargets(*f, net.ring);
+    if (net.expandTargets) net.expandTargets(*f, net.ring, true);
     auto g = mr.groupOfPort.find(f->localPort);
     if (g != mr.groupOfPort.end()) {
         f->isGroupTgt = true;
@@ -363,7 +365,9 @@ void NetworkInterface::reinitForNextRing(Flit *f) {
     const MultiRing &mr = net.mr;
     const int nextRing = peer->net.ring, nextCs = peer->cs;
     f->routerLevel++;
-    int dir = CC;
+    // ESL's `dir` is uninitialized until getThisRingTgt or the path writes it.
+    // Keep the flit's current outport in that role so a sentinel miss is stable.
+    int dir = f->outport;
     if (f->secSwap || f->onceSecSwap) {
         f->onceSecSwap = true;
         f->secSwap = false;
@@ -372,41 +376,28 @@ void NetworkInterface::reinitForNextRing(Flit *f) {
     } else {
         dir = f->route->paths[f->routeSelect][f->routerLevel].dir;
     }
-    if (dir >= kDirs) { // target on this CS: alternate ring directions
-        dir = directionRR;
-        directionRR ^= 1;
-    }
+    // A same-CS departure is UP/DOWN (2/3). ESL does not round-robin it; the
+    // output queue is `dir % 2`, and the peer injects along that buffer.
     f->outport = dir;
     f->tgtCs = f->tgtAllCs = f->tgtPort = 0;
     if (f->onceSecSwap) {
-        int d2;
+        int d2 = dir;
         mr.thisRingTgt(net.channel, nextRing, nextCs, f->localPort, f->tgtAllCs, f->tgtPort, d2);
         f->routerLevel++;
     } else {
-        const bool pinnedDetour = f->txn && f->txn->vringDetour && f->route->vringDetourIdx >= 0 &&
-                                  f->routeSelect == f->route->vringDetourIdx;
         const RouteNode &n = f->route->paths[f->routeSelect][f->routerLevel];
         ASSERT(n.ring == nextRing && n.cs == nextCs, "ring bridge is not on the flit route");
         f->routerLevel++;
-        if (pinnedDetour) {
-            const RouteNode &t = f->route->paths[f->routeSelect][f->routerLevel];
-            ASSERT(t.ring == nextRing, "detour route target is not on next ring");
+        for (const auto &p : f->route->paths) {
+            if (static_cast<int>(p.size()) <= f->routerLevel) continue;
+            const RouteNode &t = p[f->routerLevel];
+            if (t.ring != nextRing) continue;
             f->tgtAllCs |= 1ull << t.cs;
             if (t.slot == DOWN) f->tgtPort |= 1ull << t.cs;
-        } else {
-            for (std::size_t i = 0; i < f->route->paths.size(); i++) {
-                if (static_cast<int>(i) == f->route->vringDetourIdx) continue;
-                const auto &p = f->route->paths[i];
-                if (static_cast<int>(p.size()) <= f->routerLevel) continue;
-                const RouteNode &t = p[f->routerLevel];
-                if (t.ring != nextRing) continue;
-                f->tgtAllCs |= 1ull << t.cs;
-                if (t.slot == DOWN) f->tgtPort |= 1ull << t.cs;
-            }
         }
     }
     f->tgtCs = f->tgtAllCs;
-    if (peer->net.expandTargets) peer->net.expandTargets(*f, nextRing);
+    if (peer->net.expandTargets) peer->net.expandTargets(*f, nextRing, false);
     f->tgtCs = f->tgtAllCs;
     ASSERT(f->tgtCs != 0, "flit has no target on ring " << nextRing);
 }
@@ -421,7 +412,7 @@ void NetworkInterface::pushFlitToOut(Flit *f, int dir, std::int64_t now, const M
         ASSERT(rbrgUsed < cfg.outBufDepth, "RBRG output buffer overflow");
         f->readyTime = now + cfg.outLatency;
         reinitForNextRing(f);
-        rbrgOut[f->outport % kDirs].push_back(f);
+        rbrgOut[static_cast<int>(static_cast<unsigned>(f->outport) % static_cast<unsigned>(kDirs))].push_back(f);
         rbrgUsed++;
         if (m.cbusy && cfg.bufCbusyEn &&
             (net.channel == Channel::DAT || net.channel == Channel::RSP)) {

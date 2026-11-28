@@ -1,0 +1,22 @@
+# Reconstructed port TOML from noc_setup.md / flowcontrol_setup.md.
+[common]
+insertAfterRemoval = true
+shareBufferEn = false
+singleSplitEn = true
+outputBufferDepth = 15
+outLatency = 4
+inLatency = 0
+crdReadyTime = 0
+l1SwapEn = true
+l1SwapEnterByOutBuffer = true
+l1SwapOutBufferThHigh = 8
+l1SwapOutBufferThLow = 6
+l2SwapEn = true
+l2SwapInOutTh = 64
+l2SwapDuration = 42
+ejectCbusyEn = true
+ejectCbusyWindowSize = 64
+bufCbusyEn = false
+l1SwapDirection = 0
+[dat]
+l1SwapDirection = 0

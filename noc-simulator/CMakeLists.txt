@@ -160,5 +160,13 @@ if(BUILD_FABRIC_TESTS)
     if(NOT MSVC)
         target_compile_options(fabric_tests PRIVATE -Wall -Wextra)
     endif()
+    target_compile_definitions(fabric_tests PRIVATE
+        ESL_ROUTE_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fabric/data/esl_routes")
     add_test(NAME fabric_tests COMMAND fabric_tests)
+
+    add_executable(ring_route_dump src/tools/ring_route_dump.cpp)
+    target_link_libraries(ring_route_dump PRIVATE noc_core)
+    if(NOT MSVC)
+        target_compile_options(ring_route_dump PRIVATE -Wall -Wextra)
+    endif()
 endif()

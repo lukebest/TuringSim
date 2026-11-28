@@ -112,19 +112,15 @@ bool RingNet::isTgtCs(Flit *f, CrossStation &c, bool &initTgt) {
         }
     }
     if (!((f->tgtCs >> c.id) & 1ull)) return false;
-    const bool pinnedDetour = f->txn && f->txn->vringDetour && f->route->vringDetourIdx >= 0 &&
-                              f->routeSelect == f->route->vringDetourIdx;
-    if (!pinnedDetour) {
-        int best = std::numeric_limits<int>::max();
-        const auto &paths = f->route->paths;
-        for (std::size_t i = 0; i < paths.size(); i++) {
-            if (static_cast<int>(i) == f->route->vringDetourIdx) continue;
-            if (f->routerLevel >= static_cast<int>(paths[i].size())) continue;
-            const RouteNode &n = paths[i][f->routerLevel];
-            if (n.ring == ring && n.cs == c.id && f->route->priDist[i] < best) {
-                f->routeSelect = static_cast<int>(i);
-                best = f->route->priDist[i];
-            }
+    // Every path through this CS competes, including a V-ring detour path.
+    std::uint32_t best = std::numeric_limits<std::uint32_t>::max();
+    const auto &paths = f->route->paths;
+    for (std::size_t i = 0; i < paths.size(); i++) {
+        if (f->routerLevel >= static_cast<int>(paths[i].size())) continue;
+        const RouteNode &n = paths[i][f->routerLevel];
+        if (n.ring == ring && n.cs == c.id && f->route->priDist[i] < best) {
+            f->routeSelect = static_cast<int>(i);
+            best = f->route->priDist[i];
         }
     }
     f->outport = ((f->tgtPort >> c.id) & 1ull) ? O_DOWN : O_UP;

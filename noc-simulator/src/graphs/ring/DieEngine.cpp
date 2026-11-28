@@ -28,7 +28,10 @@ void DieEngine::buildNets() {
             for (int sub = 0; sub < mr.subCnt[ch]; sub++) {
                 nets_[r][ch].push_back(std::make_unique<RingNet>(mr, r, static_cast<Channel>(ch), sub, def.id,
                                                                  def.topDie, mech, pool));
-                nets_[r][ch].back()->expandTargets = [this](Flit &f, int ringId) { expandTargets(f, ringId); };
+                nets_[r][ch].back()->expandTargets = [this](Flit &f, int ringId, bool atInject) {
+                    expandTargets(f, ringId, atInject);
+                };
+                nets_[r][ch].back()->dieIsTop = [this](int id) { return fabric.topology().die(id).topDie; };
             }
 }
 
@@ -120,7 +123,7 @@ std::uint32_t DieEngine::localTarget(std::uint32_t srcPort, const fabric::Global
     const Channel c = static_cast<Channel>(ch);
     auto cost = [&](const Bridge *g) {
         const Route &r = mr.route(c, srcPort, g->dev.portId);
-        return r.reachable ? r.priDist[r.selectId] : std::numeric_limits<int>::max();
+        return r.reachable ? static_cast<int>(r.priDist[r.selectId]) : std::numeric_limits<int>::max();
     };
     // An IO port is only reachable through its own link: take the nearest
     // local gateway of that link if this die has one (preferring fewer ring
@@ -134,7 +137,7 @@ std::uint32_t DieEngine::localTarget(std::uint32_t srcPort, const fabric::Global
             const Route &r = mr.route(c, srcPort, g->dev.portId);
             if (!r.reachable) continue;
             const int hops = static_cast<int>(r.paths[r.selectId].size());
-            const int cst = r.priDist[r.selectId];
+            const int cst = static_cast<int>(r.priDist[r.selectId]);
             if (!best || hops < bestHops || (hops == bestHops && cst < bestCost)) {
                 bestHops = hops;
                 bestCost = cst;
@@ -316,13 +319,13 @@ std::uint32_t DieEngine::detourD2dPort(std::uint32_t srcPort, std::uint32_t orig
     const int adjRing = origRing ^ 2; // adjacent V-ring in same vring_group_map group
     const Channel c = static_cast<Channel>(ch);
     const Bridge *best = nullptr;
-    int bestPri = std::numeric_limits<int>::max();
+    std::uint32_t bestPri = std::numeric_limits<std::uint32_t>::max();
     for (const Bridge *g : fabric.gateways(def.id, nextDie)) {
         if (g->dev.deviceKind != DeviceKind::D2D || g->dev.legs.empty()) continue;
         if (g->dev.legs[0][ch].ring != adjRing) continue;
         const Route &r = mr.route(c, srcPort, g->dev.portId);
         if (!r.reachable || r.vringDetourIdx < 0) continue;
-        const int pri = r.priDist[static_cast<std::size_t>(r.vringDetourIdx)];
+        const std::uint32_t pri = r.priDist[static_cast<std::size_t>(r.vringDetourIdx)];
         if (pri < bestPri) {
             bestPri = pri;
             best = g;
@@ -359,10 +362,11 @@ std::uint32_t DieEngine::detour3dioPort(std::uint32_t srcPort, std::uint32_t ori
     return (r.reachable && r.vringDetourIdx >= 0) ? cand : orig3dioPort;
 }
 
-void DieEngine::expandTargets(Flit &f, int ringId) const {
+void DieEngine::expandTargets(Flit &f, int ringId, bool atInject) const {
     if (!f.txn || f.txn->dst.die == def.id) return;
-    // Strip unconnected (PG) D2D_SLLC CSs on the final ring so portIdGroup
-    // never diverts a transit flit onto a non-gateway bridge.
+    // ESL does not strip power-gated D2Ds. MoonSim keeps the strip: a 12top
+    // bottom die leaves some D2D_SLLC group members without an SLLC link, and
+    // ejecting there fails Bridge::drain's gateway assert.
     if (ringId >= 0 && ringId < static_cast<int>(disabledD2dMask_.size()) && disabledD2dMask_[ringId] != 0 &&
         mr.distOfRingToPort(ringId, f.localPort) == 1) {
         const std::uint64_t dis = disabledD2dMask_[ringId];
@@ -383,19 +387,26 @@ void DieEngine::expandTargets(Flit &f, int ringId) const {
             }
         }
     }
-    // Reference aic3dioAllTgtEn: a non-DAT flit heading for a 3DIO gateway on
-    // this ring may leave through any 3DIO gateway on this ring that serves
-    // the same remote die.
+    // ESL aic3dioAllTgtEn: non-DAT, real target is an AIC, local transit is a
+    // 3DIO, and this ring is that 3DIO's ring. Injection ORs into tgtCs then
+    // replaces tgtAllCs; an RBRG ORs into tgtAllCs then copies it back.
     if (!mr.aic3dioAllTgtEn || f.txn->channel == Channel::DAT) return;
+    if (mr.kindOf(f.localPort) != DeviceKind::IO3D) return;
+    if (!fabric.topology().die(f.txn->dst.die).topDie) return;
+    if ((f.txn->dst.port & 0xffffu) >= 0x40u) return;
+    if (mr.distOfRingToPort(ringId, f.localPort) != 1) return;
     auto gp = gatewayPeerDie_.find(f.localPort);
     if (gp == gatewayPeerDie_.end()) return;
-    if (mr.distOfRingToPort(ringId, f.localPort) != 1) return;
-    if (fabric.ioGateway(f.txn->dst)) return; // pinned to its link
     auto it = gatewayMask_[ringId].find(gp->second);
     if (it == gatewayMask_[ringId].end()) return;
-    f.tgtCs |= it->second.first;
-    f.tgtAllCs |= it->second.first;
     f.tgtPort |= it->second.second;
+    if (atInject) {
+        f.tgtCs |= it->second.first;
+        f.tgtAllCs = f.tgtCs;
+    } else {
+        f.tgtAllCs |= it->second.first;
+        f.tgtCs = f.tgtAllCs;
+    }
 }
 
 void DieEngine::setFlitTrace(fabric::FlitTrace *t) {
