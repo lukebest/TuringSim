@@ -10,6 +10,60 @@
 
 namespace ring {
 
+// Ring-level NI flow control parameters (docs/external_impl/13_ring_ni_flow_control.md §10.2).
+// Default disabled (en=false); all adaptive parameters follow the 12top ESL defaults.
+struct RingFlowCtrlConfig {
+    struct PerCsEntry {
+        int csId = 0;
+        int localPort = 0; // UP=0, DOWN=1
+        std::uint64_t upMask = 0;
+        std::uint64_t downMask = 0;
+        int rate = 128;        // parsed, unused per doc 13 §15 #4
+        int window = 64;
+        int timeoutLine = 128;
+    };
+
+    bool en = false;                     // flowCtrl_En
+    bool forAllCs = false;               // flowCtrl_For_ALLCS
+    int rateForAllCs = 128;              // flowCtrlRate_For_ALLCS (parsed, unused per §15 #4)
+    int window = 64;                     // flowCtrlWindow_For_ALLCS / flowCtrlWindow
+    int timeoutLine = 128;               // flowCtrlTimeoutLine_For_ALLCS / flowCtrlTimeoutLine
+    std::vector<int> levels;             // flowCtrlLevel
+    int spreadCnt = 8;                   // flowCtrlSpreadCnt
+    bool useNoFlowctlFailRate = true;    // flowCtrlUseNoFlowctlFailRate
+    bool ownUseTotalFailRate = false;    // flowCtrlOwnUseTotalFailRate
+    bool sharedBucket = true;            // flowCtrlSharedBucket
+    double tokenBucketCap = 4.0;         // flowCtrlTokenBucketCap (TCsConfig default 4.0)
+    bool steadyEn = false;               // flowCtrlSteadyEn
+
+    int egrCreditRateMax = 128;          // flowCtrlEgrCreditRateMax[_For_ALLCS]
+    int egrCreditRateMin = 2;            // flowCtrlEgrCreditRateMin[_For_ALLCS]
+    int ingCreditRateMax = 128;          // flowCtrlIngCreditRateMax[_For_ALLCS]
+    int ingCreditRateMin = 2;            // flowCtrlIngCreditRateMin[_For_ALLCS]
+    int egrCreditRateHighWater = 36;     // flowCtrlEgrCreditRateHighWater[_For_ALLCS]
+    int egrCreditRateLowWater = 36;      // flowCtrlEgrCreditRateLowWater[_For_ALLCS]
+    int ingCreditRateHighWater = 36;     // flowCtrlIngCreditRateHighWater[_For_ALLCS]
+    int ingCreditRateLowWater = 36;      // flowCtrlIngCreditRateLowWater[_For_ALLCS]
+
+    std::array<int, 3> punishMul{{112, 96, 64}}; // flowCtrlPunishMulL1..L3
+    std::array<int, 3> punishSub{{-2, -4, -8}};  // flowCtrlPunishSubL1..L3
+    std::array<int, 3> rewardLo{{8, 16, 32}};    // flowCtrlRewardAddLoL1..L3
+    std::array<int, 3> rewardHi{{2, 4, 8}};      // flowCtrlRewardAddHiL1..L3
+
+    bool mergeForAllCs = false;          // flowCtrlMerge_For_ALLCS
+    int mergeRateForAllCs = 128;         // flowCtrlMergeRate_For_ALLCS (parsed, unused per §15 #5)
+    int mergeWindowForAllCs = 64;        // flowCtrlMergeWindow_For_ALLCS (parsed, unused per §15 #5)
+    int mergeTimeoutLineForAllCs = 128;  // flowCtrlMergeTimeoutLine_For_ALLCS (parsed, unused per §15 #5)
+    std::vector<int> mergeLevels;        // flowCtrlMergeLevel
+
+    // 8 rows (rcv_merge 0..7) x 15 cols (calc_fc 0..14), values in [-3, 3].
+    std::vector<std::vector<int>> levelTable;
+
+    // Fine-grained per-(cs, port) overrides (flowCtrl_For_CS / flowCtrlMerge_For_CS).
+    std::vector<PerCsEntry> perCs;
+    std::vector<PerCsEntry> perCsMerge;
+};
+
 // Static description of one ring for one channel: cross stations, links,
 // shortest paths and ring-level mechanism parameters. Parsed from the ESL
 // Network_parameter files:
@@ -43,10 +97,7 @@ struct RingParams {
     bool dynLeafTagEn = false;
     int dynLeafTagWindow = 0;
     std::vector<int> dynLeafTagTh, dynLeafTagNum;
-    bool flowCtrlEn = false;
-    int flowCtrlStaticRate = 128;
-    int flowCtrlCredit = 4;
-    std::array<std::uint64_t, 2> flowCtrlStaticCs{{0, 0}}; // UP / DOWN NI masks
+    RingFlowCtrlConfig fc;
     int inoutStatWinSize = 64;
     int inoutStatWinNum = 2;
 

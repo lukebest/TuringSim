@@ -41,9 +41,23 @@ int toInt(const std::string &s, const std::string &ctx) {
 
 std::uint64_t toU64(const std::string &s, const std::string &ctx) {
     try {
-        return std::stoull(s, nullptr, 0);
+        std::size_t pos = 0;
+        const unsigned long long v = std::stoull(s, &pos, 0);
+        if (pos != s.size()) throw std::invalid_argument(s);
+        return static_cast<std::uint64_t>(v);
     } catch (const std::exception &) {
         throw std::runtime_error(ctx + ": expected integer, got '" + s + "'");
+    }
+}
+
+double toDouble(const std::string &s, const std::string &ctx) {
+    try {
+        std::size_t pos = 0;
+        const double v = std::stod(s, &pos);
+        if (pos != s.size()) throw std::invalid_argument(s);
+        return v;
+    } catch (const std::exception &) {
+        throw std::runtime_error(ctx + ": expected number, got '" + s + "'");
     }
 }
 
@@ -164,20 +178,117 @@ void parseFile(RingParams &p, const std::string &path, bool mustExist) {
         } else if (key == "dyn_leaf_tag_num") {
             intList(p.dynLeafTagNum);
         } else if (key == "flowCtrl_En") {
-            need(2); p.flowCtrlEn = toBool(t[1], ctx);
-        } else if (key == "flowCtrl_Static_Rate") {
-            need(2); p.flowCtrlStaticRate = toInt(t[1], ctx);
-        } else if (key == "flowCtrl_Credit") {
-            need(2); p.flowCtrlCredit = toInt(t[1], ctx);
+            need(2); p.fc.en = toBool(t[1], ctx);
+        } else if (key == "flowCtrl_For_ALLCS") {
+            need(2); p.fc.forAllCs = toBool(t[1], ctx);
+        } else if (key == "flowCtrlRate_For_ALLCS") {
+            // Parsed and explicitly unused per doc 13 §15 #4 (reference overwrites base rate with 1.0).
+            need(2); p.fc.rateForAllCs = toInt(t[1], ctx);
+        } else if (key == "flowCtrlWindow_For_ALLCS" || key == "flowCtrlWindow") {
+            need(2); p.fc.window = toInt(t[1], ctx);
+        } else if (key == "flowCtrlTimeoutLine_For_ALLCS" || key == "flowCtrlTimeoutLine") {
+            need(2); p.fc.timeoutLine = toInt(t[1], ctx);
+        } else if (key == "flowCtrlLevel") {
+            need(2); intList(p.fc.levels);
+        } else if (key == "flowCtrlSpreadCnt") {
+            need(2); p.fc.spreadCnt = toInt(t[1], ctx);
+        } else if (key == "flowCtrlUseNoFlowctlFailRate") {
+            need(2); p.fc.useNoFlowctlFailRate = toBool(t[1], ctx);
+        } else if (key == "flowCtrlOwnUseTotalFailRate") {
+            need(2); p.fc.ownUseTotalFailRate = toBool(t[1], ctx);
+        } else if (key == "flowCtrlSharedBucket") {
+            need(2); p.fc.sharedBucket = toBool(t[1], ctx);
+        } else if (key == "flowCtrlTokenBucketCap") {
+            need(2); p.fc.tokenBucketCap = toDouble(t[1], ctx);
+        } else if (key == "flowCtrlSteadyEn") {
+            need(2); p.fc.steadyEn = toBool(t[1], ctx);
+        } else if (key == "flowCtrlEgrCreditRateMax_For_ALLCS" || key == "flowCtrlEgrCreditRateMax") {
+            need(2); p.fc.egrCreditRateMax = toInt(t[1], ctx);
+        } else if (key == "flowCtrlEgrCreditRateMin_For_ALLCS" || key == "flowCtrlEgrCreditRateMin") {
+            need(2); p.fc.egrCreditRateMin = toInt(t[1], ctx);
+        } else if (key == "flowCtrlIngCreditRateMax_For_ALLCS" || key == "flowCtrlIngCreditRateMax") {
+            need(2); p.fc.ingCreditRateMax = toInt(t[1], ctx);
+        } else if (key == "flowCtrlIngCreditRateMin_For_ALLCS" || key == "flowCtrlIngCreditRateMin") {
+            need(2); p.fc.ingCreditRateMin = toInt(t[1], ctx);
+        } else if (key == "flowCtrlEgrCreditRateHighWater_For_ALLCS" || key == "flowCtrlEgrCreditRateHighWater") {
+            need(2); p.fc.egrCreditRateHighWater = toInt(t[1], ctx);
+        } else if (key == "flowCtrlEgrCreditRateLowWater_For_ALLCS" || key == "flowCtrlEgrCreditRateLowWater") {
+            need(2); p.fc.egrCreditRateLowWater = toInt(t[1], ctx);
+        } else if (key == "flowCtrlIngCreditRateHighWater_For_ALLCS" || key == "flowCtrlIngCreditRateHighWater") {
+            need(2); p.fc.ingCreditRateHighWater = toInt(t[1], ctx);
+        } else if (key == "flowCtrlIngCreditRateLowWater_For_ALLCS" || key == "flowCtrlIngCreditRateLowWater") {
+            need(2); p.fc.ingCreditRateLowWater = toInt(t[1], ctx);
+        } else if (key == "flowCtrlPunishMulL1") {
+            need(2); p.fc.punishMul[0] = toInt(t[1], ctx);
+        } else if (key == "flowCtrlPunishMulL2") {
+            need(2); p.fc.punishMul[1] = toInt(t[1], ctx);
+        } else if (key == "flowCtrlPunishMulL3") {
+            need(2); p.fc.punishMul[2] = toInt(t[1], ctx);
+        } else if (key == "flowCtrlPunishSubL1") {
+            need(2); p.fc.punishSub[0] = toInt(t[1], ctx);
+        } else if (key == "flowCtrlPunishSubL2") {
+            need(2); p.fc.punishSub[1] = toInt(t[1], ctx);
+        } else if (key == "flowCtrlPunishSubL3") {
+            need(2); p.fc.punishSub[2] = toInt(t[1], ctx);
+        } else if (key == "flowCtrlRewardAddLoL1") {
+            need(2); p.fc.rewardLo[0] = toInt(t[1], ctx);
+        } else if (key == "flowCtrlRewardAddLoL2") {
+            need(2); p.fc.rewardLo[1] = toInt(t[1], ctx);
+        } else if (key == "flowCtrlRewardAddLoL3") {
+            need(2); p.fc.rewardLo[2] = toInt(t[1], ctx);
+        } else if (key == "flowCtrlRewardAddHiL1") {
+            need(2); p.fc.rewardHi[0] = toInt(t[1], ctx);
+        } else if (key == "flowCtrlRewardAddHiL2") {
+            need(2); p.fc.rewardHi[1] = toInt(t[1], ctx);
+        } else if (key == "flowCtrlRewardAddHiL3") {
+            need(2); p.fc.rewardHi[2] = toInt(t[1], ctx);
+        } else if (key == "flowCtrlMerge_For_ALLCS") {
+            need(2); p.fc.mergeForAllCs = toBool(t[1], ctx);
+        } else if (key == "flowCtrlMergeRate_For_ALLCS") {
+            // Parsed and explicitly unused per doc 13 §15 #5 (merge shares main window/rate).
+            need(2); p.fc.mergeRateForAllCs = toInt(t[1], ctx);
+        } else if (key == "flowCtrlMergeWindow_For_ALLCS") {
+            // Parsed and explicitly unused per doc 13 §15 #5.
+            need(2); p.fc.mergeWindowForAllCs = toInt(t[1], ctx);
+        } else if (key == "flowCtrlMergeTimeoutLine_For_ALLCS") {
+            // Parsed and explicitly unused per doc 13 §15 #5.
+            need(2); p.fc.mergeTimeoutLineForAllCs = toInt(t[1], ctx);
+        } else if (key == "flowCtrlMergeLevel") {
+            need(2); intList(p.fc.mergeLevels);
+        } else if (key == "flowCtrlLevelTableRow") {
+            // Format: flowCtrlLevelTableRow <row 0..7> <15 values in [-3, 3]> (doc 13 §6.5, §10.6).
+            if (t.size() != 17)
+                throw std::runtime_error(ctx + ": flowCtrlLevelTableRow expects row index + 15 values");
+            const int row = toInt(t[1], ctx);
+            if (row < 0 || row >= 8)
+                throw std::runtime_error(ctx + ": flowCtrlLevelTableRow row index out of range 0..7");
+            if (p.fc.levelTable.size() < 8) p.fc.levelTable.resize(8);
+            p.fc.levelTable[static_cast<std::size_t>(row)].clear();
+            for (std::size_t i = 2; i < 17; i++) {
+                const int v = toInt(t[i], ctx);
+                if (v < -3 || v > 3)
+                    throw std::runtime_error(ctx + ": flowCtrlLevelTableRow value out of range [-3, 3]");
+                p.fc.levelTable[static_cast<std::size_t>(row)].push_back(v);
+            }
+        } else if (key == "flowCtrl_For_CS" || key == "flowCtrlMerge_For_CS") {
+            // CS_ID local_port up_mask down_mask rate window [timeoutLine] (doc 13 §10.2)
+            need(7);
+            RingFlowCtrlConfig::PerCsEntry e;
+            e.csId = toInt(t[1], ctx);
+            e.localPort = toInt(t[2], ctx);
+            e.upMask = toU64(t[3], ctx);
+            e.downMask = toU64(t[4], ctx);
+            e.rate = toInt(t[5], ctx);
+            e.window = toInt(t[6], ctx);
+            e.timeoutLine = t.size() >= 8 ? toInt(t[7], ctx) : p.fc.timeoutLine;
+            if (key == "flowCtrl_For_CS") p.fc.perCs.push_back(e);
+            else p.fc.perCsMerge.push_back(e);
+        } else if (key == "flowCtrl_Static_Rate" || key == "flowCtrl_Credit") {
+            // Deprecated legacy static-bucket keys (not in ESL doc 13 §10.2); accepted as no-op.
+            need(2); (void)toInt(t[1], ctx);
         } else if (key == "flowCtrl_Static_CS") {
-            need(3);
-            p.flowCtrlStaticCs = {{toU64(t[1], ctx), toU64(t[2], ctx)}};
-        } else if (key == "flowCtrlLevel" || key == "flowCtrlWindow" || key == "flowCtrlTimeoutLine" ||
-                   key == "flowCtrlSpreadCnt" || key.rfind("flowCtrlEgr", 0) == 0 ||
-                   key.rfind("flowCtrlIng", 0) == 0 || key.rfind("flowCtrlPunish", 0) == 0 ||
-                   key.rfind("flowCtrlReward", 0) == 0) {
-            // Parameters of the adaptive flow controller. Only the static
-            // token-bucket subset is modelled; see docs/DV200_IMPLEMENTATION.md.
+            // Deprecated legacy static-bucket key; accepted as no-op.
+            need(3); (void)toU64(t[1], ctx); (void)toU64(t[2], ctx);
         } else if (key == "inoutStatWinSize") {
             need(2); p.inoutStatWinSize = toInt(t[1], ctx);
         } else if (key == "inoutStatWinNum") {
@@ -278,6 +389,48 @@ void RingParams::finalize() {
         oneCycleLatency = oneCycleLatency * 2 + 2;
     }
     ASSERT(oneCycleLatency < 1000, "implausible ring latency " << oneCycleLatency);
+
+    // Validate NI flow control parameters (doc 13 §4.3, §6.5, §10.2).
+    if (fc.window <= 0)
+        throw std::runtime_error("ring flowCtrlWindow must be > 0");
+    if (fc.timeoutLine < 0)
+        throw std::runtime_error("ring flowCtrlTimeoutLine must be >= 0");
+    if (fc.spreadCnt < 0)
+        throw std::runtime_error("ring flowCtrlSpreadCnt must be >= 0");
+    if (fc.tokenBucketCap <= 0.0)
+        throw std::runtime_error("ring flowCtrlTokenBucketCap must be > 0");
+    auto checkAsc = [](const std::vector<int> &v, const char *name) {
+        for (std::size_t i = 0; i < v.size(); i++) {
+            if (v[i] < 0) throw std::runtime_error(std::string(name) + " thresholds must be >= 0");
+            if (i > 0 && v[i] <= v[i - 1])
+                throw std::runtime_error(std::string(name) + " thresholds must be strictly ascending");
+        }
+    };
+    checkAsc(fc.levels, "flowCtrlLevel");
+    checkAsc(fc.mergeLevels, "flowCtrlMergeLevel");
+    if (!fc.levelTable.empty()) {
+        if (fc.levelTable.size() != 8)
+            throw std::runtime_error("flowCtrlLevelTable must have 8 rows");
+        for (std::size_t r = 0; r < 8; r++)
+            if (fc.levelTable[r].size() != 15)
+                throw std::runtime_error("flowCtrlLevelTable row " + std::to_string(r) + " must have 15 columns");
+    }
+    if (fc.egrCreditRateMin <= 0 || fc.egrCreditRateMax <= 0 || fc.egrCreditRateMin > fc.egrCreditRateMax)
+        throw std::runtime_error("ring flowCtrlEgrCreditRate Min/Max invalid");
+    if (fc.ingCreditRateMin <= 0 || fc.ingCreditRateMax <= 0 || fc.ingCreditRateMin > fc.ingCreditRateMax)
+        throw std::runtime_error("ring flowCtrlIngCreditRate Min/Max invalid");
+    auto checkPerCs = [&](const std::vector<RingFlowCtrlConfig::PerCsEntry> &v, const char *name) {
+        for (const auto &e : v) {
+            if (e.csId < 0 || e.csId >= csNum)
+                throw std::runtime_error(std::string(name) + ": CS_ID out of range");
+            if (e.localPort != UP && e.localPort != DOWN)
+                throw std::runtime_error(std::string(name) + ": local_port must be 0 or 1");
+            if (e.window <= 0)
+                throw std::runtime_error(std::string(name) + ": window must be > 0");
+        }
+    };
+    checkPerCs(fc.perCs, "flowCtrl_For_CS");
+    checkPerCs(fc.perCsMerge, "flowCtrlMerge_For_CS");
 }
 
 } // namespace ring

@@ -73,7 +73,7 @@ class NetworkInterface {
     ReserveState reserve;
     SwapState swap;
     CbusyState cbusy;
-    FlowCtrlState fc;
+    NiFcState fc;
 
     std::array<int, 2> successIntoway{{0, 0}};
     std::array<bool, 2> candVld{{false, false}};

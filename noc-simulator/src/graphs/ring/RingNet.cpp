@@ -191,6 +191,7 @@ void RingNet::wayToLocal(CrossStation &c, int dir, std::int64_t now) {
     }
     f->ejectFailed++;
     ni->ejectFails++;
+    ni->fc.onEjectFail(dir);
     ejectFailures++;
 }
 
@@ -201,7 +202,8 @@ void RingNet::itagProcess(CrossStation &c, int dir, std::int64_t now) {
     if (!(f->senderTagged && f->taggerCs == c.id && f->taggerOutDir == dir)) return;
     NetworkInterface *ni = c.ni[f->taggerNi];
     if (!ni) return;
-    if (ni->fc.blocks(ni->swap.l1 || ni->swap.l2)) return;
+    // Doc 13 §15 #16: i-tag path checks token[0] and does not set fail_by_fc.
+    if (ni->fc.blocks(CC, ni->swap.l1 || ni->swap.l2)) return;
     Flit *cand = ni->peekCandidate(dir);
     if (cand && isSameDirection(c.id, cand->outport, dir) && ni->isIntoWay()) {
         copyTagStatus(*f, *cand);
@@ -292,11 +294,26 @@ void RingNet::localToWay(CrossStation &c, int dir, std::int64_t now) {
         if (!ni || !ni->isIntoWay()) continue;
         Flit *cand = ni->peekCandidate(dir);
         if (!cand) continue;
-        if (ni->fc.blocks(ni->swap.l1 || ni->swap.l2)) {
-            ni->fc.blocked++;
+        ni->fc.onAttempt(dir);
+        if (ni->fc.blocks(dir, ni->swap.l1 || ni->swap.l2)) {
+            ni->fc.onBlockedByFc(dir);
             continue;
         }
         if (sendFlitToWay(c, cand, inPort, dir, now)) injections++;
+    }
+    // Step 1 fail attribution (doc 13 §4.2, §4.6, §15 #1 & #20).
+    if (mech.niFlowCtrl && rp.fc.en) {
+        NetworkInterface *lastNi = c.ni[inPort];
+        for (int s = 0; s < kSlots; s++) {
+            NetworkInterface *ni = c.ni[s];
+            if (!ni || !ni->fc.enabled) continue;
+            if (ni->isInjectFailed(dir)) {
+                const bool byFc = ni->fc.legacyFailAttribution
+                                      ? (lastNi ? lastNi->fc.failByFc : ni->fc.failByFc)
+                                      : ni->fc.failByFcDir[dir];
+                ni->fc.onInjectFailed(dir, byFc);
+            }
+        }
     }
 }
 
@@ -372,6 +389,67 @@ void RingNet::tryUTurn(CrossStation &c) {
     }
 }
 
+void RingNet::arbitrateFc(CrossStation &c, std::int64_t now) {
+    if (!mech.niFlowCtrl || !rp.fc.en) return;
+    for (int d = 0; d < kDirs; d++) {
+        // Main FC bypass channel (doc 13 §7.3, §7.4)
+        c.fcSend[d].reset();
+        if (!c.fcIn[d].empty() && c.fcIn[d].front().readyTime <= now) {
+            FlowCtrlMsg msg = c.fcIn[d].front();
+            c.fcIn[d].pop_front();
+            msg.spreadCnt--;
+            for (NetworkInterface *ni : c.ni)
+                if (ni) ni->fc.deliverMsg(d, msg);
+            if (msg.spreadCnt > 0 && msg.csId != c.id) {
+                msg.readyTime = now + c.outLat[d];
+                c.fcSend[d] = msg;
+            }
+        }
+        if (!c.fcSend[d].has_value()) {
+            for (int i = 0; i < kSlots; i++) {
+                const int s = (c.fcTxRr[d] + i) % kSlots;
+                NetworkInterface *ni = c.ni[s];
+                if (ni && ni->fc.enabled && ni->fc.sendMsg[d].has_value()) {
+                    FlowCtrlMsg msg = *ni->fc.sendMsg[d];
+                    ni->fc.sendMsg[d].reset();
+                    msg.readyTime = now + c.outLat[d];
+                    c.fcSend[d] = msg;
+                    c.fcTxRr[d] = (s + 1) % kSlots;
+                    break;
+                }
+            }
+        }
+
+        // Merge FC bypass channel (parallel to main FC, doc 13 §7.7)
+        c.fcMergeSend[d].reset();
+        if (!c.fcMergeIn[d].empty() && c.fcMergeIn[d].front().readyTime <= now) {
+            FlowCtrlMsg msg = c.fcMergeIn[d].front();
+            c.fcMergeIn[d].pop_front();
+            msg.spreadCnt--;
+            for (NetworkInterface *ni : c.ni)
+                if (ni) ni->fc.deliverMergeMsg(msg);
+            if (msg.spreadCnt > 0 && msg.csId != c.id) {
+                msg.readyTime = now + c.outLat[d];
+                c.fcMergeSend[d] = msg;
+            }
+        }
+        if (!c.fcMergeSend[d].has_value()) {
+            for (int i = 0; i < kSlots; i++) {
+                const int s = (c.fcMergeTxRr[d] + i) % kSlots;
+                NetworkInterface *ni = c.ni[s];
+                if (ni && ni->fc.enabled && ni->fc.sendMergeMsg[d].has_value()) {
+                    FlowCtrlMsg msg = *ni->fc.sendMergeMsg[d];
+                    ni->fc.sendMergeMsg[d].reset();
+                    msg.readyTime = now + c.outLat[d];
+                    c.fcMergeSend[d] = msg;
+                    c.fcMergeTxRr[d] = (s + 1) % kSlots;
+                    break;
+                }
+            }
+        }
+    }
+}
+
 void RingNet::evaluateCs(CrossStation &c, std::int64_t now) {
     for (NetworkInterface *ni : c.ni)
         if (ni) ni->preWork(now);
@@ -425,6 +503,11 @@ void RingNet::evaluateCs(CrossStation &c, std::int64_t now) {
         c.busy[d]++;
         if (f->valid) c.validBusy[d]++;
     }
+    // Step 2: FC arbitration; Step 3: accumulate per-cycle stats before NI work clears successIntoway.
+    arbitrateFc(c, now);
+    for (NetworkInterface *ni : c.ni)
+        if (ni) ni->fc.onCycleStats(ni->successIntoway);
+    // Step 4: NI work (includes fc.work()).
     for (NetworkInterface *ni : c.ni) {
         if (!ni) continue;
         if (mech.cbusy) ni->cbusy.tick(topDie);
@@ -441,14 +524,28 @@ void RingNet::commitHighway(std::int64_t now) {
     if (!awake_) return;
     for (CrossStation &c : css_) {
         for (int d = 0; d < kDirs; d++) {
-            Flit *f = c.send[d];
-            if (!f) continue;
-            int nb = c.neighbour[d];
-            if (nb == c.id) // HalfRing end: turn around
-                c.in[d ^ 1].push_back(f);
-            else
-                css_[nb].in[d].push_back(f);
-            c.send[d] = nullptr;
+            const int nb = c.neighbour[d];
+            if (Flit *f = c.send[d]) {
+                if (nb == c.id) // HalfRing end: turn around
+                    c.in[d ^ 1].push_back(f);
+                else
+                    css_[nb].in[d].push_back(f);
+                c.send[d] = nullptr;
+            }
+            if (c.fcSend[d].has_value()) {
+                if (nb == c.id)
+                    c.fcIn[d ^ 1].push_back(*c.fcSend[d]);
+                else
+                    css_[nb].fcIn[d].push_back(*c.fcSend[d]);
+                c.fcSend[d].reset();
+            }
+            if (c.fcMergeSend[d].has_value()) {
+                if (nb == c.id)
+                    c.fcMergeIn[d ^ 1].push_back(*c.fcMergeSend[d]);
+                else
+                    css_[nb].fcMergeIn[d].push_back(*c.fcMergeSend[d]);
+                c.fcMergeSend[d].reset();
+            }
         }
     }
     for (auto &ni : nis_)
@@ -457,7 +554,21 @@ void RingNet::commitHighway(std::int64_t now) {
 
 void RingNet::commitNis(std::int64_t) {
     if (!awake_) return;
+    // Step 6: NI xferFc — write inbound FC replicas to tables and clear per-cycle flags.
+    for (auto &ni : nis_) ni->fc.xfer();
     bool busy = activeFlits_ > 0;
+    if (!busy && mech.niFlowCtrl && rp.fc.en) {
+        for (const CrossStation &c : css_) {
+            for (int d = 0; d < kDirs; d++) {
+                if (!c.fcIn[d].empty() || c.fcSend[d].has_value() ||
+                    !c.fcMergeIn[d].empty() || c.fcMergeSend[d].has_value()) {
+                    busy = true;
+                    break;
+                }
+            }
+            if (busy) break;
+        }
+    }
     for (auto &ni : nis_)
         if (!busy && !ni->idle()) busy = true;
     awake_ = busy;

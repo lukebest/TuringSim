@@ -11,6 +11,7 @@
 #include <deque>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace ring {
@@ -35,6 +36,14 @@ struct CrossStation {
     int niCount = 0;
     DynLeafTagState leaf;
     std::array<int, kDirs> leafIssued{{0, 0}};
+
+    // Independent NI flow control bypass channels (doc 13 §3.2, §7.3, §7.7).
+    std::array<std::deque<FlowCtrlMsg>, kDirs> fcIn;
+    std::array<std::optional<FlowCtrlMsg>, kDirs> fcSend;
+    std::array<std::deque<FlowCtrlMsg>, kDirs> fcMergeIn;
+    std::array<std::optional<FlowCtrlMsg>, kDirs> fcMergeSend;
+    std::array<int, kDirs> fcTxRr{{UP, UP}};
+    std::array<int, kDirs> fcMergeTxRr{{UP, UP}};
 
     // statistics
     std::array<std::uint64_t, kDirs> busy{{0, 0}}, validBusy{{0, 0}};
@@ -107,6 +116,7 @@ class RingNet {
     bool wantItag(CrossStation &c, Flit *f, int inport, std::int64_t now) const;
     void markL2Swap(CrossStation &c);
     void updateLeafTag(CrossStation &c, std::int64_t now);
+    void arbitrateFc(CrossStation &c, std::int64_t now);
     void releaseFlit(Flit *f);
     friend class NetworkInterface;
 };

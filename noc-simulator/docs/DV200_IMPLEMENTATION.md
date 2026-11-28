@@ -222,8 +222,8 @@ HomeAgent and HBM. The NoC side only includes `memsim/api/`
 Each mechanism is active only if its `Mechanisms` switch is on **and** the
 port / ring configuration enables it, so the default reproduces the export.
 `system.cfg: mechanisms <spec>` and `FabricProtocol mechanisms=<spec>` accept
-`all`, `none`, names (`itag,etag,l1Swap,l2Swap,cbusy,leafTag,flowCtrl,uturn,detour`) and
-`-name`.
+`all`, `none`, names (`itag,etag,l1Swap,l2Swap,cbusy,leafTag,niFlowCtrl,uturn,detour`; `flowCtrl` is kept as an alias for `niFlowCtrl`) and
+`-name`. Note that `niFlowCtrl` defaults to **off** and is not enabled by `all` — pass `all,niFlowCtrl` (plus `flowCtrl_En true` in the ring parameter file) to activate it.
 
 | Mechanism | Implementation | Reference behaviour kept |
 |---|---|---|
@@ -233,7 +233,7 @@ port / ring configuration enables it, so the default reproduces the export.
 | L2 swap | `policies/Swap.h`, `RingNet::markL2Swap`, RBRG re-targeting | `l2SwapDuration`, main-ring targets at ring distance 2, `onceSecSwap` re-routing on the next ring |
 | cbusy | `policies/Cbusy.h` | eject window (level 3 bottom / 2 top) on DAT/RSP, RSP takes the max over DAT sub-networks, buffer occupancy thresholds; marks only, written to `Transaction::cbusy` |
 | leaf tags | `policies/LeafTag.h` | static placeholder slots for COC (top) / D2U (IO) with `reservedChangeRingSlot`; dynamic tags from the injection failure rate |
-| flow control | `policies/FlowCtrl.h` | static token bucket from `flowCtrl_En`, `flowCtrl_Static_CS`, `flowCtrl_Static_Rate`, `flowCtrl_Credit`; bypassed in swap states |
+| flow control | `policies/FlowCtrl.{h,cpp}`, `RingNet::arbitrateFc` | six-step adaptive NI flow control (`13_ring_ni_flow_control.md`, Phases 0–3): per-NI/dir inject & eject-fail stats, sliding-window integer floor mean (samples at 65/130… vs timeouts at 64/128…), `>=` main / `>` merge thresholds, 8×15 `flowCtrlLevelTable`, reverse-direction `FlowCtrlMsg` bypass propagation (main 8 hops / merge 7 hops, wrap-around once to source), high/low-watermark credit-rate punish/reward with two-direction total clamp, floating-point token bucket (bypassed in swap/steady). Default **off** (`Mechanisms::niFlowCtrl = false` and `flowCtrl_En false`) |
 | U-turn | `Ring::uturnCs`, `RingNet::tryUTurn` | `UturnConnect CS k` stations swap CC/CW flits after non-swap ejection failure (`canUturn`, max 3 swaps per flit, never swaps reserved slots); NI on a U-turn CS is rejected |
 | V-detour | `MultiRing::genVringDetour`, `Bridge::startNext`, `detour.cfg` | PG-partner D2D trigger with per-channel WRR (`d2d_sllc_pg_detour_{ha2ha,ha2top,3dio}_pct`) routing via H-rings 8/9 (forward) and 11/10 (reverse), `vring_detour_3dio_map`, `Transaction::vringDetour` cross-die flag |
 | Special routing | `RingParams::specialRouting`, `MultiRing::specialRoutes` | per-ring `Special_Routing CS s d dir` overrides `routeDir`; multi-ring `SpecialRoute ch src dst Choice n ...` overrides computed routes (`Choice 0` = unreachable) |
@@ -241,8 +241,8 @@ port / ring configuration enables it, so the default reproduces the export.
 Not implemented (unused in the export, or not specified well enough to
 reproduce): Push (`pushEn` / push keys), 16-port D2U export (10 D2U ports
 exported per bottom die vs spec 16, open item O13), change-ring slot lists,
-DMT split / multicast, `directConnect`, `ubDynRouting`, `splitBufMix`, the
-adaptive (feedback) part of flow control, the global FlowControlUnit.
+DMT split / multicast, `directConnect`, `ubDynRouting`, `splitBufMix`, and the
+global FlowControlUnit.
 Configuration keys that would enable them are rejected at load time, never
 silently ignored.
 

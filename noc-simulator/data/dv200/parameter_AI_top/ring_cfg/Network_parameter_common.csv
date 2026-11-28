@@ -4,3 +4,34 @@ reservedChangeRingSlotNum 2
 justCcRingSlot true
 
 etagReserveCycle 10
+
+# Ring NI flow control common table & coefficients (docs/external_impl/13_ring_ni_flow_control.md §6.5, §10.3)
+flowCtrlLevelTableRow 0 -3 -3 -3 -2 -2 -1 -1 -1  1  1  2  2  3  3  3
+flowCtrlLevelTableRow 1  1  1  1  1  1  1  2  2  2  2  2  2  2  3  3
+flowCtrlLevelTableRow 2  1  1  1  1  1  2  2  2  2  2  2  2  3  3  3
+flowCtrlLevelTableRow 3  1  1  1  1  2  2  2  2  2  2  2  3  3  3  3
+flowCtrlLevelTableRow 4  1  1  1  2  2  2  2  2  2  2  3  3  3  3  3
+flowCtrlLevelTableRow 5  1  1  2  2  2  2  2  2  2  3  3  3  3  3  3
+flowCtrlLevelTableRow 6  1  2  2  2  2  2  2  2  3  3  3  3  3  3  3
+flowCtrlLevelTableRow 7  2  2  2  2  2  2  2  3  3  3  3  3  3  3  3
+
+flowCtrlEgrCreditRateHighWater_For_ALLCS 36
+flowCtrlEgrCreditRateLowWater_For_ALLCS 36
+flowCtrlIngCreditRateHighWater_For_ALLCS 36
+flowCtrlIngCreditRateLowWater_For_ALLCS 36
+
+flowCtrlPunishMulL1 112
+flowCtrlPunishMulL2 96
+flowCtrlPunishMulL3 64
+flowCtrlPunishSubL1 -2
+flowCtrlPunishSubL2 -4
+flowCtrlPunishSubL3 -8
+flowCtrlRewardAddLoL1 8
+flowCtrlRewardAddLoL2 16
+flowCtrlRewardAddLoL3 32
+flowCtrlRewardAddHiL1 2
+flowCtrlRewardAddHiL2 4
+flowCtrlRewardAddHiL3 8
+
+flowCtrlOwnUseTotalFailRate false
+flowCtrlSteadyEn false

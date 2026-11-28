@@ -24,9 +24,7 @@ NetworkInterface::NetworkInterface(RingNet &n, int csId, Slot s, const PortParam
     reserve.maxSlots = net.rp.etagMaxReserveSlots;
     reserve.halfRing = net.rp.topology == Topology::HalfRing;
     swap.init(cfg);
-    if (net.rp.flowCtrlEn && net.mech.flowCtrl &&
-        ((net.rp.flowCtrlStaticCs[slot] >> cs) & 1ull))
-        fc.configure(net.rp.flowCtrlStaticRate, net.rp.flowCtrlCredit);
+    fc.configure(net.rp, cs, slot, net.mech.niFlowCtrl);
 }
 
 // ------------------------------------------------------------------ input
@@ -239,7 +237,7 @@ void NetworkInterface::popCandidate(int hwDir, std::int64_t) {
     inOccu[bd]--;
     successIntoway[bd]++;
     lastInputDir = bd;
-    fc.consume(swap.l1 || swap.l2);
+    fc.consume(bd, swap.l1 || swap.l2);
     injected++;
 }
 
@@ -487,7 +485,7 @@ void NetworkInterface::work(std::int64_t now, const Mechanisms &m) {
     } else {
         swap.inputStall = 0;
     }
-    fc.tick();
+    fc.work();
 }
 
 void NetworkInterface::xferRbrg(std::int64_t now, const Mechanisms &m) {
@@ -522,7 +520,7 @@ bool NetworkInterface::idle() const {
     if (swap.l1 || swap.l2 || swap.inputStall) return false;
     if (cbusy.windowLeft || cbusy.level) return false;
     if (reserve.tagNum() || reserve.reserved()) return false;
-    if (fc.enabled && fc.tokens < fc.credit) return false;
+    if (!fc.idle()) return false;
     if (cfg.l1SwapEn && net.mech.l1Swap && outSlotsWithCrd() < cfg.l1SwapOutBufferThLow) return false;
     return true;
 }

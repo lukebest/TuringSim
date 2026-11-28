@@ -24,6 +24,7 @@
 | D15 | 不修改 `esl/MODEL`、`export_*` 的任何代码/配置；只写文档 | 用户约束 |
 | D16 | **V-detour 触发口径**：当跨 die 流量的目标 D2D SLLC 端口在其 `portIdGroup` 中存在 PG（未连接）伙伴时（12top 中 die0 为 `0x00/08/10/18`，die7 为 `0x04/0c/14/1c`，由未连接端口掩码 `disabledD2dMask_` 自动推导），按 `detour.cfg` 的 `d2d_sllc_pg_detour_{ha2ha,ha2top,3dio}_pct` 做每通道 WRR，命中时走相邻 V-ring 的 H-ring 8/9（去程）与 11/10（返程）绕行路由；跨 die 状态通过 `Transaction::vringDetour` 传递，返程在目标可达时按 `vring_detour_3dio_map` 映射 | 对齐 ESL `TMultiRing::generateVringDetourRouter` 与 `bottom_daw.cfg:426-456`；不将非绕行流误导入 H8-H11，也不把绑定到单一 3DIO 的 COC IO 端口改道至不可达链路 |
 | D17 | **仿真时间单位改为 ps**（`kPsPerNs=1000`，`periodFromGHz = llround(1000/GHz)`，`ClockDomain::ghz() = 1000/period`） | 对齐 `02` §3.1 与 D13；2.5/1.6 GHz 精确为 400/625 ps，2.8/1.8/1.5/2.2/1.4 GHz 取整为 357/556/667/455/714 ps（最大误差 ≤0.1%，在 `10` 门槛内；历史 trace 对齐实验可能出现 ≤0.1% 漂移，属预期） |
+| D18 | **Ring NI 自适应流控默认关闭（双闸门）**：按 `13_ring_ni_flow_control.md` 实现单环六步闭环（Phase 0–3：统计、窗口整数平均与 65/64 错相、主 `>=`/merge `>` 阈值与 8×15 等级表、独立旁路反向传播与回绕、水位奖惩与总速率钳位、浮点令牌桶）；由 `Mechanisms::niFlowCtrl=false`（`mechanisms all` 不开启，保留 `flowCtrl` 别名）与 ring 配置 `flowCtrl_En false` 双重门控，关闭态入口直接旁路；`§15` #1/#20 的 `fail_no_fc` 归属偏差通过 `legacyFailAttribution` 默认复刻参考行为、可选关闭 | 对齐 12top 基线（`13` §1.2 默认关闭，实测 af01 半芯片 `statistics_*` 零差异）；启用需显式 `all,niFlowCtrl` 且配置 `flowCtrl_En true`；全局 `FlowControlUnit`（Phase 4）仍关闭不实现 |
 
 ## 2. 待确认项（O）
 

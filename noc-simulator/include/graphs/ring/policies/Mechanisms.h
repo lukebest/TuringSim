@@ -16,14 +16,14 @@ struct Mechanisms {
     bool l1Swap = true;   // NI-level cc/cw swap           (policies/Swap.h)
     bool l2Swap = true;   // main-ring detour              (policies/Swap.h)
     bool cbusy = true;    // congestion marking            (policies/Cbusy.h)
-    bool leafTag = true;  // static / dynamic leaf tags    (policies/LeafTag.h)
-    bool flowCtrl = true; // static token-bucket injection (policies/FlowCtrl.h)
-    bool uturn = true;    // UturnConnect CC/CW slot swap  (RingNet::tryUTurn)
-    bool detour = true;   // V-ring PG SLLC detour         (Bridge / MultiRing)
+    bool leafTag = true;    // static / dynamic leaf tags    (policies/LeafTag.h)
+    bool niFlowCtrl = false; // six-step adaptive NI flow control (policies/FlowCtrl.h; off by default, not enabled by "all")
+    bool uturn = true;      // UturnConnect CC/CW slot swap  (RingNet::tryUTurn)
+    bool detour = true;     // V-ring PG SLLC detour         (Bridge / MultiRing)
 
     static Mechanisms none() {
         Mechanisms m;
-        m.itag = m.etag = m.l1Swap = m.l2Swap = m.cbusy = m.leafTag = m.flowCtrl = m.uturn = m.detour = false;
+        m.itag = m.etag = m.l1Swap = m.l2Swap = m.cbusy = m.leafTag = m.niFlowCtrl = m.uturn = m.detour = false;
         return m;
     }
     // "itag,etag,-l2Swap" style list: names switch on, "-name" switches off,
