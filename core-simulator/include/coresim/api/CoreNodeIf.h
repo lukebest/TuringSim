@@ -77,6 +77,8 @@ struct TaskDesc {
     std::uint32_t cutType = 1;
     std::uint32_t kCutSize = 1;
     std::uint32_t computeDivision = 8;
+    std::uint32_t blockPerGroup = 1;
+    std::uint32_t shiftBlock = 0;
 
     static std::uint64_t ceilDiv(std::uint64_t x, std::uint64_t y) { return (x + y - 1) / y; }
     std::uint64_t mTiles() const { return ceilDiv(M, tm); }

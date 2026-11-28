@@ -46,7 +46,8 @@ const std::set<std::string> kMbKeys = {
     "id",      "kernel",          "a",          "c",         "req",          "stride",
     "rd_tile", "wr_tile",         "rd",         "wr",        "instr_offset", "loop",
     "block_dim", "block_offset",  "stride_backward", "stride_backward_unit", "src_d",
-    "cut_type", "k_cut",          "compute_div", "out",      "warmup",       "barrier",
+    "cut_type", "k_cut",          "compute_div", "block_per_group", "shift_block",
+    "out",     "warmup",          "barrier",
 };
 
 std::map<std::string, std::string> parseKvLine(std::istringstream &in, const std::set<std::string> &allowed,
@@ -160,9 +161,12 @@ TaskTable TaskTable::parse(const std::string &text, const std::string &who) {
             d.cutType = static_cast<std::uint32_t>(u("cut_type", 1));
             d.kCutSize = static_cast<std::uint32_t>(u("k_cut", 1));
             d.computeDivision = static_cast<std::uint32_t>(u("compute_div", 8));
+            d.blockPerGroup = static_cast<std::uint32_t>(u("block_per_group", 1));
+            d.shiftBlock = static_cast<std::uint32_t>(u("shift_block", 0));
 
             if (!d.reqSize) throw std::runtime_error(ctx + ": req must be positive");
             if (!d.blockDim) throw std::runtime_error(ctx + ": block_dim must be positive");
+            if (!d.blockPerGroup) throw std::runtime_error(ctx + ": block_per_group must be positive");
             if (!d.repeats) throw std::runtime_error(ctx + ": loop must be positive");
             if (!d.rdPerBlock && !d.wrPerBlock)
                 throw std::runtime_error(ctx + ": at least one of rd or wr must be positive");

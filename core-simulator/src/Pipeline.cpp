@@ -98,80 +98,123 @@ BlockPlan planMicroBench(const TaskDesc &t, std::uint32_t blockId, const CoreCon
     }
 
     if (t.mbKernel == MbKernel::AicAccess) {
+        // Generator B: test_aic_access_v310_self (docs/external_impl/tc_spec.md 0.10.4)
         const bool isRead = t.rdPerBlock > 0;
         const std::uint64_t totalPerBlock = isRead ? t.rdPerBlock : t.wrPerBlock;
         const std::uint64_t sizePerInstr = isRead ? t.rdTileSize : t.wrTileSize;
-        const std::uint64_t numInstr = totalPerBlock / sizePerInstr;
-        const auto burstsPerInstr = static_cast<std::uint32_t>(sizePerInstr / t.reqSize);
-        const std::uint64_t effInstrOff = t.instrOffset > 0 ? t.instrOffset : burstsPerInstr * t.reqStride;
-        const std::uint64_t unit = t.strideBackwardUnit > 0 ? t.strideBackwardUnit : t.reqSize;
-        const std::uint64_t pack =
-            (t.strideBackwardEn && unit > 0 && t.reqStride > unit) ? (t.reqStride / unit) : 1;
-        const std::uint64_t baseAddr = isRead ? t.a : t.c;
-        std::uint64_t blockBase = baseAddr;
-        if (!t.blockOffsetEn) {
-            const std::uint64_t windows = TaskDesc::ceilDiv(numInstr, pack);
-            blockBase = baseAddr + bid * windows * effInstrOff;
-        } else {
-            // Pack adjacent blocks into the stride gap (e06/e07 warmup layout).
-            const std::uint64_t slots = std::max<std::uint64_t>(1, t.reqStride / t.reqSize);
-            const std::uint64_t group = bid / slots;
-            const std::uint64_t slot = bid % slots;
-            blockBase = baseAddr + group * (numInstr * effInstrOff) + slot * t.reqSize;
+        const std::uint64_t nLoop = totalPerBlock / sizePerInstr;
+        const auto nBurst = static_cast<std::uint32_t>(sizePerInstr / t.reqSize);
+        const std::uint64_t ioff = t.instrOffset > 0 ? t.instrOffset : static_cast<std::uint64_t>(nBurst) * t.reqStride;
+        const std::uint64_t sbUnit = t.strideBackwardUnit > 0 ? t.strideBackwardUnit : t.reqSize;
+        std::uint64_t sbLoop = 1;
+        std::uint64_t fwd = nLoop;
+        if (t.strideBackwardEn && sbUnit > 0) {
+            sbLoop = std::max<std::uint64_t>(1, std::min<std::uint64_t>(t.reqStride / sbUnit, nLoop));
+            fwd = TaskDesc::ceilDiv(nLoop, sbLoop);
         }
+        const std::uint64_t bEff = (bid + t.shiftBlock) % t.blockDim;
+        const std::uint64_t footprint = fwd * ioff;
+        const std::uint64_t baseAddr = isRead ? t.a : t.c;
+        // block_offset_en is a no-op when block_per_group == 1 (tc_spec.md 0.10.4 & 3 #4).
+        const std::uint64_t blockBase = baseAddr + bEff * footprint;
         for (std::uint32_t rep = 0; rep < t.repeats; rep++) {
-            for (std::uint64_t i = 0; i < numInstr; i++) {
-                const std::uint64_t instrAddr = blockBase + (i / pack) * effInstrOff + (i % pack) * unit;
-                const auto tileIdx = static_cast<std::uint32_t>(p.tiles.size());
-                OutTile o;
-                if (!isRead) {
-                    o.storeBytes = sizePerInstr;
-                    o.mte3Cycles = cyclesFor(static_cast<double>(sizePerInstr), cfg.mte3BytesPerCycle);
-                    o.mbAddr = instrAddr;
-                    o.mbStride = t.reqStride;
-                    o.mbBursts = burstsPerInstr;
-                    o.mbSize = t.reqSize;
-                    p.writeBytes += o.storeBytes;
-                }
-                p.tiles.push_back(o);
-                if (isRead) {
-                    KStep s;
-                    s.tile = tileIdx;
-                    s.firstK = true;
-                    s.lastK = true;
-                    s.loadBytes = sizePerInstr;
-                    s.mte1Cycles = 0;
-                    s.cubeCycles = 0;
-                    s.mbAddr = instrAddr;
-                    s.mbStride = t.reqStride;
-                    s.mbBursts = burstsPerInstr;
-                    s.mbSize = t.reqSize;
-                    p.readBytes += s.loadBytes;
-                    p.ksteps.push_back(s);
+            for (std::uint64_t lb = 0; lb < sbLoop; lb++) {
+                for (std::uint64_t lf = 0; lf < fwd; lf++) {
+                    const std::uint64_t instrAddr = blockBase + lb * sbUnit + lf * ioff;
+                    const auto tileIdx = static_cast<std::uint32_t>(p.tiles.size());
+                    OutTile o;
+                    if (!isRead) {
+                        o.storeBytes = sizePerInstr;
+                        o.mte3Cycles = cyclesFor(static_cast<double>(sizePerInstr), cfg.mte3BytesPerCycle);
+                        o.mbAddr = instrAddr;
+                        o.mbStride = t.reqStride;
+                        o.mbBursts = nBurst;
+                        o.mbSize = t.reqSize;
+                        p.writeBytes += o.storeBytes;
+                    }
+                    p.tiles.push_back(o);
+                    if (isRead) {
+                        KStep s;
+                        s.tile = tileIdx;
+                        s.firstK = true;
+                        s.lastK = true;
+                        s.loadBytes = sizePerInstr;
+                        s.mte1Cycles = 0;
+                        s.cubeCycles = 0;
+                        s.mbAddr = instrAddr;
+                        s.mbStride = t.reqStride;
+                        s.mbBursts = nBurst;
+                        s.mbSize = t.reqSize;
+                        p.readBytes += s.loadBytes;
+                        p.ksteps.push_back(s);
+                    }
                 }
             }
         }
         return p;
     }
 
-    // MbKernel::NzV2 and MbKernel::NdNzV3 (read-only strided matrix cut)
-    const std::uint64_t numTiles = t.rdPerBlock / t.rdTileSize;
-    const auto burstsPerTile = static_cast<std::uint32_t>(t.rdTileSize / t.reqSize);
-    const std::uint64_t rowsPerBlock = numTiles * burstsPerTile;
-    std::uint64_t blockBase = t.a;
-    if (t.cutType == 1) {
-        const std::uint64_t cols = t.srcD / t.reqSize;
-        const std::uint64_t col = bid % cols;
-        const std::uint64_t rowGroup = bid / cols;
-        blockBase = t.a + rowGroup * (rowsPerBlock * t.srcD) + col * t.reqSize;
-    } else {
-        blockBase = t.a + bid * (rowsPerBlock * t.srcD);
+    if (t.mbKernel == MbKernel::NzV2) {
+        // Generator C: test_double_buffer_nz_v2_self (docs/external_impl/tc_spec.md 0.10.5)
+        const auto nValue = static_cast<std::uint32_t>(t.rdTileSize / t.reqSize);
+        const std::uint64_t nTile = t.rdPerBlock / t.rdTileSize;
+        const std::uint64_t loopCol = t.srcD / t.reqSize;
+        const std::uint64_t loopRow = TaskDesc::ceilDiv(nTile, loopCol);
+        const std::uint64_t lastInner = nTile % loopCol;
+        const std::uint64_t innerOff = t.reqSize;
+        const std::uint64_t outerOff = static_cast<std::uint64_t>(nValue) * t.srcD;
+        const std::uint64_t bpg = std::max<std::uint32_t>(1, t.blockPerGroup);
+        const std::uint64_t prevTiles = (bid / bpg) * nTile;
+        const std::uint64_t blkOff = t.cutType == 1
+                                         ? (prevTiles / loopCol) * outerOff + (prevTiles % loopCol) * innerOff
+                                         : (bid / bpg) * nTile * outerOff;
+        const std::uint64_t base = t.a + blkOff;
+        for (std::uint32_t rep = 0; rep < t.repeats; rep++) {
+            for (std::uint64_t o = 0; o < loopRow; o++) {
+                for (std::uint64_t i = 0; i < loopCol; i++) {
+                    const auto tileIdx = static_cast<std::uint32_t>(p.tiles.size());
+                    p.tiles.push_back(OutTile{});
+                    KStep s;
+                    s.tile = tileIdx;
+                    s.firstK = true;
+                    s.lastK = true;
+                    s.loadBytes = t.rdTileSize;
+                    s.mte1Cycles = 0;
+                    s.cubeCycles = 0;
+                    s.mbAddr = base + o * outerOff + i * innerOff;
+                    s.mbStride = t.srcD;
+                    s.mbBursts = nValue;
+                    s.mbSize = t.reqSize;
+                    p.readBytes += s.loadBytes;
+                    p.ksteps.push_back(s);
+                    if (o == loopRow - 1 && lastInner != 0 && i == lastInner - 1) break;
+                }
+            }
+        }
+        return p;
     }
+
+    // Generator D: test_double_buffer_ndnz_v3_self (docs/external_impl/tc_spec.md 0.10.6)
+    const auto nValue = static_cast<std::uint32_t>(t.rdTileSize / t.reqSize);
+    const std::uint64_t nTile = t.rdPerBlock / t.rdTileSize;
+    const std::uint64_t col = std::max<std::uint64_t>(t.reqSize, 64);
+    const std::uint64_t kCut = std::max<std::uint32_t>(1, t.kCutSize);
+    const std::uint64_t loopCol = std::max<std::uint64_t>(1, (t.srcD / kCut) / col);
+    const std::uint64_t loopRow = TaskDesc::ceilDiv(nTile, loopCol);
+    const std::uint64_t innerOff = col;
+    const std::uint64_t outerOff = static_cast<std::uint64_t>(nValue) * t.srcD;
+    const std::uint64_t bpg = std::max<std::uint32_t>(1, t.blockPerGroup);
+    const std::uint64_t blkGroup = bid / bpg;
+    const std::uint64_t blkOff = t.cutType == 1
+                                     ? (blkGroup % kCut) * col + (blkGroup / kCut) * loopRow * outerOff
+                                     : blkGroup * loopRow * outerOff;
+    const std::uint64_t base = t.a + blkOff;
     for (std::uint32_t rep = 0; rep < t.repeats; rep++) {
-        for (std::uint64_t ti = 0; ti < numTiles; ti++) {
+        for (std::uint64_t ti = 0; ti < nTile; ti++) {
+            const std::uint64_t o = ti / loopCol;
+            const std::uint64_t i = ti % loopCol;
             const auto tileIdx = static_cast<std::uint32_t>(p.tiles.size());
-            OutTile o;
-            p.tiles.push_back(o);
+            p.tiles.push_back(OutTile{});
             KStep s;
             s.tile = tileIdx;
             s.firstK = true;
@@ -179,9 +222,9 @@ BlockPlan planMicroBench(const TaskDesc &t, std::uint32_t blockId, const CoreCon
             s.loadBytes = t.rdTileSize;
             s.mte1Cycles = 0;
             s.cubeCycles = 0;
-            s.mbAddr = blockBase + ti * burstsPerTile * t.srcD;
+            s.mbAddr = base + o * outerOff + i * innerOff;
             s.mbStride = t.srcD;
-            s.mbBursts = burstsPerTile;
+            s.mbBursts = nValue;
             s.mbSize = t.reqSize;
             p.readBytes += s.loadBytes;
             p.ksteps.push_back(s);

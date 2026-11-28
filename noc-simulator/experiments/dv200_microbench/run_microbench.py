@@ -17,7 +17,7 @@ REPO_DIR = NOC_DIR.parent
 WORKLOAD_DIR = REPO_DIR / "core-simulator" / "data" / "workloads" / "microbench"
 MEM_DATA_DIR = REPO_DIR / "memory-simulator" / "data"
 CORE_DATA_DIR = REPO_DIR / "core-simulator" / "data"
-DEFAULT_CONFIG_DIR = NOC_DIR / "data" / "dv200"
+DEFAULT_CONFIG_DIR = NOC_DIR / "data" / "dv200_12top"
 SYSTEM_CFG = DEFAULT_CONFIG_DIR / "system.cfg"
 DEFAULT_SIM = NOC_DIR / "build" / "simulator"
 
@@ -143,6 +143,18 @@ def summarize_stats(case_name: str, family: str, l15_hit: bool, stats_path: Path
     return row
 
 
+def daw_has_multi_window(dawcfg: Path) -> bool:
+    for line in dawcfg.read_text().splitlines():
+        s = line.split("#")[0].strip()
+        if s.startswith("msd_window_cnt") or s.startswith("msd_window_size"):
+            return True
+    return False
+
+
+def is_12top_spec(system_cfg: Path) -> bool:
+    return count_top_dies(system_cfg) >= 12
+
+
 def run_one(case_name: str, family: str, l15_hit: bool, args: argparse.Namespace) -> dict[str, object]:
     out_root = Path(args.out).resolve() / args.tag if args.tag else Path(args.out).resolve()
     case_dir = out_root / case_name
@@ -157,24 +169,33 @@ def run_one(case_name: str, family: str, l15_hit: bool, args: argparse.Namespace
 
     workload = WORKLOAD_DIR / f"{case_name}.cfg"
     system_cfg = args.system_cfg
+    spec_12top = is_12top_spec(system_cfg)
+    prefix = "dv200_12top" if spec_12top else "dv200"
 
     kv = [
         f"workload={workload}",
-        f"corecfg={CORE_DATA_DIR / 'dv200_aicore.cfg'}",
+        f"corecfg={CORE_DATA_DIR / f'{prefix}_aicore.cfg'}",
         f"cores={args.cores}",
         "mem=ha",
-        f"hacfg={MEM_DATA_DIR / 'dv200_hha.cfg'}",
-        f"l2cfg={MEM_DATA_DIR / 'dv200_l2buffer.cfg'}",
-        f"hbmcfg={MEM_DATA_DIR / 'dv200_hbm.cfg'}",
+    ]
+    if spec_12top:
+        kv.extend(["haExclude=0x254,0x255", "haProxy=off"])
+    kv.extend([
+        f"hacfg={MEM_DATA_DIR / f'{prefix}_hha.cfg'}",
+        f"l2cfg={MEM_DATA_DIR / f'{prefix}_l2buffer.cfg'}",
+        f"hbmcfg={MEM_DATA_DIR / f'{prefix}_hbm.cfg'}",
         "coc=on",
-        f"coccfg={MEM_DATA_DIR / 'dv200_coc.cfg'}",
+        f"coccfg={MEM_DATA_DIR / f'{prefix}_coc.cfg'}",
         "intlv=daw",
         f"dawcfg={args.dawcfg}",
-        "daw.msd_window_base=0x8000000000",
-        f"maxNs={args.max_ns}",
-    ]
+    ])
+    if not daw_has_multi_window(args.dawcfg):
+        kv.append("daw.msd_window_base=0x8000000000")
+    kv.append(f"maxNs={args.max_ns}")
     if l15_hit:
         kv.extend(["coc.p_tag_enable=1", "coc.p_tag_always_hit=1"])
+        if spec_12top:
+            kv.append("coc.p_cache_rd_lat=9")
     if args.extra:
         kv.extend(args.extra)
 
@@ -254,9 +275,14 @@ def main() -> int:
         return 1
     top_dies = count_top_dies(args.system_cfg)
     if args.cores is None:
-        args.cores = top_dies * 10 if top_dies > 0 else 60
+        args.cores = top_dies * 10 if top_dies > 0 else 120
     if args.dawcfg is None:
-        daw_name = "dv200_2bot_daw.cfg" if top_dies > 6 else "dv200_daw.cfg"
+        if top_dies >= 12:
+            daw_name = "dv200_12top_daw.cfg"
+        elif top_dies > 6:
+            daw_name = "dv200_2bot_daw.cfg"
+        else:
+            daw_name = "dv200_daw.cfg"
         args.dawcfg = MEM_DATA_DIR / daw_name
     else:
         args.dawcfg = args.dawcfg.resolve()

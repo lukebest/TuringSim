@@ -16,8 +16,8 @@ namespace coresim {
 //        [stride=..] [src_d=..] [rd_tile=..] [wr_tile=..] [rd=0] [wr=0]
 //        [instr_offset=0] [loop=1] [block_dim=120] [block_offset=0|1]
 //        [stride_backward=0|1] [stride_backward_unit=0] [cut_type=0|1]
-//        [k_cut=1] [compute_div=8] [out=write|atomic_f32|atomic_load]
-//        [id=..] [warmup=0|1] [barrier=0|1]
+//        [k_cut=1] [compute_div=8] [block_per_group=1] [shift_block=0]
+//        [out=write|atomic_f32|atomic_load] [id=..] [warmup=0|1] [barrier=0|1]
 // dtype/cdtype: int8 | fp16 | bf16 | fp32. Addresses accept 0x hex.
 // Any malformed line throws std::runtime_error.
 struct TaskTable {
