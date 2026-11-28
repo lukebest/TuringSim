@@ -22,7 +22,7 @@ import math
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-DEFAULT_RUNS = HERE / "srcfc_study" / "runs" / "off"
+DEFAULT_RUNS = HERE / "srcfc_study" / "runs" / "off_12top"
 DEFAULT_OUT = HERE / "perf_upper_bound.md"
 
 CASES = [
@@ -53,19 +53,22 @@ CASE_NOTE = {
 # ================================================================ hardware
 # Every constant below is traceable to a configuration file in the repo.
 
-CORES = 60
-DIES_TOP = 6
-COCS = 48
-DIO = 48
-HAS = 96
+CORES = 120
+DIES_TOP = 12
+TOP_DIE_IDS = (1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13)
+BOT_DIE_IDS = (0, 7)
+COCS = 96
+DIO = 96
+HAS = 188          # 190 home agents, haExclude=0x254,0x255
+SLLC = 28
 
 AIC_GHZ = 1.5     # core-simulator/data/dv200_aicore.cfg      core_ghz
 TOP_GHZ = 2.5     # noc-simulator/data/dv200/system.cfg       die 1..6
 BOT_GHZ = 1.8     # noc-simulator/data/dv200/system.cfg       die 0
 HA_GHZ = 1.8      # memory-simulator/data/dv200_hha.cfg       hha_frequency
 
-TOP_FLIT = 64     # system.cfg die 1..6 flitBytes
-BOT_FLIT = 128    # system.cfg die 0 flitBytes
+TOP_FLIT = 64     # dv200_12top/system.cfg top dies, flitBytes
+BOT_FLIT = 64     # dv200_12top/system.cfg bottom dies, flitBytes
 
 # manyring.csv: sub_channel_cnt req 1 rsp 2 snp 1 dat 2
 SUBS = {"REQ": 1, "RSP": 2, "DAT": 2}
@@ -90,7 +93,11 @@ COC_RDLIMIT_BPC = 62            # p_coalesce_buffer_rd_txreq_limit_bytes_per_cyc
 
 HA_REQ_PER_CYCLE = 1            # dv200_hha.cfg p_ingress_queue_num
 HA_TXDAT_BPC = 44               # dv200_hha.cfg p_txdat_limit_byte_per_cycle (per sub)
-L2B_BUS_BYTES = 64              # dv200_l2buffer.cfg bus_width 512 bit
+L2B_BUS_BYTES = 64              # dv200_12top_l2buffer.cfg bus_width 512 bit
+L2_RD_LINKS = 2                 # rd_link_cnt: read flits returned per L2 cycle
+L2_WR_LINKS = 2                 # wr_link_cnt: write flits accepted per L2 cycle
+SLLC_DAT_FLITS = 2              # max_flits_per_cycle_dat, 64 B payload each
+SLLC_GHZ = 1.8
 HA_DMCS = 2                     # p_pipelineCnt 2 x p_dmc_cnt_per_pipe 1.0
 HBM_BYTES_PER_DFI = 32          # dv200_hbm.cfg DFI/AXI bus, one channel per DMC
 HBM_TDFI_NS = 0.834             # dv200_hbm.cfg tDFI
@@ -128,14 +135,21 @@ def ring_flit_hops(channel: str) -> float:
 # Chip-aggregate structural peak of every stage.
 # GB/s for byte stages, G req/s for request stages, G flit-hops/s for rings.
 PEAK = {
-    "aic_dat": gbps(AIC_PORTS * SUBS["DAT"] * TOP_FLIT, TOP_GHZ, CORES),
+    # devport AIC 1.5 1 2: per ring port, 2 read flits and 1 write flit
+    # on each 1.5 GHz port edge. Two ports per core.
+    "aic_rd": gbps(AIC_PORTS * 2 * TOP_FLIT, AIC_GHZ, CORES),
+    "aic_wr": gbps(AIC_PORTS * 1 * TOP_FLIT, AIC_GHZ, CORES),
     "top_dat": ring_flit_hops("DAT") * TOP_FLIT / AVG_HOPS,
     "coc_dat": gbps(COC_DAT_FLITS_PER_CYCLE * COC_FLIT, TOP_GHZ, COCS),
     "dio_dat": gbps(SUBS["DAT"] * BOT_FLIT, TOP_GHZ, DIO),
     "ha_txdat": gbps(SUBS["DAT"] * BOT_FLIT, HA_GHZ, HAS),
-    "l2b_rd": gbps(L2B_BUS_BYTES, BOT_GHZ, HAS),
-    "l2b_wr": gbps(L2B_BUS_BYTES, BOT_GHZ, HAS),
+    "l2b_rd": gbps(L2_RD_LINKS * L2B_BUS_BYTES, BOT_GHZ, HAS),
+    "l2b_wr": gbps(L2_WR_LINKS * L2B_BUS_BYTES, BOT_GHZ, HAS),
     "hbm": HBM_CH_GBPS * HA_DMCS * HAS,
+    # sllcDatBytes sums both directions, and each direction has its own payload
+    # budget, so the divisor is twice the one-way peak. That keeps the stage
+    # time a lower bound when the two directions split the bytes.
+    "sllc": gbps(SLLC_DAT_FLITS * L2B_BUS_BYTES, SLLC_GHZ, SLLC) * 2,
 }
 RATE = {
     "aic_req": grps(AIC_PORTS, TOP_GHZ, CORES),
@@ -154,7 +168,8 @@ LIMITER = {
 STAGES = [
     ("compute", "核内流水", "核内流水（Cube/MTE1/MTE3/VEC 最忙者）", "ns"),
     ("aic_req", "AIC REQ 口", "AIC 环口 REQ 注入（1 flit/cycle/环口）", "G"),
-    ("aic_dat", "AIC DAT 口", "AIC 环口 DAT 注入/弹出", "GB"),
+    ("aic_rd", "AIC 读口", "AIC 设备口读 DAT（2 flit/端口/1.5 GHz）", "GB"),
+    ("aic_wr", "AIC 写口", "AIC 设备口写 DAT（1 flit/端口/1.5 GHz）", "GB"),
     ("top_req", "顶环 REQ", "顶 die 环 REQ 高速路（跳数加权）", "G"),
     ("top_rsp", "顶环 RSP", "顶 die 环 RSP 高速路（跳数加权）", "G"),
     ("top_dat", "顶环 DAT", "顶 die 环 DAT 高速路（跳数加权）", "GB"),
@@ -167,6 +182,7 @@ STAGES = [
     ("l2b_rd", "L2 读总线", "L2Buffer 读总线", "GB"),
     ("l2b_wr", "L2 写总线", "L2Buffer 写总线", "GB"),
     ("hbm", "HBM", "HBM 数据总线（读写共享）", "GB"),
+    ("sllc", "SLLC", "底 die 之间 SLLC DAT（双向合计）", "GB"),
 ]
 HEAD = {k: h for k, h, _, _ in STAGES}
 LABEL = {k: lab for k, _, lab, _ in STAGES}
@@ -214,7 +230,8 @@ def analyse(case: str, runs: Path) -> dict:
     work = {
         "compute": comp_ns,
         "aic_req": g("readsIssued", 0.0) + g("writesIssued", 0.0) + g("atomicsIssued", 0.0),
-        "aic_dat": max(rd, wr),
+        "aic_rd": rd,
+        "aic_wr": wr,
         "top_req": g("cocRingRxReq", 0.0),
         "top_rsp": g("cocRingTxRsp", 0.0),
         "top_dat": rd + wr,
@@ -227,6 +244,7 @@ def analyse(case: str, runs: Path) -> dict:
         "l2b_rd": g("haL2bRdBytes", 0.0),
         "l2b_wr": g("haL2bWrBytes", 0.0),
         "hbm": g("haHbmRdBytes", 0.0) + g("haHbmWrBytes", 0.0),
+        "sllc": g("sllcDatBytes", 0.0),
     }
     times = {"compute": comp_ns}
     for key in work:
@@ -252,12 +270,12 @@ def analyse(case: str, runs: Path) -> dict:
     little_at_avg = window / avg_lat if avg_lat > 0 else 0.0
 
     hbm_eff = g("haHbmEfficiency", 0.0)
-    top_util = sum(g(f"die{d}_HighwayUtilization", 0.0) for d in range(1, 7)) / 6
+    top_util = sum(g(f"die{d}_HighwayUtilization", 0.0) for d in TOP_DIE_IDS) / len(TOP_DIE_IDS)
+    bot_util = sum(g(f"die{d}_HighwayUtilization", 0.0) for d in BOT_DIE_IDS) / len(BOT_DIE_IDS)
 
     ub_rd = rd / bound_ns
     ub_wr = wr / bound_ns
-    # The six top dies share one 2.5 GHz clock and stop together, so any of
-    # die1..die6_Cycles is the measured cycle count.
+    # The twelve top dies share one 2.5 GHz clock and stop together.
     top_cycles = g("die1_Cycles", round(sim * TOP_GHZ))
     return {
         "case": case, "stats": s, "work": work, "times": times,
@@ -275,7 +293,7 @@ def analyse(case: str, runs: Path) -> dict:
         "little_at_avg": little_at_avg,
         "lat_needed": window / ub_rd if ub_rd > 0 else 0.0,
         "hbm_eff": hbm_eff, "top_util": top_util,
-        "bot_util": g("die0_HighwayUtilization", 0.0),
+        "bot_util": bot_util,
     }
 
 
@@ -330,12 +348,13 @@ def build(rows: list[dict]) -> str:
     w("# DV200 17 个 microbench 用例的性能理论上限")
     w("")
     w("> 生成脚本：`noc-simulator/experiments/dv200_microbench/analyze_upper_bound.py`  ")
-    w("> 字节 / 请求计数来源：`srcfc_study/runs/off/<case>/results/statistics_*`"
-      "（确定性单次运行，源端流控全关）  ")
-    w("> 硬件常数来源：`noc-simulator/data/dv200/system.cfg`、"
-      "`parameter_AI_top/ring_cfg/manyring.csv`、`parameter_base/3Dio.cfg`、"
-      "`memory-simulator/data/dv200_{coc,hha,l2buffer,hbm}.cfg`、"
-      "`core-simulator/data/dv200_aicore.cfg`")
+    w("> 字节 / 请求计数来源：`srcfc_study/runs/off_12top/<case>/results/statistics_*`"
+      "（12 顶 die + 2 底 die，120 核，确定性单次运行，源端流控全关）  ")
+    w("> 硬件常数来源：`noc-simulator/data/dv200_12top/system.cfg`、"
+      "`sllc_d2d_12top.cfg`、`parameter_AI_top/ring_cfg/manyring.csv`、"
+      "`parameter_base/3Dio.cfg`、"
+      "`memory-simulator/data/dv200_12top_{coc,hha,l2buffer,hbm}.cfg`、"
+      "`core-simulator/data/dv200_12top_aicore.cfg`")
     w("")
     w("本文回答一个问题：**在当前这套硬件参数下，如果存在一个完美的发射机制——"
       "每一级流水都能跑满结构峰值、没有拥塞、没有队头阻塞——"
@@ -367,10 +386,10 @@ def build(rows: list[dict]) -> str:
     w(f"| **几何平均** | | | | | | | | | | **{gm:.2f}×** | | | |")
     w("")
     w("新增列的口径：顶 die 周期是实测 makespan 对应的 2.5 GHz 周期数"
-      "（`die1_Cycles`…`die6_Cycles` 相同）。"
+      "（12 颗顶 die 的 `dieN_Cycles` 相同）。"
       "读 / 写 MB 按 1024² 计。平均读写带宽是该方向字节数除以实测 makespan，整芯片合计。"
-      "单 die 峰值是该方向带宽上限除以 6：每个顶 die 10 个核，DAW 把流量摊匀，"
-      "所以一颗顶 die 分到整芯片上限的六分之一。该方向没有流量时记为 —。")
+      f"单 die 峰值是该方向带宽上限除以 {DIES_TOP}：每个顶 die 10 个核，DAW 把流量摊匀，"
+      f"所以一颗顶 die 分到整芯片上限的 {DIES_TOP} 分之一。该方向没有流量时记为 —。")
     w("")
     w("三句话总结：")
     w("")
@@ -456,13 +475,16 @@ def build(rows: list[dict]) -> str:
     w(f"| AI Core | {CORES} 个 @ {AIC_GHZ} GHz，每核 {AIC_PORTS} 个环口 | "
       "`dv200_aicore.cfg core_ghz` / `manyring.csv ConnectDev AIC` |")
     w(f"| 顶 die | {DIES_TOP} 个 @ {TOP_GHZ} GHz，flit {TOP_FLIT} B，每 die 10 核 + 8 COC | "
-      "`system.cfg: die 1..6` |")
-    w(f"| 底 die | 1 个 @ {BOT_GHZ} GHz，flit {BOT_FLIT} B | `system.cfg: die 0` |")
-    w(f"| COC（L1.5 合并缓冲） | {COCS} 个 @ {TOP_GHZ} GHz | `dv200_coc.cfg` |")
-    w(f"| 3DIO D2D 链路 | {DIO} 条 @ {TOP_GHZ} GHz（每顶 die 8 条） | "
-      "`system.cfg: link 3dio0..47` / `3Dio.cfg` |")
-    w(f"| Home Agent | {HAS} 个 @ {HA_GHZ} GHz，各带 1 个 L2Buffer + {HA_DMCS} 个 DMC | "
-      "`dv200_hha.cfg` |")
+      "`dv200_12top/system.cfg` die 1–6 与 8–13 |")
+    w(f"| 底 die | {len(BOT_DIE_IDS)} 个 @ {BOT_GHZ} GHz，flit {BOT_FLIT} B | "
+      "`dv200_12top/system.cfg` die 0 与 die 7 |")
+    w(f"| COC（L1.5 合并缓冲） | {COCS} 个 @ {TOP_GHZ} GHz | `dv200_12top_coc.cfg` |")
+    w(f"| 3DIO | {DIO} 条 @ {TOP_GHZ} GHz（每顶 die 8 条） | "
+      "`dv200_12top/system.cfg` link 3dio0..95 |")
+    w(f"| 底 die 间 SLLC | {SLLC} 条 @ {SLLC_GHZ} GHz，DAT {SLLC_DAT_FLITS} flit/cycle/方向 | "
+      "`sllc_d2d_12top.cfg` |")
+    w(f"| Home Agent | {HAS} 个活跃 @ {HA_GHZ} GHz，各带 1 个 L2Buffer + {HA_DMCS} 个 DMC | "
+      "`dv200_12top_hha.cfg`，`haExclude=0x254,0x255` |")
     w(f"| HBM 通道 | {HAS * HA_DMCS} 个（每 DMC 1 个）@ {HBM_BYTES_PER_DFI} B / "
       f"{HBM_TDFI_NS} ns | `dv200_hbm.cfg NUM_CHANS / tDFI` |")
     w(f"| CHI 子通道 | REQ {SUBS['REQ']}、RSP {SUBS['RSP']}、SNP 1、DAT {SUBS['DAT']} | "
@@ -476,9 +498,12 @@ def build(rows: list[dict]) -> str:
     w("|----|------|---------------:|")
     w(f"| {LABEL['aic_req']} | {AIC_PORTS} 环口 × 1 REQ/cycle × {TOP_GHZ} GHz × {CORES} 核 | "
       f"**{f(RATE['aic_req'])} G req/s** |")
-    w(f"| {LABEL['aic_dat']} | {AIC_PORTS} 环口 × {SUBS['DAT']} 子通道 × {TOP_FLIT} B × "
-      f"{TOP_GHZ} GHz × {CORES} 核（= {f(PEAK['aic_dat'] / CORES)} GB/s/核） | "
-      f"**{f(PEAK['aic_dat'])} GB/s** |")
+    w(f"| {LABEL['aic_rd']} | {AIC_PORTS} 环口 × 2 flit × {TOP_FLIT} B × "
+      f"{AIC_GHZ} GHz × {CORES} 核（= {f(PEAK['aic_rd'] / CORES)} GB/s/核） | "
+      f"**{f(PEAK['aic_rd'])} GB/s** |")
+    w(f"| {LABEL['aic_wr']} | {AIC_PORTS} 环口 × 1 flit × {TOP_FLIT} B × "
+      f"{AIC_GHZ} GHz × {CORES} 核（= {f(PEAK['aic_wr'] / CORES)} GB/s/核） | "
+      f"**{f(PEAK['aic_wr'])} GB/s** |")
     w(f"| {LABEL['top_req']} | 2 环 × {SUBS['REQ']} 子通道 × {TOP_CS} 站 × {TOP_DIRS} 方向 × "
       f"{TOP_GHZ} GHz × {DIES_TOP} die ÷ {AVG_HOPS:.1f} 跳 | "
       f"**{f(RATE['top_req'])} G flit/s** |")
@@ -500,9 +525,12 @@ def build(rows: list[dict]) -> str:
       f"**{f(RATE['ha_req'])} G req/s** |")
     w(f"| {LABEL['ha_txdat']} | {SUBS['DAT']} 子通道 × {BOT_FLIT} B × {HA_GHZ} GHz × {HAS} HA | "
       f"**{f(PEAK['ha_txdat'])} GB/s** |")
-    w(f"| {LABEL['l2b_rd']} | {L2B_BUS_BYTES} B × {BOT_GHZ} GHz × {HAS} HA"
-      f"（`bus_width=512` bit，读写各一条） | **{f(PEAK['l2b_rd'])} GB/s** |")
-    w(f"| {LABEL['l2b_wr']} | 同上 | **{f(PEAK['l2b_wr'])} GB/s** |")
+    w(f"| {LABEL['l2b_rd']} | {L2_RD_LINKS} × {L2B_BUS_BYTES} B × {BOT_GHZ} GHz × {HAS} HA"
+      f"（`rd_link_cnt=2`） | **{f(PEAK['l2b_rd'])} GB/s** |")
+    w(f"| {LABEL['l2b_wr']} | {L2_WR_LINKS} × {L2B_BUS_BYTES} B × {BOT_GHZ} GHz × {HAS} HA"
+      f"（`wr_link_cnt=2`） | **{f(PEAK['l2b_wr'])} GB/s** |")
+    w(f"| {LABEL['sllc']} | {SLLC} 链路 × {SLLC_DAT_FLITS} × 64 B × {SLLC_GHZ} GHz × 2 方向 | "
+      f"**{f(PEAK['sllc'])} GB/s** |")
     w(f"| {LABEL['hbm']} | {HBM_BYTES_PER_DFI} B / {HBM_TDFI_NS} ns × "
       f"{HAS * HA_DMCS} 通道（= {f(HBM_CH_GBPS)} GB/s/通道） | "
       f"**{f(PEAK['hbm'])} GB/s**（读+写） |")
@@ -516,7 +544,9 @@ def build(rows: list[dict]) -> str:
       "这就是 `af01` 的瓶颈落在写总线上的原因。")
     w(f"- **HBM 读写共享一条数据总线**，{f(PEAK['hbm'])} GB/s 是读+写的总和。")
     w(f"- **3DIO 用底 die 的 {BOT_FLIT} B flit**（`MultiRingFabric::buildDio3dLink` "
-      "取底侧 die 的 `flitBytes`），所以跨 die 带宽是按 128 B/flit 算的，余量很大。")
+      "取底侧 die 的 `flitBytes`）。12top 的底 die flit 是 64 B。")
+    w(f"- **SLLC 只计跨两颗底 die 的字节。** `sllcDatBytes` 把两个方向加在一起，"
+      f"峰值按每方向 {f(PEAK['sllc'] / 2)} GB/s、双向同时计，所以这一级的时间是下限。")
     w("")
 
     # ------------------------------------------------- 4 per-case matrix
