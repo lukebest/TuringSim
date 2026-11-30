@@ -317,7 +317,12 @@ top die 的 DAW 通过 `m_pRepresentBottomDieDaw` 读取 bottom 的 `m_hhaNum=18
 
 ```python
 haPort = bottomDaw.m_hhaPortList[haId]
-# 去掉 chip 前缀。die0 与 die7 同一本地 port 得到同一 partition，不看是否跨 half。
+# 去掉 chip 前缀。同 domain：die0 与 die7 同一本地 port 得到同一 partition。
+# 跨 domain（top 1-6 对 die7 home，或 top 8-13 对 die0 home）：
+# 先用 hha_home_remote_map_list 换成本地配对 HA，再套公式。
+# 例：top die1 命中 0x7025d → 配对 0x200 → partition 0，不是 0x25d 的 partition 15。
+if top_domain != homeMemDie:
+    haPort = hha_home_remote_map_list[haPort]
 partition = ((haPort & 0xffff) - 0x200) // 6
 
 # butterfly(p % 8) = [0,7,1,6,2,5,3,4]

@@ -98,10 +98,15 @@ dmcChannel = haId*2 + symIdDMC                     # 0..375
 
 ```
 ha_port = bottom.m_hhaPortList[haId]          # 去掉 chip 前缀后的本地 port
+# 跨 domain（top 1-6 的 home 在 die7，或 top 8-13 的 home 在 die0）：
+# 先用 hha_home_remote_map_list 换成本地 bottom die 上的配对 HA，再查 partition。
+if top_domain != homeMemDie:
+    ha_port = hha_home_remote_map_list[ha_port]
 partition = ((ha_port & 0xffff) - 0x200) / 6  # 每 6 个连续 HA port 一个 partition
 ```
 
-- partition 与请求来自哪个 top die、是否跨 half 无关。die0 与 die7 上同一个本地 port 落在同一个 partition。`hha_home_remote_map_list` 只用于跨 half 的 HA proxy，不参与 partition。
+- 同 domain 时，die0 与 die7 上同一个本地 port 落在同一个 partition。跨 domain 不能拿远端 port 直接套公式：例如 top die1 命中 `0x7025d` 时，先映射到本地 `0x200`，partition 是 0 而不是 15。`hha_home_remote_map_list` 同时用于跨 half 的 HA proxy。
+- `daw(pa)` 是同 domain / group A 视图（trace 列）。top 侧选路用 `daw(pa, topDie)`，跨 domain 时做上面的重映射。
 - 该式与 `portId_to_partition_map` 的 192 个 HA port 一致。`0x254`/`0x255` 不在 94-HA port list 里，所以 partition 14 每 die 实际 4 个 HA。
 - `HApartitionNum=16`（`daw.cfg:13`）。
 
