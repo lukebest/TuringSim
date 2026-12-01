@@ -2,7 +2,10 @@
 """Sweep read-only Hit/Miss bandwidth vs stride with Auto CS.
 
 Stride 256 B .. 20 KiB step 256 B. Core spacing instr_offset = 512 * stride
-(Auto CS for 64 KiB tile / 128 B req). Bandwidth = bytesRead / simulatedNs.
+(Auto CS for 64 KiB tile / 128 B req).
+
+GBps_full = bytesRead / simulatedNs (full measured window).
+GBps / GBps_mid = steady window from group_bw.csv (default 20%–80% bytes).
 """
 
 from __future__ import annotations
@@ -15,6 +18,8 @@ import subprocess
 import sys
 import threading
 from pathlib import Path
+
+from group_bw_mid import mid_window_bw
 
 EXP = Path(__file__).resolve().parent
 NOC = EXP.parent.parent
@@ -37,6 +42,10 @@ EXPECTED_BYTES = 7864320  # 120 * 65536
 STRIDE_MIN = 256
 STRIDE_MAX = 20 * 1024  # 20480
 STRIDE_STEP = 256
+DEFAULT_BW_SAMPLE_NS = 32
+DEFAULT_LO_FRAC = 0.2
+DEFAULT_HI_FRAC = 0.8
+MIN_BW_SAMPLES_FOR_RESUME = 8
 
 SUMMARY_FIELDS = [
     "mode",
@@ -44,6 +53,12 @@ SUMMARY_FIELDS = [
     "instr_offset",
     "status",
     "GBps",
+    "GBps_mid",
+    "GBps_full",
+    "t_lo_ns",
+    "t_hi_ns",
+    "mid_window",
+    "n_bw_samples",
     "simulatedNs",
     "warmupNs",
     "drained",
@@ -85,7 +100,7 @@ def write_workload(path: Path, mode: str, stride: int) -> int:
     return instr_offset
 
 
-def write_config(case_dir: Path, mode: str, workload: Path) -> None:
+def write_config(case_dir: Path, mode: str, workload: Path, bw_sample_ns: float) -> None:
     tokens = [
         f"workload={workload}",
         f"corecfg={CORE / 'dv200_12top_aicore.cfg'}",
@@ -100,7 +115,7 @@ def write_config(case_dir: Path, mode: str, workload: Path) -> None:
         f"coccfg={MEM / 'dv200_12top_coc.cfg'}",
         "intlv=daw",
         f"dawcfg={MEM / 'dv200_12top_daw.cfg'}",
-        "bwSampleNs=512",
+        f"bwSampleNs={bw_sample_ns:g}",
         "maxNs=50000",
     ]
     if mode == "miss":
@@ -144,17 +159,55 @@ def accept(mode: str, st: dict[str, float]) -> tuple[bool, str]:
     return True, "ok"
 
 
+def enrich_mid(
+    row: dict,
+    case_dir: Path,
+    lo_frac: float,
+    hi_frac: float,
+) -> dict:
+    bw_path = case_dir / "results" / "group_bw.csv"
+    try:
+        mid = mid_window_bw(bw_path, lo_frac=lo_frac, hi_frac=hi_frac)
+        row["GBps_mid"] = mid["GBps_mid"]
+        row["GBps"] = mid["GBps_mid"]
+        row["t_lo_ns"] = mid["t_lo_ns"]
+        row["t_hi_ns"] = mid["t_hi_ns"]
+        row["mid_window"] = f"{lo_frac:.2f}-{hi_frac:.2f}"
+        row["n_bw_samples"] = int(mid["n_samples"])
+    except Exception as exc:  # noqa: BLE001
+        row["GBps_mid"] = 0.0
+        row["t_lo_ns"] = 0.0
+        row["t_hi_ns"] = 0.0
+        row["mid_window"] = f"FAIL {exc}"
+        row["n_bw_samples"] = 0
+        if row.get("status") == "ok":
+            row["status"] = f"MID_FAIL {exc}"
+    return row
+
+
 def row_from_stats(
-    mode: str, stride: int, instr_offset: int, st: dict[str, float], skipped: bool, status: str
+    mode: str,
+    stride: int,
+    instr_offset: int,
+    st: dict[str, float],
+    skipped: bool,
+    status: str,
 ) -> dict:
     ns = st.get("simulatedNs", 0.0)
     b = st.get("bytesRead", 0.0)
+    full = (b / ns) if ns else 0.0
     return {
         "mode": mode,
         "stride": stride,
         "instr_offset": instr_offset,
         "status": status,
-        "GBps": (b / ns) if ns else 0.0,
+        "GBps": full,
+        "GBps_mid": 0.0,
+        "GBps_full": full,
+        "t_lo_ns": 0.0,
+        "t_hi_ns": 0.0,
+        "mid_window": "",
+        "n_bw_samples": 0,
         "simulatedNs": ns,
         "warmupNs": st.get("warmupNs", 0.0),
         "drained": int(st.get("drained", 0)),
@@ -169,19 +222,46 @@ def row_from_stats(
     }
 
 
-def try_load_existing(case_dir: Path, mode: str, stride: int, instr_offset: int) -> dict | None:
+def try_load_existing(
+    case_dir: Path,
+    mode: str,
+    stride: int,
+    instr_offset: int,
+    lo_frac: float,
+    hi_frac: float,
+) -> dict | None:
     results = case_dir / "results"
     stats_files = sorted(results.glob("statistics_*")) if results.exists() else []
     if not stats_files:
+        return None
+    bw_path = results / "group_bw.csv"
+    if not bw_path.exists():
+        return None
+    # Old runs used bwSampleNs=512 (~3–4 samples); require fine sampling for mid-window.
+    n_samples = sum(
+        1
+        for line in bw_path.read_text().splitlines()
+        if line and not line.startswith("#") and not line.startswith("t_ns")
+    )
+    if n_samples < MIN_BW_SAMPLES_FOR_RESUME:
         return None
     st = parse_stats(stats_files[-1])
     ok, reason = accept(mode, st)
     if not ok:
         return None
-    return row_from_stats(mode, stride, instr_offset, st, skipped=True, status=reason)
+    row = row_from_stats(mode, stride, instr_offset, st, skipped=True, status=reason)
+    return enrich_mid(row, case_dir, lo_frac, hi_frac)
 
 
-def run_one(mode: str, stride: int, out_root: Path, resume: bool) -> dict:
+def run_one(
+    mode: str,
+    stride: int,
+    out_root: Path,
+    resume: bool,
+    bw_sample_ns: float,
+    lo_frac: float,
+    hi_frac: float,
+) -> dict:
     name = case_name(mode, stride)
     case_dir = out_root / name
     case_dir.mkdir(parents=True, exist_ok=True)
@@ -190,10 +270,10 @@ def run_one(mode: str, stride: int, out_root: Path, resume: bool) -> dict:
 
     workload = case_dir / "workload.cfg"
     instr_offset = write_workload(workload, mode, stride)
-    write_config(case_dir, mode, workload)
+    write_config(case_dir, mode, workload, bw_sample_ns)
 
     if resume:
-        existing = try_load_existing(case_dir, mode, stride, instr_offset)
+        existing = try_load_existing(case_dir, mode, stride, instr_offset, lo_frac, hi_frac)
         if existing is not None:
             return existing
 
@@ -231,7 +311,10 @@ def run_one(mode: str, stride: int, out_root: Path, resume: bool) -> dict:
     st = parse_stats(stats_files[-1])
     ok, reason = accept(mode, st)
     status = "ok" if ok else f"ACCEPT_FAIL {reason}"
-    return row_from_stats(mode, stride, instr_offset, st, skipped=False, status=status)
+    row = row_from_stats(mode, stride, instr_offset, st, skipped=False, status=status)
+    if ok:
+        row = enrich_mid(row, case_dir, lo_frac, hi_frac)
+    return row
 
 
 def write_summary(path: Path, rows: list[dict]) -> None:
@@ -251,6 +334,9 @@ def main() -> int:
     p.add_argument("--stride-min", type=int, default=STRIDE_MIN)
     p.add_argument("--stride-max", type=int, default=STRIDE_MAX)
     p.add_argument("--stride-step", type=int, default=STRIDE_STEP)
+    p.add_argument("--bw-sample-ns", type=float, default=DEFAULT_BW_SAMPLE_NS)
+    p.add_argument("--lo-frac", type=float, default=DEFAULT_LO_FRAC)
+    p.add_argument("--hi-frac", type=float, default=DEFAULT_HI_FRAC)
     p.add_argument("--no-resume", action="store_true", help="Re-run even if prior stats pass")
     p.add_argument(
         "--strides",
@@ -273,7 +359,8 @@ def main() -> int:
     resume = not args.no_resume
 
     print(
-        f"cases={len(specs)} jobs={args.jobs} out={out} resume={resume}",
+        f"cases={len(specs)} jobs={args.jobs} out={out} resume={resume} "
+        f"bwSampleNs={args.bw_sample_ns:g} mid={args.lo_frac:.2f}-{args.hi_frac:.2f}",
         flush=True,
     )
 
@@ -288,17 +375,38 @@ def main() -> int:
         flag = "SKIP" if row["skipped"] else ("OK" if row["status"] == "ok" else "FAIL")
         print(
             f"[{flag}] {row['mode']:4} stride={row['stride']:5} "
-            f"{row['GBps']:8.2f} GB/s  ns={row['simulatedNs']:.1f}  {row['status']}",
+            f"mid={float(row['GBps']):8.2f} full={float(row['GBps_full']):8.2f} GB/s  "
+            f"win=[{float(row['t_lo_ns']):.0f},{float(row['t_hi_ns']):.0f}]  {row['status']}",
             flush=True,
         )
 
     if args.jobs <= 1:
         for mode, stride in specs:
-            handle(run_one(mode, stride, out, resume))
+            handle(
+                run_one(
+                    mode,
+                    stride,
+                    out,
+                    resume,
+                    args.bw_sample_ns,
+                    args.lo_frac,
+                    args.hi_frac,
+                )
+            )
     else:
         with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as ex:
             futs = [
-                ex.submit(run_one, mode, stride, out, resume) for mode, stride in specs
+                ex.submit(
+                    run_one,
+                    mode,
+                    stride,
+                    out,
+                    resume,
+                    args.bw_sample_ns,
+                    args.lo_frac,
+                    args.hi_frac,
+                )
+                for mode, stride in specs
             ]
             for fut in concurrent.futures.as_completed(futs):
                 handle(fut.result())

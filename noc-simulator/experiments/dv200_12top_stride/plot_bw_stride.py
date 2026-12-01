@@ -21,12 +21,18 @@ def load_rows(path: Path) -> list[dict]:
         return list(csv.DictReader(f))
 
 
-def series(rows: list[dict], mode: str) -> tuple[list[int], list[float]]:
-    pts = [
-        (int(r["stride"]), float(r["GBps"]))
-        for r in rows
-        if r["mode"] == mode and r.get("status", "ok") == "ok"
-    ]
+def series(
+    rows: list[dict], mode: str, metric: str = "GBps"
+) -> tuple[list[int], list[float]]:
+    key = metric if any(metric in r and r[metric] not in ("", None) for r in rows) else "GBps"
+    pts = []
+    for r in rows:
+        if r["mode"] != mode or r.get("status", "ok") != "ok":
+            continue
+        raw = r.get(key, r.get("GBps", ""))
+        if raw in ("", None):
+            continue
+        pts.append((int(r["stride"]), float(raw)))
     pts.sort(key=lambda x: x[0])
     if not pts:
         return [], []
@@ -173,6 +179,16 @@ def main() -> int:
         default=None,
         help="Defaults to summary.csv parent directory",
     )
+    p.add_argument(
+        "--metric",
+        default="GBps_mid",
+        help="CSV column to plot (default GBps_mid; falls back to GBps)",
+    )
+    p.add_argument(
+        "--title-suffix",
+        default="steady 20%–80%",
+        help="Appended to plot titles",
+    )
     args = p.parse_args()
 
     if not args.summary.exists():
@@ -182,12 +198,13 @@ def main() -> int:
     out_dir = (args.out_dir or args.summary.parent).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
     rows = load_rows(args.summary)
+    suffix = f" ({args.title_suffix})" if args.title_suffix else ""
 
     for mode, title, stem in (
-        ("hit", "Hit (COC + L2Buffer) — Bandwidth vs Stride", "bw_vs_stride_hit"),
-        ("miss", "Miss (HBM) — Bandwidth vs Stride", "bw_vs_stride_miss"),
+        ("hit", f"Hit (COC + L2Buffer) — Bandwidth vs Stride{suffix}", "bw_vs_stride_hit"),
+        ("miss", f"Miss (HBM) — Bandwidth vs Stride{suffix}", "bw_vs_stride_miss"),
     ):
-        xs, ys = series(rows, mode)
+        xs, ys = series(rows, mode, metric=args.metric)
         if not xs:
             print(f"no ok rows for mode={mode}", file=sys.stderr)
             return 2
