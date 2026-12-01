@@ -51,6 +51,13 @@ struct CocCounters {
     std::int64_t schdBufFull = 0, lockTableFull = 0, txReqBufFull = 0;
     std::int64_t schdBufPeak = 0, lockTablePeak = 0, txReqBufPeak = 0, bypassFifoPeak = 0;
     std::int64_t rateLimitStallCycles = 0, ioStallCycles = 0;
+    // Buffer occupancy at the moment of the last state change (diagnostic for
+    // a coalesce buffer that stops making progress with work outstanding).
+    std::int64_t endSchd = 0, endLock = 0, endTxReq = 0, endBypass = 0;
+    std::int64_t endWaitTx = 0, endLockWaiters = 0, lastActiveCycle = 0;
+    // At the last state change: how many cycles until the tx head may leave,
+    // the limiter accumulator, and whether the IO port refused.
+    std::int64_t endTxReadyIn = 0, endSchdReadyIn = 0, endLimiterLevel = 0, endCanIssue = 0;
     // Time from request arrival to the last upstream response, per request.
     fabric::Accum readResidencyNs, writeResidencyNs;
 
@@ -100,6 +107,17 @@ struct CocCounters {
         peak(bypassFifoPeak, o.bypassFifoPeak);
         rateLimitStallCycles += o.rateLimitStallCycles;
         ioStallCycles += o.ioStallCycles;
+        endSchd += o.endSchd;
+        endLock += o.endLock;
+        endTxReq += o.endTxReq;
+        endBypass += o.endBypass;
+        endWaitTx += o.endWaitTx;
+        endLockWaiters += o.endLockWaiters;
+        peak(lastActiveCycle, o.lastActiveCycle);
+        peak(endTxReadyIn, o.endTxReadyIn);
+        peak(endSchdReadyIn, o.endSchdReadyIn);
+        peak(endLimiterLevel, o.endLimiterLevel);
+        peak(endCanIssue, o.endCanIssue);
         acc(readResidencyNs, o.readResidencyNs);
         acc(writeResidencyNs, o.writeResidencyNs);
     }
@@ -142,6 +160,17 @@ struct CocCounters {
         s.set(p + "BypassFifoPeak", d(bypassFifoPeak));
         s.set(p + "RateLimitStallCycles", d(rateLimitStallCycles));
         s.set(p + "IoStallCycles", d(ioStallCycles));
+        s.set(p + "EndSchd", d(endSchd));
+        s.set(p + "EndLock", d(endLock));
+        s.set(p + "EndTxReq", d(endTxReq));
+        s.set(p + "EndBypass", d(endBypass));
+        s.set(p + "EndWaitTx", d(endWaitTx));
+        s.set(p + "EndLockWaiters", d(endLockWaiters));
+        s.set(p + "LastActiveCycle", d(lastActiveCycle));
+        s.set(p + "EndTxReadyIn", d(endTxReadyIn));
+        s.set(p + "EndSchdReadyIn", d(endSchdReadyIn));
+        s.set(p + "EndLimiterLevel", d(endLimiterLevel));
+        s.set(p + "EndCanIssue", d(endCanIssue));
         s.set(p + "ReadResidencyCount", d(readResidencyNs.n));
         s.set(p + "AvgReadResidencyNs", readResidencyNs.avg());
         s.set(p + "MaxReadResidencyNs", readResidencyNs.n ? readResidencyNs.max : 0.0);

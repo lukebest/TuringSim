@@ -95,6 +95,26 @@ void CoalesceBuffer::wake(Cycle c) {
 void CoalesceBuffer::tick(Cycle c) {
     issue(c);
     schedule(c);
+    // Occupancy at the most recent state change: a request left over here
+    // after the last event is the one the buffer never served.
+    ctr_.endSchd = schd_.size();
+    ctr_.endLock = lock_.size();
+    ctr_.endTxReq = txReq_.size();
+    ctr_.endBypass = bypass_.size();
+    ctr_.endWaitTx = static_cast<std::int64_t>(waitTx_.size());
+    ctr_.endLockWaiters = static_cast<std::int64_t>(lockWaiters_.size());
+    ctr_.lastActiveCycle = c;
+    ctr_.endTxReadyIn = txReq_.empty() ? 0 : std::max<std::int64_t>(0, txReq_.front().readyAt - c);
+    ctr_.endLimiterLevel = static_cast<std::int64_t>(limiter_.level(c));
+    ctr_.endCanIssue = host_.canIssue() ? 0 : 1;
+    std::int64_t schdReadyIn = -1;
+    for (auto &kv : schd_.entries()) {
+        const SchdEntry &e = kv.second;
+        if (e.state != SchdEntry::State::Waiting) continue;
+        const std::int64_t d = std::max<std::int64_t>(0, e.readyAt - c);
+        if (schdReadyIn < 0 || d < schdReadyIn) schdReadyIn = d;
+    }
+    ctr_.endSchdReadyIn = schdReadyIn < 0 ? -1 : schdReadyIn;
 }
 
 void CoalesceBuffer::push(CocReqPtr req, Tick) {
@@ -220,7 +240,15 @@ void CoalesceBuffer::enqueueTx(LockEntry &e, Cycle c) {
 // buffer and the bypass FIFO; reads pass the limiter, everything waits for
 // the IO port window.
 void CoalesceBuffer::issue(Cycle c) {
-    if (lastIssue_ == c) return;
+    if (lastIssue_ == c) {
+        // At most one downstream REQ per cycle. A request that arrived after
+        // this cycle's slot was used only has a wake for `c` pending, and that
+        // wake lands here — returning without a retry would strand it forever
+        // (the buffer then holds a ready request with no event left to serve
+        // it). Retry on the next cycle instead.
+        if (!txReq_.empty() || !bypass_.empty()) wake(c + 1);
+        return;
+    }
     if (!txReq_.ready(c) && !bypass_.ready(c)) return;
     if (!host_.canIssue()) {
         ctr_.ioStallCycles++;
