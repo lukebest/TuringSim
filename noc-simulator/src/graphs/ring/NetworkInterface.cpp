@@ -49,6 +49,7 @@ int NetworkInterface::creditNum() const {
 void NetworkInterface::pushToInBuffer(Flit *f, int dir, std::int64_t now) {
     f->checkedTime = now;
     f->readyTime = now + cfg.inLatency;
+    if (grantCounts(f)) grantPending[f->txn->dst.die]++;
     if (cfg.shareBufferEn) {
         ASSERT(!shareFree.empty() && shareCrd > 0, "NI share buffer overflow");
         int idx = shareFree.front();
@@ -225,10 +226,22 @@ Flit *NetworkInterface::peekCandidate(int hwDir) const {
     return head[candBufDir[hwDir]].front();
 }
 
+bool NetworkInterface::grantCounts(const Flit *f) const {
+    if (!f || !f->txn || f->grantBypass) return false;
+    if (f->txn->src.die != net.die) return false;
+    if (!net.grantActive()) return false;
+    if (globalGrantArbiter().config().reqWriteOnly && net.channel == Channel::REQ &&
+        !grantIsWriteOpcode(f->txn->opcode))
+        return false;
+    const int d = f->txn->dst.die;
+    return d >= 0 && d < kGrantMaxDests;
+}
+
 void NetworkInterface::popCandidate(int hwDir, std::int64_t) {
     ASSERT(candVld[hwDir], "popCandidate without candidate");
     int bd = candBufDir[hwDir];
     Flit *f = head[bd].front();
+    if (grantCounts(f) && grantPending[f->txn->dst.die] > 0) grantPending[f->txn->dst.die]--;
     if (net.flitTrace && f && f->valid && f->txn)
         net.flitTrace->recordRingEvent(net.currentTick, net.die, net.ring, "flit_in", *f->txn, f->flitId);
     head[bd].pop_front();
@@ -238,6 +251,7 @@ void NetworkInterface::popCandidate(int hwDir, std::int64_t) {
     successIntoway[bd]++;
     lastInputDir = bd;
     fc.consume(bd, swap.l1 || swap.l2);
+    net.grantConsume(f);
     injected++;
 }
 
@@ -505,6 +519,7 @@ void NetworkInterface::xferRbrg(std::int64_t now, const Mechanisms &m) {
                                      static_cast<std::uint32_t>(net.ring), *f->txn, eb);
         }
         peer->pushToInBuffer(f, d, now);
+        f->grantBypass = true;
     }
     swap.update(cfg, outSlotsWithCrd(), m.l1Swap, m.l2Swap);
 }

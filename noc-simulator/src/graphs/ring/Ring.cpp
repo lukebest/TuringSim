@@ -283,12 +283,15 @@ void parseFile(RingParams &p, const std::string &path, bool mustExist) {
             e.timeoutLine = t.size() >= 8 ? toInt(t[7], ctx) : p.fc.timeoutLine;
             if (key == "flowCtrl_For_CS") p.fc.perCs.push_back(e);
             else p.fc.perCsMerge.push_back(e);
-        } else if (key == "flowCtrl_Static_Rate" || key == "flowCtrl_Credit") {
-            // Deprecated legacy static-bucket keys (not in ESL doc 13 §10.2); accepted as no-op.
-            need(2); (void)toInt(t[1], ctx);
+        } else if (key == "flowCtrl_Static_Rate") {
+            need(2); p.fc.staticRate = toInt(t[1], ctx);
+        } else if (key == "flowCtrl_Credit") {
+            need(2); p.fc.staticCredit = toInt(t[1], ctx);
         } else if (key == "flowCtrl_Static_CS") {
-            // Deprecated legacy static-bucket key; accepted as no-op.
-            need(3); (void)toU64(t[1], ctx); (void)toU64(t[2], ctx);
+            need(3);
+            p.fc.staticEn = true;
+            p.fc.staticUpMask = toU64(t[1], ctx);
+            p.fc.staticDownMask = toU64(t[2], ctx);
         } else if (key == "inoutStatWinSize") {
             need(2); p.inoutStatWinSize = toInt(t[1], ctx);
         } else if (key == "inoutStatWinNum") {

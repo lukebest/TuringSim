@@ -6,6 +6,7 @@
 #include "graphs/ring/MultiRing.h"
 #include "graphs/ring/NetworkInterface.h"
 #include "graphs/ring/policies/LeafTag.h"
+#include "graphs/ring/policies/Grant.h"
 #include "graphs/ring/policies/Mechanisms.h"
 #include <array>
 #include <deque>
@@ -92,6 +93,13 @@ class RingNet {
     void wake() { awake_ = true; }
     std::int64_t flitsOnRing() const { return activeFlits_; }
 
+    // ---- ringGrant (per-source-ring aggregate credits, central arbiter)
+    bool grantActive() const;
+    void grantTick(std::int64_t now);
+    bool grantAllowed(const Flit *f) const;
+    void grantConsume(Flit *f);
+    void grantRelease(Flit *f);
+
     std::vector<std::unique_ptr<NetworkInterface>> &nis() { return nis_; }
     const std::vector<std::unique_ptr<NetworkInterface>> &nis() const { return nis_; }
 
@@ -99,6 +107,7 @@ class RingNet {
     std::uint64_t ejectFailures = 0, ejections = 0, injections = 0;
     std::uint64_t leafSet = 0, leafCleared = 0, l2Marked = 0;
     std::uint64_t uturnSwaps = 0, uturnFlits = 0;
+    std::uint64_t grantBlocked = 0, grantInjected = 0;
     std::int64_t staticSlots = 0; // permanent leaf-tag placeholder flits
 
   private:
@@ -106,6 +115,13 @@ class RingNet {
     std::vector<std::unique_ptr<NetworkInterface>> nis_;
     std::int64_t activeFlits_ = 0; // flits on highways / slots (incl. placeholders)
     bool awake_ = true;
+
+    // ringGrant: one aggregate request per window, shared credit pool.
+    std::int64_t grantNextReq = 0;
+    std::int64_t grantReadyTick = 0;
+    bool grantAwait = false;
+    std::array<int, kGrantMaxDests> grantVec{};
+    std::array<int, kGrantMaxDests> grantCredit{};
 
     void evaluateCs(CrossStation &c, std::int64_t now);
     static bool canUTurn(const Flit *f);

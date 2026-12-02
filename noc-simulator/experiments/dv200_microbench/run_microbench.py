@@ -198,6 +198,18 @@ def run_one(case_name: str, family: str, l15_hit: bool, args: argparse.Namespace
             kv.append("coc.p_cache_rd_lat=9")
     if args.extra:
         kv.extend(args.extra)
+    if getattr(args, "max_inject", False):
+        # Drive the request injection rate to the structural maximum. Each core
+        # stops waiting `issue_interval_cycles` between requests and keeps 512 KiB
+        # of reads (plus a deep ROB/STB and four tasks) in flight, so the AIC port
+        # becomes the only remaining limit.
+        kv.extend([
+            "core.issue_interval_cycles=0",
+            "core.read_ostd_64b=8192",
+            "core.rob_depth=16384",
+            "core.stb_depth=8192",
+            "core.task_ostd_num=4",
+        ])
 
     cfg_path = case_dir / "config.txt"
     cfg_path.write_text(f"numRepeats 1\nMultiRing {system_cfg}\nCoreProtocol {' '.join(kv)}\n")
@@ -264,6 +276,9 @@ def main() -> int:
     p.add_argument("--jobs", type=int, default=1, help="Parallel simulator processes (default: 1)")
     p.add_argument("--skip-existing", action="store_true", help="Reuse already drained statistics_* files")
     p.add_argument("--extra", nargs="*", default=[], help="Extra key=value overrides for CoreProtocol")
+    p.add_argument("--max-inject", action="store_true",
+                   help="Drive the request injection rate to its structural maximum: unbounded issue "
+                        "interval, 512 KiB read window per core, deep ROB/STB, 4 tasks in flight")
     args = p.parse_args()
 
     args.system_cfg = args.system.resolve() if args.system is not None else (args.config_dir.resolve() / "system.cfg")

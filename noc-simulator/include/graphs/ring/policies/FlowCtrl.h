@@ -35,6 +35,7 @@ struct NiFcState {
     // ---- configuration (frozen on configure())
     bool enabled = false;
     bool mergeEnabled = false;
+    bool staticMode = false; // legacy fixed-rate bucket (flowCtrl_Static_*)
     bool halfRing = false;
     // Doc 13 §4.6, §15 #1 & #20: replicate reference fail_no_fc attribution by default.
     bool legacyFailAttribution = true;

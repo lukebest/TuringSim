@@ -25,6 +25,13 @@ struct RingFlowCtrlConfig {
 
     bool en = false;                     // flowCtrl_En
     bool forAllCs = false;               // flowCtrl_For_ALLCS
+    // Legacy static token bucket (flowCtrl_Static_Rate / flowCtrl_Credit /
+    // flowCtrl_Static_CS). Fixed rate per NI, no adaptive loop.
+    bool staticEn = false;               // flowCtrl_Static_CS present
+    int staticRate = 72;                 // tokens per timeoutLine window
+    int staticCredit = 4;                // bucket capacity (flowCtrl_Credit)
+    std::uint64_t staticUpMask = 0;      // flowCtrl_Static_CS <upMask>
+    std::uint64_t staticDownMask = 0;    // flowCtrl_Static_CS <downMask>
     int rateForAllCs = 128;              // flowCtrlRate_For_ALLCS (parsed, unused per §15 #4)
     int window = 64;                     // flowCtrlWindow_For_ALLCS / flowCtrlWindow
     int timeoutLine = 128;               // flowCtrlTimeoutLine_For_ALLCS / flowCtrlTimeoutLine

@@ -6,6 +6,7 @@
 #include "graphs/ring/policies/Cbusy.h"
 #include "graphs/ring/policies/ETag.h"
 #include "graphs/ring/policies/FlowCtrl.h"
+#include "graphs/ring/policies/Grant.h"
 #include "graphs/ring/policies/Swap.h"
 #include <array>
 #include <deque>
@@ -75,6 +76,13 @@ class NetworkInterface {
     SwapState swap;
     CbusyState cbusy;
     NiFcState fc;
+
+    // ringGrant: first-hop flits queued in this NI, per destination die.
+    std::array<std::uint16_t, kGrantMaxDests> grantPending{};
+    int grantDemand(int dst) const {
+        return (dst >= 0 && dst < kGrantMaxDests) ? static_cast<int>(grantPending[dst]) : 0;
+    }
+    bool grantCounts(const Flit *f) const;
 
     std::array<int, 2> successIntoway{{0, 0}};
     std::array<bool, 2> candVld{{false, false}};

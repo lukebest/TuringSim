@@ -74,7 +74,10 @@ void RingNet::finalizeNis() {
     }
 }
 
-void RingNet::releaseFlit(Flit *f) { pool.release(f); }
+void RingNet::releaseFlit(Flit *f) {
+    if (f) grantRelease(f);
+    pool.release(f);
+}
 
 // ------------------------------------------------------------------ queries
 
@@ -177,6 +180,7 @@ void RingNet::wayToLocal(CrossStation &c, int dir, std::int64_t now) {
         }
         out->readyTime = now + p.outLatency - 1;
         ni->pushFlitToOut(out, dir, now, mech);
+        grantRelease(out);
         ejections++;
         return;
     }
@@ -189,6 +193,7 @@ void RingNet::wayToLocal(CrossStation &c, int dir, std::int64_t now) {
     ni->ejectFails++;
     ni->fc.onEjectFail(dir);
     ejectFailures++;
+    if (f->txn && f->txn->dst.die == die) globalGrantArbiter().pressure(die, currentTick);
 }
 
 void RingNet::itagProcess(CrossStation &c, int dir, std::int64_t now) {
@@ -201,7 +206,7 @@ void RingNet::itagProcess(CrossStation &c, int dir, std::int64_t now) {
     // Doc 13 §15 #16: i-tag path checks token[0] and does not set fail_by_fc.
     if (ni->fc.blocks(CC, ni->swap.l1 || ni->swap.l2)) return;
     Flit *cand = ni->peekCandidate(dir);
-    if (cand && isSameDirection(c.id, cand->outport, dir) && ni->isIntoWay()) {
+    if (cand && isSameDirection(c.id, cand->outport, dir) && ni->isIntoWay() && grantAllowed(cand)) {
         copyTagStatus(*f, *cand);
         if (!f->canCancel) {
             cand->canCancel = true;
@@ -293,6 +298,10 @@ void RingNet::localToWay(CrossStation &c, int dir, std::int64_t now) {
         ni->fc.onAttempt(dir);
         if (ni->fc.blocks(dir, ni->swap.l1 || ni->swap.l2)) {
             ni->fc.onBlockedByFc(dir);
+            continue;
+        }
+        if (!grantAllowed(cand)) {
+            grantBlocked++;
             continue;
         }
         if (sendFlitToWay(c, cand, inPort, dir, now)) injections++;
@@ -513,7 +522,89 @@ void RingNet::evaluateCs(CrossStation &c, std::int64_t now) {
 
 void RingNet::evaluate(std::int64_t now) {
     if (!awake_) return;
+    grantTick(now);
     for (CrossStation &c : css_) evaluateCs(c, now);
+}
+
+// ------------------------------------------------------------ ringGrant
+//
+// One aggregate request per source ring per window: the ring sums the queued
+// first-hop flits of all its NIs per destination die, asks the central
+// arbiter, and shares the returned credits among its NIs. A credit is
+// consumed when the flit enters the ring and returned when it is ejected at
+// its destination die.
+
+bool RingNet::grantActive() const {
+    const GrantArbiter &a = globalGrantArbiter();
+    return a.enabled() && a.channelEnabled(static_cast<int>(channel));
+}
+
+bool RingNet::grantAllowed(const Flit *f) const {
+    if (!grantActive() || !f || !f->txn || f->grantBypass) return true;
+    if (f->txn->src.die != die) return true; // only the first hop at the source die pays
+    if (globalGrantArbiter().config().reqWriteOnly && channel == Channel::REQ &&
+        !grantIsWriteOpcode(f->txn->opcode))
+        return true; // read requests bypass the gate
+    const int d = f->txn->dst.die;
+    if (d < 0 || d >= kGrantMaxDests) return true;
+    if (globalGrantArbiter().config().localExempt && d == die) return true;
+    return grantCredit[d] > 0;
+}
+
+void RingNet::grantConsume(Flit *f) {
+    if (!f || !f->txn || f->grantBypass) return;
+    if (f->txn->src.die != die) return;
+    if (globalGrantArbiter().config().reqWriteOnly && channel == Channel::REQ &&
+        !grantIsWriteOpcode(f->txn->opcode))
+        return;
+    const int d = f->txn->dst.die;
+    if (d < 0 || d >= kGrantMaxDests) return;
+    if (grantCredit[d] <= 0) return;
+    grantCredit[d]--;
+    f->grantCharged = true;
+    grantInjected++;
+}
+
+void RingNet::grantRelease(Flit *f) {
+    if (!f || !f->txn || !f->grantCharged) return;
+    f->grantCharged = false;
+    const int d = f->txn->dst.die;
+    if (d >= 0 && d < kGrantMaxDests) globalGrantArbiter().release(d);
+}
+
+void RingNet::grantTick(std::int64_t) {
+    if (!grantActive()) return;
+    GrantArbiter &arb = globalGrantArbiter();
+    if (grantAwait && currentTick >= grantReadyTick) {
+        for (int i = 0; i < kGrantMaxDests; i++) {
+            if (grantVec[i] > 0) {
+                grantCredit[i] = std::min(grantCredit[i] + grantVec[i], arb.window(i));
+                grantVec[i] = 0;
+            }
+        }
+        grantAwait = false;
+        wake();
+    }
+    if (grantAwait || currentTick < grantNextReq) return;
+    grantNextReq = currentTick + arb.config().windowPs;
+    const int cap = std::max(1, arb.config().cap);
+    const bool localExempt = arb.config().localExempt;
+    bool any = false;
+    for (int i = 0; i < kGrantMaxDests; i++) {
+        if (localExempt && i == die) {
+            grantVec[i] = 0;
+            continue;
+        }
+        int demand = 0;
+        for (const auto &ni : nis_) demand += ni->grantDemand(i);
+        const int room = std::max(0, cap - grantCredit[i]);
+        const int want = std::min(demand, room);
+        grantVec[i] = want > 0 ? arb.request(i, want, currentTick) : 0;
+        if (grantVec[i] > 0) any = true;
+    }
+    if (!any) return;
+    grantReadyTick = currentTick + arb.config().latencyPs;
+    grantAwait = true;
 }
 
 void RingNet::commitHighway(std::int64_t now) {
@@ -552,7 +643,7 @@ void RingNet::commitNis(std::int64_t) {
     if (!awake_) return;
     // Step 6: NI xferFc — write inbound FC replicas to tables and clear per-cycle flags.
     for (auto &ni : nis_) ni->fc.xfer();
-    bool busy = activeFlits_ > 0;
+    bool busy = activeFlits_ > 0 || grantAwait;
     if (!busy && mech.niFlowCtrl && rp.fc.en) {
         for (const CrossStation &c : css_) {
             for (int d = 0; d < kDirs; d++) {

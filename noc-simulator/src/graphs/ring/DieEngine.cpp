@@ -465,8 +465,8 @@ std::int64_t DieEngine::staticSlots() const {
 
 void DieEngine::collect(fabric::Stats &s, const std::string &pre) const {
     std::uint64_t inj = 0, ej = 0, ejFail = 0, itagI = 0, itagR = 0, itagC = 0, etagT = 0, etagG = 0, etagH = 0,
-                  etagTo = 0, l1E = 0, l1C = 0, l2E = 0, l2C = 0, cb = 0, fcB = 0, leafS = 0, leafC = 0, l2M = 0,
-                  uturnS = 0, uturnF = 0;
+                  etagTo = 0, l1E = 0, l1C = 0, l2E = 0, l2C = 0, cb = 0, fcB = 0, fcEn = 0, leafS = 0, leafC = 0,
+                  l2M = 0, uturnS = 0, uturnF = 0, grantBlk = 0, grantInj = 0;
     std::uint64_t busy = 0, vbusy = 0, slots = 0;
     for (auto &ring : nets_)
         for (auto &ch : ring)
@@ -479,6 +479,8 @@ void DieEngine::collect(fabric::Stats &s, const std::string &pre) const {
                 l2M += n->l2Marked;
                 uturnS += n->uturnSwaps;
                 uturnF += n->uturnFlits;
+                grantBlk += n->grantBlocked;
+                grantInj += n->grantInjected;
                 for (int c = 0; c < n->csCount(); c++) {
                     const CrossStation &x = n->cs(c);
                     itagI += x.itagIssued;
@@ -499,6 +501,7 @@ void DieEngine::collect(fabric::Stats &s, const std::string &pre) const {
                     l2C += ni->swap.l2Cycles;
                     cb += ni->cbusy.marks;
                     fcB += ni->fc.blocked;
+                    if (ni->fc.enabled) fcEn++;
                 }
             }
     s.set(pre + "Cycles", static_cast<double>(cycles));
@@ -521,6 +524,7 @@ void DieEngine::collect(fabric::Stats &s, const std::string &pre) const {
     s.set(pre + "L2SwapMarkedFlits", static_cast<double>(l2M));
     s.set(pre + "CbusyMarks", static_cast<double>(cb));
     s.set(pre + "FlowCtrlBlocks", static_cast<double>(fcB));
+    s.set(pre + "FlowCtrlEnabledNis", static_cast<double>(fcEn));
     std::uint64_t detourF = 0;
     for (const auto &b : bridges_) detourF += b->detourFlits;
     s.set(pre + "LeafTagsSet", static_cast<double>(leafS));
@@ -528,6 +532,8 @@ void DieEngine::collect(fabric::Stats &s, const std::string &pre) const {
     s.set(pre + "UturnSwaps", static_cast<double>(uturnS));
     s.set(pre + "UturnFlits", static_cast<double>(uturnF));
     s.set(pre + "DetourFlits", static_cast<double>(detourF));
+    s.set(pre + "GrantBlocked", static_cast<double>(grantBlk));
+    s.set(pre + "GrantInjected", static_cast<double>(grantInj));
 }
 
 void DieEngine::resetStats() {

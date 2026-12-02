@@ -69,6 +69,7 @@ set(SIMULATOR_SOURCES
     src/graphs/ring/DieEngine.cpp
     src/graphs/ring/MultiRingFabric.cpp
     src/graphs/ring/policies/FlowCtrl.cpp
+    src/graphs/ring/policies/Grant.cpp
     src/graphs/ring/policies/Mechanisms.cpp
     src/graphs/GraphFabric.cpp
 

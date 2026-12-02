@@ -490,6 +490,40 @@ TEST(srcfc_dfw_dv200_64b_timeout) {
     CHECK(r.stats.get("dfwMarkFlips") > 0.0);
 }
 
+// l15open: on a group confirmed as L1.5, reads of at most l15_open beats skip
+// the window. Larger reads, unconfirmed groups, and l15_open 0 stay windowed.
+TEST(srcfc_dfw_l15_open_confirmed_group) {
+    Params p = v3Defaults();
+    p.l15_open = 2;
+    p.lpool = 0;
+    DfwCore<8> c;
+    c.reset(p);
+    // One beat stays inside lsize, so an unconfirmed group still classifies it
+    // as L1.5. Eight beats would be pushed to the 3DIO window by the size gate.
+    CHECK(c.read_kind(0, 1) == Kind::L15Read);
+    CHECK(!c.confirmed(0));
+    // Admission looks at the occupancy before the new request: each one-beat
+    // read weighs lfloor (3), so the eleventh takes the window from 30 to 33 and
+    // the twelfth, seeing 33 >= lwin, is refused when there is no pool to borrow.
+    for (int i = 0; i < 11; ++i) {
+        CHECK(c.can_issue_read(0, 1));
+        CHECK(c.on_issue_read(0, 1) == Kind::L15Read);
+    }
+    CHECK(!c.can_issue_read(0, 1)); // unconfirmed: lwin still binds, lpool is 0
+    c.on_read_beat(0, 0, kSrcCocL15);
+    CHECK(c.confirmed(0));
+    CHECK(c.can_issue_read(0, 1));  // one beat: within l15_open, admitted past the window
+    CHECK(!c.can_issue_read(0, 8)); // eight beats: above l15_open, still windowed
+    CHECK(c.on_issue_read(0, 1) == Kind::L15Read);
+    CHECK(c.invariant_ok());
+
+    p.l15_open = 0;
+    c.reset(p);
+    c.on_read_beat(0, 0, kSrcCocL15);
+    for (int i = 0; i < 4; ++i) c.on_issue_read(0, 8);
+    CHECK(!c.can_issue_read(0, 1)); // flag off: a confirmed group is windowed too
+}
+
 TEST(srcfc_dfw_bridge_per_channel_no_req_dat_deadlock) {
     // Regression test: flooding writes past HomeAgent lockTable + rxReqBuffer must not
     // deadlock REQ against DAT (NCBWrData) inside Bridge::drain().

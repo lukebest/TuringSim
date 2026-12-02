@@ -62,6 +62,10 @@ struct Transaction {
     std::uint8_t dfwSrc = 0;   // kDfwSrcCocL15 when served from COC L1.5
     bool vringDetour = false;  // set on forward PG D2D V-ring detour, persists across die crossing
 
+    // ringGrant: credits consumed by this transaction's flits at the source
+    // die, still to be returned when those flits reach the destination die.
+    std::uint16_t grantCount = 0;
+
     // Timestamps in picoseconds (-1 = not reached).
     Tick created = -1;   // node created it
     Tick injected = -1;  // first flit accepted by the fabric

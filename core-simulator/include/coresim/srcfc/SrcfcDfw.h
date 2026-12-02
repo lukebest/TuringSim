@@ -55,6 +55,8 @@ struct Params {
     uint32_t ltmo_cycles = 0;    // stale-mark timeout in requester cycles (= round(ltmo_ns * f_GHz)); 0 => off
     uint32_t ltmode = 0;         // 1 => only arm timer while group is unconfirmed; 0 => always arm
     uint32_t lsize = 0;          // >0 => reads with beats >= lsize on an unconfirmed group use 3DIO window
+    uint32_t l15_open = 0;       // >0: a confirmed L1.5 group admits reads of at most this many beats
+                                 // past lwin/lpool; larger reads stay windowed. 0: everything windowed
 };
 
 inline uint32_t level_of(const Params& p, uint32_t owed_beats) {
@@ -164,6 +166,10 @@ class DfwCore {
         const Kind k = read_kind(link, beats);
         const uint32_t w = weight(k, beats);
         if (k == Kind::L15Read) {
+            // A confirmed group is served by the COC, so it never reaches the 3DIO
+            // whose occupancy this window exists to protect. Leave it to the core's
+            // own outstanding limit. Unconfirmed groups stay windowed.
+            if (p_.l15_open && confirmed_[link] && beats <= p_.l15_open) return true;
             const uint32_t n = l15_[link];
             return n < p_.lwin || (p_.lpool && l15_pool_ + w <= p_.lpool);
         }

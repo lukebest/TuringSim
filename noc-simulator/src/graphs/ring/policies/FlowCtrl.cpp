@@ -61,7 +61,26 @@ void NiFcState::configure(const RingParams &rp, int cs, Slot slot, bool mechEnab
     halfRing = rp.topology == Topology::HalfRing;
     cfg = rp.fc;
 
-    if (!mechEnabled || !rp.fc.en) return;
+    if (!mechEnabled) return;
+
+    // Legacy static bucket (flowCtrl_Static_Rate / flowCtrl_Credit /
+    // flowCtrl_Static_CS): fixed refill rate, no adaptive loop.
+    if (rp.fc.staticEn) {
+        const std::uint64_t mask = (localPort == UP) ? rp.fc.staticUpMask : rp.fc.staticDownMask;
+        if (csId >= 0 && csId < 64 && ((mask >> csId) & 1ull)) {
+            enabled = true;
+            staticMode = true;
+            timeoutLine = std::max(1, rp.fc.timeoutLine);
+            cntWindow = timeoutLine;
+            tokenCap = std::max(1, rp.fc.staticCredit);
+            const double r = static_cast<double>(rp.fc.staticRate) / static_cast<double>(timeoutLine);
+            creditRate = {{r, r}};
+            token = {{tokenCap, tokenCap}};
+            return;
+        }
+    }
+
+    if (!rp.fc.en) return;
 
     const std::uint64_t fullMask = allCsMask(nodeNum);
     if (rp.fc.forAllCs) {
@@ -153,6 +172,12 @@ void NiFcState::onCycleStats(const std::array<int, kDirs> &successNum) {
 
 void NiFcState::work() {
     if (!enabled) return;
+    if (staticMode) {
+        // Fixed-rate refill; no sampling, level lookup or message propagation.
+        token[CC] = std::min(token[CC] + creditRate[CC] + creditRate[CW], tokenCap);
+        token[CW] = token[CC];
+        return;
+    }
 
     // 1. Window sampling (check BEFORE increment -> samples at 65, 130, 195...; doc 13 §4.3)
     if (slide >= static_cast<std::uint64_t>(cntWindow)) {

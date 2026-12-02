@@ -64,6 +64,11 @@ struct Flit {
     // ---- srcfc_dfw (independent of cbusy)
     std::uint8_t dfwLevel = 0;
     std::uint8_t dfwSrc = 0;
+    // ---- ringGrant: a transit flit (ring change / inter-die re-injection)
+    // does not request a new credit; only the first hop at the source die does.
+    bool grantBypass = false;
+    // True while this flit holds a ringGrant credit; released on ejection.
+    bool grantCharged = false;
 
     bool isSlotReserved() const { return senderTagged || changeRingReserved || staLeaf || dynLeaf; }
 };

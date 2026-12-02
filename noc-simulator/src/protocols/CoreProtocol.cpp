@@ -6,6 +6,7 @@
 #include "endpoints/Endpoints.h"
 #include "fabric/FlitTrace.h"
 #include "graphs/ring/MultiRingFabric.h"
+#include "graphs/ring/policies/Grant.h"
 #include "memsim/api/CocNodeIf.h"
 #include "memsim/api/HaNodeIf.h"
 #include "memsim/api/Interleave.h"
@@ -30,12 +31,13 @@ const std::string kL2bPrefix = "l2b.";
 const std::string kHbmPrefix = "hbm.";
 const std::string kDawPrefix = "daw.";
 const std::string kDfwPrefix = "dfw.";
+const std::string kGrantPrefix = "grant.";
 } // namespace
 
 CoreWorkloadSpec CoreWorkloadSpec::parse(const std::string &text) {
     CoreWorkloadSpec s;
     s.kv = parseKv(text, kKeys, "CoreProtocol",
-                   {kCorePrefix, kCocPrefix, kHaPrefix, kL2bPrefix, kHbmPrefix, kDawPrefix, kDfwPrefix});
+                   {kCorePrefix, kCocPrefix, kHaPrefix, kL2bPrefix, kHbmPrefix, kDawPrefix, kDfwPrefix, kGrantPrefix});
     if (!s.kv.count("workload")) throw std::runtime_error("CoreProtocol: missing key 'workload'");
     const std::string coc = s.str("coc", "off");
     if (coc != "on" && coc != "off") throw std::runtime_error("CoreProtocol: coc must be on or off");
@@ -127,6 +129,7 @@ srcfc_dfw::Params CoreWorkloadSpec::dfwParams(double coreGHz) const {
         } else if (k == "ltmo_cycles") p.ltmo_cycles = parseU32(k, v);
         else if (k == "ltmode") p.ltmode = parseU32(k, v);
         else if (k == "lsize") p.lsize = parseU32(k, v);
+        else if (k == "l15open") p.l15_open = parseU32(k, v);
         else if (k == "lookahead") p.lookahead = std::max<std::uint32_t>(1, parseU32(k, v));
         else throw std::runtime_error("CoreProtocol: unknown dfw parameter: dfw." + k);
     }
@@ -685,6 +688,27 @@ void runMultiRingCoreExperiment(const std::string &systemPath, const CoreWorkloa
     ring::Mechanisms mech;
     mech.apply(topo->mechanisms);
     if (spec.kv.count("mechanisms")) mech.apply(spec.str("mechanisms", ""));
+    // ringGrant: global per-destination credit windows, disabled unless grant.en=1.
+    {
+        ring::GrantConfig gc;
+        gc.en = spec.num("grant.en", 0) != 0;
+        gc.window = static_cast<int>(spec.num("grant.window", 2048));
+        gc.cap = static_cast<int>(spec.num("grant.cap", 64));
+        gc.windowPs = static_cast<std::int64_t>(spec.num("grant.windowPs", 51200));
+        gc.latencyPs = static_cast<std::int64_t>(spec.num("grant.latencyPs", 8000));
+        gc.minWindow = static_cast<int>(spec.num("grant.minWindow", 32));
+        gc.adaptive = spec.num("grant.adaptive", 0) != 0;
+        gc.localExempt = spec.num("grant.localExempt", 1) != 0;
+        gc.reqWriteOnly = spec.num("grant.reqWriteOnly", 0) != 0;
+        gc.dests = static_cast<int>(spec.num("grant.dests", 14));
+        const std::string mask = spec.str("grant.chMask", "dat");
+        gc.chMask = 0;
+        if (mask.find("req") != std::string::npos) gc.chMask |= ring::kGrantChReq;
+        if (mask.find("rsp") != std::string::npos) gc.chMask |= ring::kGrantChRsp;
+        if (mask.find("snp") != std::string::npos) gc.chMask |= ring::kGrantChSnp;
+        if (mask.find("dat") != std::string::npos) gc.chMask |= ring::kGrantChDat;
+        ring::globalGrantArbiter().configure(gc);
+    }
     const std::string gw = spec.str("gateway", "interleave");
     if (gw != "interleave" && gw != "nearest") throw std::runtime_error("CoreProtocol: gateway must be interleave or nearest");
     ring::MultiRingFabric fab(topo, mech, gw == "nearest" ? ring::GatewaySelect::Nearest : ring::GatewaySelect::Interleave);

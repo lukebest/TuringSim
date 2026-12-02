@@ -200,6 +200,11 @@ void MultiRingFabric::collectStats(fabric::Stats &s) const {
     // drained run this must be 0 (i-tag holes are cancelled after 2 passes).
     s.set("staticSlotFlits", static_cast<double>(slots));
     s.set("leakedFlits", static_cast<double>(pool_.live() - slots));
+    const GrantArbiter &ga = globalGrantArbiter();
+    s.set("grantArbGranted", static_cast<double>(ga.granted()));
+    s.set("grantArbReleased", static_cast<double>(ga.released()));
+    s.set("grantArbRequests", static_cast<double>(ga.requests()));
+    s.set("grantArbPressured", static_cast<double>(ga.pressured()));
 }
 
 void MultiRingFabric::setFlitTrace(fabric::FlitTrace *t) {
