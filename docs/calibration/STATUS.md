@@ -6,13 +6,30 @@
 
 | 项 | 状态 | 证据 |
 | --- | --- | --- |
-| 能力侦察问卷（A/B/C 三组） | 待内部回填 | `PHASE0_CAPABILITY_QUESTIONS.md` |
+| 能力侦察问卷（A/B/C 三组） | **已回填** | `PHASE0_CAPABILITY_QUESTIONS.md` |
 | canonical 事件格式 v1 | 已定稿 | `EVENT_SCHEMA.md` |
-| ESL 侧归一化 shim | 已交付模板，待填映射 | `noc-simulator/tools/esl_shim.py` |
-| MoonSim 侧归一化 | 已交付，27 项单测通过 | `noc-simulator/tools/flit_to_canonical.py` |
+| ESL 侧归一化 shim | 文本格式已支持；映射表已模板化，待真实样本核对 regex | `noc-simulator/tools/esl_shim.py`、`esl_field_map.template.json` |
+| MoonSim 侧归一化 | 已交付，30 项单测通过 | `noc-simulator/tools/flit_to_canonical.py` |
 | 差分器 + 脱敏审计 | 已交付，演示可跑 | `noc-simulator/tools/event_diff.py` |
 | 交接包生成 | 已交付 | `scripts/calibration/make_bundle.py` |
-| 首次真实双跑（单包 case） | 未开始（需内部执行） | — |
+| 首次真实双跑（单包 case） | 待执行 | — |
+
+### 侦察结论对 Phase 2 的直接影响
+
+| 编号 | 内部答案 | 后果 |
+| --- | --- | --- |
+| A1/A2 | 配置文件可驱动，源/目的可指定 | 探针可以作为 case 交付，不需要改内部代码 |
+| A3 | **注入时刻只能按统计分布**，无逐拍注入 | NOC-01/02/03 的「零负载单包」形态不可实现 → 改为**极低注入率的负载扫描**，用拐点而非绝对值判定 |
+| A4 | **地址流只能给基址+步长**，无地址序列、无位翻转 | MEM-03 位翻转扫描不可做 → 退化为 stride 扫描，只能反推「哪些 stride 位改变 bank/channel」，不能逐位反推映射 |
+| A5 | **不能旁路 Core**，只能把流量调到极小 | Tier 1 的所有测量都带 Core 噪声 → 「0 拍」判定改用**同输入两次跑的一致性 + 首条事件偏差**，不用绝对周期数 |
+| A6 | 确定性、随机路径默认关闭 | 同输入可复现，差分有可比性 |
+| A7 | 1192 s/次，无需排队 | 探针必须**批量打包一次跑完**，且用时间窗缩日志 |
+| B1/B3 | 默认无逐事务日志；打开 HHA debug 后字段齐全 | canonical 事件源 = HHA debug，不是默认聚合输出 |
+| B2 | 拍、整数 | 时间单位就是 cycle，无需换算——比预想简单 |
+| B4 | 弹出失败/偏转可观测 | `eject_fail` 可真正填值，不再是恒 0 |
+| B6 | **DRAM 命令级 trace 存在** | MEM-04/05/07/10 的首选证据改为 ACT/PRE/RD/WR 时间戳，比 flit 级更直接 |
+| B7 | 可按时间窗导出，2.79 GB/次 | 每次探针必须设起止时间，否则日志不可处理 |
+| C3 | canonical CSV 400 MB/次 | 差分只能在内部跑；带出的只有 `REPORT.md` |
 
 ## Phase 1 · 静态参数
 

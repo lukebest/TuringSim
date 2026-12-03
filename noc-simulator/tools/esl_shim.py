@@ -15,12 +15,30 @@ Usage
 Mapping schema
 --------------
   {
-    "format": "csv" | "tsv" | "jsonl",
+    "format": "csv" | "tsv" | "jsonl" | "text",
     "columns":  {canonical_field: raw_field, ...},   # omit a field to use its default
     "time":     {"unit": "ps"|"ns"|"cycle", "ps_per_cycle": 357.142857},
     "event_alias":  {"RAW_OPCODE": "INJECT", ...},
     "node_alias":   {"raw_component": "SRC0", ...},
     "defaults": {"channel": "NA", "bytes": 0, "eject_fail": 0}
+  }
+
+Text logs (free-form lines with multi-word event phrases) use regex extractors instead of
+column names, so column order and spacing do not matter:
+
+  {
+    "format": "text",
+    "fields": {                       # regex searched per line; group 1 is the value
+      "cycle":  {"regex": "^\\s*(\\d+)"},
+      "tx_id":  {"regex": "\\btask[=: ]+(\\d+)"},
+      "channel":{"regex": "\\b(REQ|RSP|SNP|DAT)\\b"}
+    },
+    "event_rules": [                  # first match wins, in order
+      {"contains": "TOP RXREQ", "event": "ARRIVE"},
+      {"regex": "TX(REQ|SNP|RSP|DAT) succ", "event": "INJECT"},
+      {"contains": "no credit", "event": "BLOCK"}
+    ],
+    "transforms": {"bytes": "pow2"}   # bytes = 2**raw
   }
 
 Stdlib only (Python 3.8+).
@@ -57,9 +75,60 @@ def parse_raw(text: str, mapping: Dict[str, Any]) -> List[Dict[str, str]]:
     fmt = str(mapping.get("format", "csv")).lower()
     if fmt == "jsonl":
         return [json.loads(ln) for ln in text.splitlines() if ln.strip()]
+    if fmt == "text":
+        return _parse_text(text, mapping)
     delimiter = "\t" if fmt == "tsv" else ","
     reader = csv.DictReader(io.StringIO(text), delimiter=delimiter)
     return [dict(row) for row in reader]
+
+
+def _parse_text(text: str, mapping: Dict[str, Any]) -> List[Dict[str, str]]:
+    """Extract fields from free-form lines by per-field regex plus ordered event rules.
+
+    Lines matching no event rule are dropped: ESL logs interleave unrelated chatter, and
+    only events that carry a canonical meaning belong in the diff.
+    """
+    import re
+
+    fields = {
+        name: re.compile(spec["regex"])
+        for name, spec in mapping.get("fields", {}).items()
+        if isinstance(spec, dict) and spec.get("regex")
+    }
+    rules = []
+    for rule in mapping.get("event_rules", []):
+        ev = str(rule.get("event", "")).strip().upper()
+        if not ev:
+            continue
+        if "regex" in rule:
+            rules.append((re.compile(rule["regex"]), ev))
+        elif "contains" in rule:
+            rules.append((rule["contains"], ev))
+
+    rows: List[Dict[str, str]] = []
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        event = next((ev for pat, ev in rules
+                      if (pat.search(line) if hasattr(pat, "search") else pat in line)), None)
+        if event is None:
+            continue
+        row: Dict[str, str] = {"__event__": event}
+        for name, pat in fields.items():
+            m = pat.search(line)
+            if m:
+                row[name] = m.group(1) if m.groups() else m.group(0)
+        rows.append(row)
+    return rows
+
+
+def _parse_number(value: Any, transform: str) -> int:
+    raw = str(value).strip()
+    if transform == "pow2":
+        return 1 << int(raw, 0)
+    if transform == "hex":
+        return int(raw, 16) if raw.lower().startswith(("0x", "0X")) else int(raw)
+    return int(float(raw))
 
 
 def to_cycle(value: Any, tm: Dict[str, Any]) -> int:
@@ -78,8 +147,10 @@ def convert_rows(
     rows: Sequence[Dict[str, Any]], mapping: Dict[str, Any]
 ) -> Tuple[List[Dict[str, Any]], List[str]]:
     cols: Dict[str, str] = mapping.get("columns", {})
+    is_text = str(mapping.get("format", "csv")).lower() == "text"
     ev_alias: Dict[str, str] = {k.upper(): v.upper() for k, v in mapping.get("event_alias", {}).items()}
     node_alias: Dict[str, str] = mapping.get("node_alias", {})
+    transforms: Dict[str, str] = mapping.get("transforms", {})
     defaults: Dict[str, Any] = dict(_DEFAULTS)
     defaults.update(mapping.get("defaults", {}))
     tm: Dict[str, Any] = mapping.get("time", {})
@@ -93,12 +164,19 @@ def convert_rows(
     out: List[Dict[str, Any]] = []
     for lineno, row in enumerate(rows, start=2):
         def raw(field: str) -> Any:
-            src = cols.get(field)
-            if src is None:
-                return defaults.get(field)
-            if src not in row:
-                raise ValueError(f"row {lineno}: column {src!r} (for {field}) not in header")
-            return row[src]
+            if field in cols:
+                src = cols[field]
+                if src not in row:
+                    raise ValueError(
+                        f"row {lineno}: column {src!r} (for {field}) not in header")
+                return row[src]
+            if is_text:
+                key = "__event__" if field == "event" else field
+                if key in row:
+                    return row[key]
+            if field in defaults:
+                return defaults[field]
+            raise ValueError(f"row {lineno}: no value or default for {field!r}")
 
         ev = str(raw("event")).strip().upper()
         ev = ev_alias.get(ev, ev)
@@ -117,7 +195,7 @@ def convert_rows(
                 "node_role": node,
                 "channel": str(raw("channel")).strip().upper(),
                 "addr": str(raw("addr")).strip(),
-                "bytes": int(raw("bytes") or 0),
+                "bytes": _parse_number(raw("bytes") or 0, transforms.get("bytes", "int")),
                 "eject_fail": int(raw("eject_fail") or 0),
             }
         )

@@ -1,0 +1,47 @@
+{
+  "_notes": [
+    "由内部弱 agent 填写的能力侦察表 C 段直接生成。事件值域映射已按表填好，不要再改。",
+    "唯一未定的是每行的具体排版：fields 里的 regex 是按字段名猜的，必须用一段真实日志核对后再定稿。",
+    "核对方法：带出 20 行原始样本（<1MB）与总行数，逐条确认每个 regex 命中的是预期字段。",
+    "确认后不要带出本文件的最终版本；只带出 esl_shim.py 生成的 canonical CSV 前 20 行与总行数。"
+  ],
+  "format": "text",
+  "fields": {
+    "cycle": { "regex": "^\\s*(\\d+)" },
+    "tx_id": { "regex": "\\btask\\b[=: ]+(\\d+)" },
+    "node_role": { "regex": "\\bport\\b[=: ]+(\\d+)" },
+    "channel": { "regex": "\\b(REQ|RSP|SNP|DAT)\\b" },
+    "addr": { "regex": "\\b(?:addr|req_addr)\\b[=: ]+(0x[0-9a-fA-F]+)" },
+    "bytes": { "regex": "\\bsize\\b[=: ]+(\\d+)" }
+  },
+  "event_rules": [
+    { "contains": "RECV PGRANT", "event": "RETRY" },
+    { "contains": "RESEND ready", "event": "RETRY" },
+
+    { "contains": "WR CMD COMPLETE", "event": "COMPLETE" },
+    { "contains": "recv chi rsp of Comp", "event": "COMPLETE" },
+
+    { "contains": "TOP TXDAT txdat limit", "event": "BLOCK" },
+    { "contains": "TOP TXREQ no credit", "event": "BLOCK" },
+    { "contains": "TOP TXSNP no credit", "event": "BLOCK" },
+    { "contains": "TOP TXRSP no credit", "event": "BLOCK" },
+    { "contains": "TOP TXDAT no credit", "event": "BLOCK" },
+
+    { "contains": "TOP TXREQ succ", "event": "INJECT" },
+    { "contains": "TOP TXSNP succ", "event": "INJECT" },
+    { "contains": "TOP TXRSP succ", "event": "INJECT" },
+    { "contains": "TOP TXDAT succ", "event": "INJECT" },
+    { "contains": "DDR_INTF TX CMD SUCC", "event": "INJECT" },
+
+    { "contains": "TOP RXREQ", "event": "ARRIVE" },
+    { "contains": "TOP RXSNP", "event": "ARRIVE" },
+    { "contains": "TOP RXRSP", "event": "ARRIVE" },
+    { "contains": "TOP RXDAT", "event": "ARRIVE" },
+    { "contains": "RX MEM RSP", "event": "ARRIVE" },
+    { "contains": "RX MEM DAT", "event": "ARRIVE" }
+  ],
+  "time": { "unit": "cycle", "ps_per_cycle": 357.143 },
+  "transforms": { "bytes": "pow2" },
+  "node_alias": {},
+  "defaults": { "eject_fail": 0 }
+}
