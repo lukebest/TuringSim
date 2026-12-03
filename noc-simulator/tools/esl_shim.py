@@ -1,0 +1,181 @@
+#!/usr/bin/env python3
+"""Map an ESL-native log onto the canonical event CSV used by event_diff.py.
+
+This is the shim that runs on the *internal* machine: it only renames fields and converts
+time units, so a weak agent can fill in the mapping table without reading any source.
+
+Usage
+-----
+  # 1. emit a starter mapping (all fields blank, one per canonical column)
+  python3 esl_shim.py --template field_map.json
+
+  # 2. fill in the mapping, then convert a real log
+  python3 esl_shim.py --in raw.log --map field_map.json --out canonical.csv
+
+Mapping schema
+--------------
+  {
+    "format": "csv" | "tsv" | "jsonl",
+    "columns":  {canonical_field: raw_field, ...},   # omit a field to use its default
+    "time":     {"unit": "ps"|"ns"|"cycle", "ps_per_cycle": 357.142857},
+    "event_alias":  {"RAW_OPCODE": "INJECT", ...},
+    "node_alias":   {"raw_component": "SRC0", ...},
+    "defaults": {"channel": "NA", "bytes": 0, "eject_fail": 0}
+  }
+
+Stdlib only (Python 3.8+).
+"""
+
+import argparse
+import csv
+import io
+import json
+import math
+import sys
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+from event_diff import CANONICAL_EVENTS, CANONICAL_FIELDS, CANONICAL_HEADER
+
+DEFAULT_PS_PER_CYCLE = 1000.0 / 2.8  # 2.8 GHz SoC reference
+_DEFAULTS = {"node_role": "NA", "channel": "NA", "addr": "0", "bytes": 0, "eject_fail": 0}
+
+
+def load_map(path: Path) -> Dict[str, Any]:
+    with Path(path).open("r", encoding="utf-8") as f:
+        cfg = json.load(f)
+    cfg.setdefault("format", "csv")
+    cfg.setdefault("columns", {})
+    cfg.setdefault("time", {"unit": "cycle", "ps_per_cycle": DEFAULT_PS_PER_CYCLE})
+    cfg.setdefault("event_alias", {})
+    cfg.setdefault("node_alias", {})
+    cfg.setdefault("defaults", {})
+    return cfg
+
+
+def parse_raw(text: str, mapping: Dict[str, Any]) -> List[Dict[str, str]]:
+    fmt = str(mapping.get("format", "csv")).lower()
+    if fmt == "jsonl":
+        return [json.loads(ln) for ln in text.splitlines() if ln.strip()]
+    delimiter = "\t" if fmt == "tsv" else ","
+    reader = csv.DictReader(io.StringIO(text), delimiter=delimiter)
+    return [dict(row) for row in reader]
+
+
+def to_cycle(value: Any, tm: Dict[str, Any]) -> int:
+    unit = str(tm.get("unit", "cycle")).lower()
+    raw = float(value)
+    if unit == "cycle":
+        return int(math.floor(raw + 0.5))
+    ps_per_cycle = float(tm.get("ps_per_cycle", DEFAULT_PS_PER_CYCLE))
+    if ps_per_cycle <= 0:
+        raise ValueError("time.ps_per_cycle must be > 0")
+    ps = raw * 1000.0 if unit == "ns" else raw
+    return int(math.floor(ps / ps_per_cycle + 0.5))
+
+
+def convert_rows(
+    rows: Sequence[Dict[str, Any]], mapping: Dict[str, Any]
+) -> Tuple[List[Dict[str, Any]], List[str]]:
+    cols: Dict[str, str] = mapping.get("columns", {})
+    ev_alias: Dict[str, str] = {k.upper(): v.upper() for k, v in mapping.get("event_alias", {}).items()}
+    node_alias: Dict[str, str] = mapping.get("node_alias", {})
+    defaults: Dict[str, Any] = dict(_DEFAULTS)
+    defaults.update(mapping.get("defaults", {}))
+    tm: Dict[str, Any] = mapping.get("time", {})
+
+    warnings: List[str] = []
+    for field in CANONICAL_FIELDS:
+        if field not in cols and field not in ("cycle", "tx_id", "event"):
+            if field not in defaults:
+                raise ValueError(f"mapping lacks both column and default for {field!r}")
+
+    out: List[Dict[str, Any]] = []
+    for lineno, row in enumerate(rows, start=2):
+        def raw(field: str) -> Any:
+            src = cols.get(field)
+            if src is None:
+                return defaults.get(field)
+            if src not in row:
+                raise ValueError(f"row {lineno}: column {src!r} (for {field}) not in header")
+            return row[src]
+
+        ev = str(raw("event")).strip().upper()
+        ev = ev_alias.get(ev, ev)
+        if ev not in CANONICAL_EVENTS:
+            raise ValueError(
+                f"row {lineno}: event {ev!r} is not canonical; add it to event_alias "
+                f"(canonical: {', '.join(CANONICAL_EVENTS)})"
+            )
+        node = str(raw("node_role")).strip()
+        node = node_alias.get(node, node)
+        out.append(
+            {
+                "cycle": to_cycle(raw("cycle"), tm),
+                "tx_id": str(raw("tx_id")).strip(),
+                "event": ev,
+                "node_role": node,
+                "channel": str(raw("channel")).strip().upper(),
+                "addr": str(raw("addr")).strip(),
+                "bytes": int(raw("bytes") or 0),
+                "eject_fail": int(raw("eject_fail") or 0),
+            }
+        )
+
+    out.sort(key=lambda e: e["cycle"])
+    return out, warnings
+
+
+def write_canonical(events: Sequence[Dict[str, Any]], path: Path) -> Path:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines = [CANONICAL_HEADER]
+    for e in events:
+        lines.append(",".join(str(e[f]) for f in CANONICAL_FIELDS))
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
+def write_template(stream) -> None:
+    tmpl = {
+        "format": "csv",
+        "columns": {f: "" for f in CANONICAL_FIELDS},
+        "time": {"unit": "ps", "ps_per_cycle": round(DEFAULT_PS_PER_CYCLE, 6)},
+        "event_alias": {},
+        "node_alias": {},
+        "defaults": dict(_DEFAULTS),
+    }
+    json.dump(tmpl, stream, ensure_ascii=False, indent=2)
+    stream.write("\n")
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--in", dest="inp", type=Path, help="ESL-native log")
+    ap.add_argument("--map", type=Path, help="field mapping JSON")
+    ap.add_argument("--out", type=Path, help="canonical CSV to write")
+    ap.add_argument("--template", type=Path, help="write a starter mapping and exit")
+    args = ap.parse_args(argv)
+
+    if args.template:
+        buf = io.StringIO()
+        write_template(buf)
+        args.template.write_text(buf.getvalue(), encoding="utf-8")
+        print(f"[OK] template written to {args.template}")
+        return 0
+
+    if not (args.inp and args.map and args.out):
+        ap.error("--in, --map and --out are required (or use --template)")
+
+    mapping = load_map(args.map)
+    rows = parse_raw(args.inp.read_text(encoding="utf-8"), mapping)
+    events, warns = convert_rows(rows, mapping)
+    write_canonical(events, args.out)
+    print(f"[OK] {len(events)} events -> {args.out}")
+    for w in warns:
+        print(f"[WARN] {w}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,351 @@
+#!/usr/bin/env python3
+"""Unit tests for the Phase-0 calibration tools (stdlib only).
+
+Run: python3 -m unittest discover -s noc-simulator/tools/tests -v
+"""
+
+import io
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import esl_shim  # noqa: E402
+import event_diff  # noqa: E402
+
+HEADER = "cycle,tx_id,event,node_role,channel,addr,bytes,eject_fail"
+
+
+def canon(rows):
+    """rows: list of tuples in canonical column order -> CSV text."""
+    out = [HEADER]
+    for r in rows:
+        out.append(",".join(str(x) for x in r))
+    return "\n".join(out) + "\n"
+
+
+def write(tmp: Path, name: str, text: str) -> Path:
+    p = tmp / name
+    p.write_text(text, encoding="utf-8")
+    return p
+
+
+BASE = [
+    (10, "TX1", "INJECT", "SRC0", "REQ", "0x1000", 64, 0),
+    (30, "TX1", "EJECT", "HA0", "REQ", "0x1000", 64, 0),
+    (42, "TX1", "COMPLETE", "SRC0", "DAT", "0x1000", 64, 0),
+]
+
+
+class TestCanonicalParsing(unittest.TestCase):
+    def test_roundtrip(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = write(Path(d), "a.csv", canon(BASE))
+            ev = event_diff.load_canonical_csv(p)
+        self.assertEqual(len(ev), 3)
+        self.assertEqual(ev[0].cycle, 10)
+        self.assertEqual(ev[0].tx_id, "TX1")
+        self.assertEqual(ev[0].bytes, 64)
+        self.assertEqual(ev[0].occurrence, 0)
+        self.assertEqual(ev[2].event, "COMPLETE")
+
+    def test_rejects_missing_column(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = write(Path(d), "a.csv", "cycle,tx_id,event,node_role,channel,addr,bytes\n1,T,E,N,C,0,1\n")
+            with self.assertRaises(ValueError):
+                event_diff.load_canonical_csv(p)
+
+    def test_rejects_extra_column(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = write(Path(d), "a.csv", HEADER + ",deflections\n" +
+                      "1,T,INJECT,N,C,0,1,0,7\n")
+            with self.assertRaises(ValueError):
+                event_diff.load_canonical_csv(p)
+
+    def test_rejects_non_integer_cycle(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = write(Path(d), "a.csv", HEADER + "\n1.5,T,INJECT,N,C,0,1,0\n")
+            with self.assertRaises(ValueError):
+                event_diff.load_canonical_csv(p)
+
+    def test_rejects_unknown_event(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = write(Path(d), "a.csv", HEADER + "\n1,T,TWIDDLE,N,C,0,1,0\n")
+            with self.assertRaises(ValueError):
+                event_diff.load_canonical_csv(p)
+
+    def test_occurrence_indexes_repeats(self):
+        rows = [
+            (10, "TX1", "ARRIVE", "R0", "REQ", "0x0", 8, 0),
+            (14, "TX1", "ARRIVE", "R1", "REQ", "0x0", 8, 0),
+            (18, "TX1", "ARRIVE", "R2", "REQ", "0x0", 8, 0),
+        ]
+        with tempfile.TemporaryDirectory() as d:
+            p = write(Path(d), "a.csv", canon(rows))
+            ev = event_diff.load_canonical_csv(p)
+        self.assertEqual([e.occurrence for e in ev], [0, 1, 2])
+
+
+class TestDivergence(unittest.TestCase):
+    def diff(self, ref_rows, ext_rows, tol=0):
+        with tempfile.TemporaryDirectory() as d:
+            r = write(Path(d), "r.csv", canon(ref_rows))
+            e = write(Path(d), "e.csv", canon(ext_rows))
+            return event_diff.find_divergences(
+                event_diff.load_canonical_csv(r),
+                event_diff.load_canonical_csv(e),
+                tol)
+
+    def test_identical_passes(self):
+        self.assertEqual(self.diff(BASE, BASE), [])
+
+    def test_cycle_shift(self):
+        ext = [(c, t, v, n, ch, a, b, d) for (c, t, v, n, ch, a, b, d) in BASE]
+        ext[1] = (33, "TX1", "EJECT", "HA0", "REQ", "0x1000", 64, 0)
+        divs = self.diff(BASE, ext)
+        self.assertEqual(len(divs), 1)
+        self.assertEqual(divs[0].kind, "CYCLE_SHIFT")
+        self.assertEqual(divs[0].tx_id, "TX1")
+        self.assertEqual(divs[0].ext_cycle - divs[0].ref_cycle, 3)
+
+    def test_tolerance_absorbs_small_shift(self):
+        ext = list(BASE)
+        ext[1] = (32, "TX1", "EJECT", "HA0", "REQ", "0x1000", 64, 0)
+        self.assertEqual(self.diff(BASE, ext, tol=5), [])
+
+    def test_eject_mismatch(self):
+        ext = list(BASE)
+        ext[2] = (42, "TX1", "COMPLETE", "SRC0", "DAT", "0x1000", 64, 2)
+        divs = self.diff(BASE, ext)
+        self.assertEqual(len(divs), 1)
+        self.assertEqual(divs[0].kind, "EJECT_MISMATCH")
+        self.assertEqual(divs[0].ext_eject, 2)
+
+    def test_missing_and_extra(self):
+        ext = BASE[:2]
+        divs = self.diff(BASE, ext)
+        self.assertEqual([d.kind for d in divs], ["MISSING_IN_EXT"])
+
+        ext2 = BASE + [(99, "TX9", "INJECT", "SRC0", "REQ", "0x0", 64, 0)]
+        divs2 = self.diff(BASE, ext2)
+        self.assertEqual([d.kind for d in divs2], ["EXTRA_IN_EXT"])
+
+    def test_first_divergence_is_earliest_cycle_not_file_order(self):
+        ref = [
+            (10, "TX1", "INJECT", "S", "REQ", "0x0", 8, 0),
+            (50, "TX1", "COMPLETE", "S", "DAT", "0x0", 8, 0),
+            (20, "TX2", "INJECT", "S", "REQ", "0x0", 8, 0),
+        ]
+        ext = [
+            (10, "TX1", "INJECT", "S", "REQ", "0x0", 8, 0),
+            (50, "TX1", "COMPLETE", "S", "DAT", "0x0", 8, 0),
+            (21, "TX2", "INJECT", "S", "REQ", "0x0", 8, 0),
+        ]
+        divs = self.diff(ref, ext)
+        self.assertEqual(len(divs), 1)
+        self.assertEqual(divs[0].tx_id, "TX2")
+        self.assertEqual(divs[0].sort_cycle, 20)
+
+    def test_repeat_events_pair_by_occurrence(self):
+        ref = [
+            (10, "TX1", "ARRIVE", "R0", "REQ", "0x0", 8, 0),
+            (14, "TX1", "ARRIVE", "R1", "REQ", "0x0", 8, 1),
+        ]
+        ext = [
+            (10, "TX1", "ARRIVE", "R0", "REQ", "0x0", 8, 0),
+            (15, "TX1", "ARRIVE", "R1", "REQ", "0x0", 8, 1),
+        ]
+        divs = self.diff(ref, ext)
+        self.assertEqual(len(divs), 1)
+        self.assertEqual(divs[0].occurrence, 1)
+
+
+class TestSanitizer(unittest.TestCase):
+    def test_redacts_code_and_paths(self):
+        text = ("见 acme_router::arbitrate -> 返回;\n"
+                "失败路径 /home/luke/Work/MoonSim/noc-simulator/src/x.cpp\n"
+                "if (credit >= limit) 则放行\n"
+                "内部代号 ZQ7X 出现\n")
+        cleaned, warnings = event_diff.sanitize(text, ["ZQ7X"])
+        for bad in ("::", "->", "/home/", "if (", "ZQ7X"):
+            self.assertNotIn(bad, cleaned)
+        self.assertGreaterEqual(len(warnings), 4)
+        self.assertIn("[REDACTED", cleaned)
+
+    def test_keeps_clean_chinese(self):
+        text = "第 18 拍起外部比内部快 1 拍。"
+        cleaned, warnings = event_diff.sanitize(text, [])
+        self.assertEqual(cleaned.strip(), text.strip())
+        self.assertEqual(warnings, [])
+
+
+class TestReport(unittest.TestCase):
+    def test_report_marks_fail_and_names_probe(self):
+        with tempfile.TemporaryDirectory() as d:
+            r = write(Path(d), "r.csv", canon(BASE))
+            e = write(Path(d), "e.csv", canon(BASE[:2] + [(45, "TX1", "COMPLETE", "SRC0", "DAT", "0x1000", 64, 0)]))
+            ref = event_diff.load_canonical_csv(r)
+            ext = event_diff.load_canonical_csv(e)
+        divs = event_diff.find_divergences(ref, ext)
+        md, warnings = event_diff.build_report("NOC-01", ref, ext, divs, [])
+        self.assertIn("NOC-01", md)
+        self.assertIn("FAIL", md)
+        self.assertIn("首条偏差", md)
+        self.assertIn("CYCLE_SHIFT", md)
+        self.assertEqual(warnings, [])
+
+    def test_cli_exit_codes(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            r = write(d, "r.csv", canon(BASE))
+            e = write(d, "e.csv", canon(BASE))
+            out = d / "report.md"
+            code = event_diff.main(["--probe", "X", "--ref", str(r), "--ext", str(e), "--out", str(out)])
+            self.assertEqual(code, 0)
+            self.assertTrue(out.exists())
+            e2 = write(d, "e2.csv", canon(BASE[:2]))
+            code = event_diff.main(["--probe", "X", "--ref", str(r), "--ext", str(e2),
+                                    "--out", str(d / "r2.md")])
+            self.assertEqual(code, 1)
+
+
+class TestShim(unittest.TestCase):
+    RAW = (
+        "tick,pid,type,comp,port,pa,len,bounce\n"
+        "14000,P7,SEND_REQ,acme_src_0,REQ,0x1000,64,0\n"
+        "42000,P7,BOUNCE,acme_ha_0,REQ,0x1000,64,0\n"
+    )
+
+    MAP = {
+        "format": "csv",
+        "columns": {
+            "cycle": "tick",
+            "tx_id": "pid",
+            "event": "type",
+            "node_role": "comp",
+            "channel": "port",
+            "addr": "pa",
+            "bytes": "len",
+            "eject_fail": "bounce",
+        },
+        "time": {"unit": "ps", "ps_per_cycle": 1000},
+        "event_alias": {"SEND_REQ": "INJECT", "BOUNCE": "EJECT"},
+        "node_alias": {"acme_src_0": "SRC0", "acme_ha_0": "HA0"},
+        "defaults": {},
+    }
+
+    def test_converts_and_converts_time(self):
+        rows = esl_shim.parse_raw(self.RAW, self.MAP)
+        evs, warns = esl_shim.convert_rows(rows, self.MAP)
+        self.assertEqual([e["cycle"] for e in evs], [14, 42])
+        self.assertEqual([e["event"] for e in evs], ["INJECT", "EJECT"])
+        self.assertEqual([e["node_role"] for e in evs], ["SRC0", "HA0"])
+        self.assertEqual(evs[0]["bytes"], 64)
+        self.assertEqual(warns, [])
+
+    def test_ns_unit_rounding(self):
+        m = dict(self.MAP)
+        m["time"] = {"unit": "ns", "ps_per_cycle": 1000}
+        raw = "tick,pid,type,comp,port,pa,len,bounce\n1.5,P,SEND_REQ,c,REQ,0,64,0\n"
+        evs, _ = esl_shim.convert_rows(esl_shim.parse_raw(raw, m), m)
+        self.assertEqual(evs[0]["cycle"], 2)  # 1.5 -> round half up
+
+    def test_rejects_unknown_event(self):
+        raw = "tick,pid,type,comp,port,pa,len,bounce\n10,P,MYSTERY,c,REQ,0,64,0\n"
+        with self.assertRaises(ValueError):
+            esl_shim.convert_rows(esl_shim.parse_raw(raw, self.MAP), self.MAP)
+
+    def test_defaults_fill_missing_columns(self):
+        m = json.loads(json.dumps(self.MAP))
+        del m["columns"]["eject_fail"]
+        m["defaults"] = {"eject_fail": 0}
+        rows = esl_shim.parse_raw(self.RAW, m)
+        evs, _ = esl_shim.convert_rows(rows, m)
+        self.assertEqual(evs[0]["eject_fail"], 0)
+
+    def test_writes_canonical_csv(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            raw = write(d, "raw.csv", self.RAW)
+            mpath = d / "map.json"
+            mpath.write_text(json.dumps(self.MAP), encoding="utf-8")
+            out = d / "canon.csv"
+            code = esl_shim.main(["--in", str(raw), "--map", str(mpath), "--out", str(out)])
+            self.assertEqual(code, 0)
+            text = out.read_text(encoding="utf-8")
+            self.assertTrue(text.startswith(event_diff.CANONICAL_HEADER))
+            evs = event_diff.load_canonical_csv(out)
+            self.assertEqual(len(evs), 2)
+
+    def test_template_is_loadable(self):
+        buf = io.StringIO()
+        esl_shim.write_template(buf)
+        tmpl = json.loads(buf.getvalue())
+        self.assertEqual(set(tmpl["columns"]), set(event_diff.CANONICAL_FIELDS))
+
+
+class TestFlitConverter(unittest.TestCase):
+    HEADER = "time_ns,die,ring,channel,kind,size_bytes,txnid,flitid,addr,bridge"
+    ROWS = [
+        "3.0,1,0,REQ,DEV_IN,64,77,0,0x1000,5",
+        "3.4,1,0,REQ,flit_in,64,77,0,0x1000,5",
+        "4.2,1,0,REQ,flit_ejt,64,77,0,0x1000,6",
+        "9.0,1,1,DAT,DEV_IN,64,78,3,0x2000,",
+    ]
+
+    def rows(self, text=None):
+        import csv as _csv
+        import io as _io
+        text = text if text is not None else "\n".join([self.HEADER] + self.ROWS) + "\n"
+        return list(_csv.DictReader(_io.StringIO(text)))
+
+    def test_maps_kind_txn_and_node(self):
+        import flit_to_canonical
+        evs = flit_to_canonical.convert(self.rows(), ghz=2.8)
+        self.assertEqual([e["event"] for e in evs], ["INJECT", "ARRIVE", "EJECT", "INJECT"])
+        self.assertEqual([e["tx_id"] for e in evs], ["t77_f0", "t77_f0", "t77_f0", "t78_f3"])
+        self.assertEqual(evs[0]["node_role"], "d1_r0_b5")
+        self.assertEqual(evs[3]["node_role"], "d1_r1")
+        self.assertEqual(evs[0]["cycle"], round(3.0 * 2.8))
+
+    def test_window_filter(self):
+        import flit_to_canonical
+        evs = flit_to_canonical.convert(self.rows(), ghz=2.8, window_ns=(3.0, 4.0))
+        self.assertEqual(len(evs), 2)
+
+    def test_unknown_kind_rejected(self):
+        import flit_to_canonical
+        text = "\n".join([self.HEADER, "1.0,0,0,REQ,MY_KIND,64,1,0,0x0,1"]) + "\n"
+        with self.assertRaises(ValueError):
+            flit_to_canonical.convert(self.rows(text), ghz=2.8)
+
+
+class TestEndToEnd(unittest.TestCase):
+    def test_shim_to_diff_pass(self):
+        raw_a = "tick,pid,type,comp,port,pa,len\n10000,P1,SEND_REQ,src_0,REQ,0x40,64\n30000,P1,DONE,src_0,DAT,0x40,64\n"
+        raw_b = raw_a
+        m = {
+            "format": "csv",
+            "columns": {"cycle": "tick", "tx_id": "pid", "event": "type",
+                        "node_role": "comp", "channel": "port", "addr": "pa",
+                        "bytes": "len"},
+            "time": {"unit": "ps", "ps_per_cycle": 1000},
+            "event_alias": {"SEND_REQ": "INJECT", "DONE": "COMPLETE"},
+            "defaults": {"eject_fail": 0},
+        }
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            evs_a, _ = esl_shim.convert_rows(esl_shim.parse_raw(raw_a, m), m)
+            evs_b, _ = esl_shim.convert_rows(esl_shim.parse_raw(raw_b, m), m)
+            pa = esl_shim.write_canonical(evs_a, d / "a.csv")
+            pb = esl_shim.write_canonical(evs_b, d / "b.csv")
+            a = event_diff.load_canonical_csv(pa)
+            b = event_diff.load_canonical_csv(pb)
+        self.assertEqual(event_diff.find_divergences(a, b), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

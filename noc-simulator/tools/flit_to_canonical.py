@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""Convert MoonSim's fabric flit trace into the canonical event CSV.
+
+Reads `flit.csv` written by fabric::FlitTrace (see
+noc-simulator/include/fabric/FlitTrace.h) and maps it onto the eight canonical fields so
+event_diff.py can compare it against an ESL-side log normalised by esl_shim.py.
+
+Only the fields that exist in the trace are produced. `eject_fail` is emitted as 0 until
+the ring trace carries an eject-failure column; a probe that depends on deflection counts
+must not use this converter as evidence.
+
+Stdlib only.
+"""
+
+import argparse
+import csv
+import sys
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Sequence
+
+from event_diff import CANONICAL_FIELDS
+from esl_shim import write_canonical
+
+# flit.csv `kind` -> canonical event
+DEFAULT_KIND_MAP = {
+    "DEV_IN": "INJECT",
+    "flit_in": "ARRIVE",
+    "flit_ejt": "EJECT",
+    "rbrg": "RETRY",
+    "rbrg_idx": "RETRY",
+}
+
+
+def _node_role(row: Dict[str, str]) -> str:
+    die = row.get("die", "").strip()
+    ring = row.get("ring", "").strip()
+    bridge = row.get("bridge", "").strip()
+    parts = [f"d{die}" if die else "d?", f"r{ring}" if ring else "r?"]
+    if bridge:
+        parts.append(f"b{bridge}")
+    return "_".join(parts)
+
+
+def _tx_id(row: Dict[str, str]) -> str:
+    txn = row.get("txnid", "").strip() or "0"
+    flit = row.get("flitid", "").strip()
+    return f"t{txn}_f{flit}" if flit else f"t{txn}"
+
+
+def convert(
+    rows: Sequence[Dict[str, str]],
+    ghz: float = 2.8,
+    kind_map: Optional[Dict[str, str]] = None,
+    window_ns: Optional[tuple] = None,
+) -> List[Dict[str, Any]]:
+    kmap = dict(DEFAULT_KIND_MAP)
+    if kind_map:
+        kmap.update(kind_map)
+    unknown = set()
+    out: List[Dict[str, Any]] = []
+    for row in rows:
+        try:
+            t_ns = float(row["time_ns"])
+        except (KeyError, ValueError) as exc:
+            raise ValueError(f"flit trace row missing time_ns: {row!r}") from exc
+        if window_ns and not (window_ns[0] <= t_ns < window_ns[1]):
+            continue
+        kind = row.get("kind", "").strip()
+        event = kmap.get(kind)
+        if event is None:
+            unknown.add(kind)
+            continue
+        out.append(
+            {
+                "cycle": int(t_ns * ghz + 0.5),
+                "tx_id": _tx_id(row),
+                "event": event,
+                "node_role": _node_role(row),
+                "channel": (row.get("channel", "") or "NA").strip().upper(),
+                "addr": (row.get("addr", "") or "0").strip(),
+                "bytes": int(row.get("size_bytes") or 0),
+                "eject_fail": 0,
+            }
+        )
+    if unknown:
+        raise ValueError(
+            f"unknown flit kind(s): {sorted(unknown)}; extend --kind-map"
+        )
+    out.sort(key=lambda e: e["cycle"])
+    return out
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--trace-dir", type=Path, required=True, help="directory holding flit.csv")
+    ap.add_argument("--file", default="flit.csv")
+    ap.add_argument("--ghz", type=float, default=2.8, help="cycles per ns (default 2.8)")
+    ap.add_argument("--window-ns", default=None, help="t0:t1 half-open window in ns")
+    ap.add_argument("--out", type=Path, required=True)
+    args = ap.parse_args(argv)
+
+    path = args.trace_dir / args.file
+    with path.open("r", encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+    window = None
+    if args.window_ns:
+        lo, hi = args.window_ns.split(":")
+        window = (float(lo), float(hi))
+    events = convert(rows, args.ghz, None, window)
+    write_canonical(events, args.out)
+    print(f"[OK] {len(events)} events from {path} -> {args.out}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
