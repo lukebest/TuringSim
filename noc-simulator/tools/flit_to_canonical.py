@@ -57,6 +57,7 @@ def convert(
     if kind_map:
         kmap.update(kind_map)
     unknown = set()
+    addr_by_tx: Dict[str, str] = {}
     out: List[Dict[str, Any]] = []
     for row in rows:
         try:
@@ -70,6 +71,21 @@ def convert(
         if event is None:
             unknown.add(kind)
             continue
+
+        raw_addr = (row.get("addr", "") or "").strip()
+        has_addr = raw_addr not in ("", "0", "0x0")
+        txn = row.get("txnid", "").strip()
+        if has_addr:
+            addr_by_tx[txn] = raw_addr
+        # The trace only carries addr on the DEV_IN row; later hops of the same
+        # transaction inherit it, otherwise address-keyed pairing cannot see them.
+        addr = raw_addr if has_addr else addr_by_tx.get(txn, "0")
+
+        # DEV_IN on a bridge bound to an HA id is the request *arriving at memory*,
+        # not being injected at the source. Pair that with the HHA-side RXREQ.
+        if kind == "DEV_IN" and (row.get("ha_id", "") or "").strip():
+            event = "ARRIVE"
+
         out.append(
             {
                 "cycle": int(t_ns * ghz + 0.5),
@@ -77,7 +93,7 @@ def convert(
                 "event": event,
                 "node_role": _node_role(row),
                 "channel": (row.get("channel", "") or "NA").strip().upper(),
-                "addr": (row.get("addr", "") or "0").strip(),
+                "addr": addr,
                 "bytes": int(row.get("size_bytes") or 0),
                 "eject_fail": 0,
             }

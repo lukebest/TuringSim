@@ -438,6 +438,51 @@ class TestRealHhaSample(unittest.TestCase):
         self.assertLess(len(kept), len(evs))
 
 
+class TestFlitAddressAndArrival(unittest.TestCase):
+    """Two facts learned from a real single-transaction run."""
+
+    HEADER = "time_ns,die,ring,channel,kind,size_bytes,txnid,flitid,addr,bridge,ha_id"
+    ROWS = [
+        "1.0,0,0,REQ,DEV_IN,64,9,0,0xABC,br,",     # injected at the source NI
+        "2.0,0,0,REQ,flit_in,0,9,0,0x0,,",         # later hop, addr omitted by the trace
+        "3.0,0,0,REQ,DEV_IN,64,9,0,0xABC,br,63",   # arrives at HHA 63
+    ]
+
+    def rows(self):
+        import csv as _csv
+        import io as _io
+        text = "\n".join([self.HEADER] + self.ROWS) + "\n"
+        return list(_csv.DictReader(_io.StringIO(text)))
+
+    def test_dev_in_at_ha_is_arrival_not_injection(self):
+        import flit_to_canonical
+        evs = flit_to_canonical.convert(self.rows(), ghz=1.0)
+        self.assertEqual([e["event"] for e in evs], ["INJECT", "ARRIVE", "ARRIVE"])
+
+    def test_address_is_carried_to_later_hops(self):
+        import flit_to_canonical
+        evs = flit_to_canonical.convert(self.rows(), ghz=1.0)
+        self.assertEqual([e["addr"] for e in evs], ["0xABC", "0xABC", "0xABC"])
+
+
+class TestAlign(unittest.TestCase):
+    def test_rebases_each_log_to_zero(self):
+        evs = [event_diff.Event(100, "A", "INJECT", "N", "REQ", "0x1", 8, 0),
+               event_diff.Event(130, "A", "ARRIVE", "N", "REQ", "0x1", 8, 0)]
+        out = event_diff.align_to_first(evs)
+        self.assertEqual([e.cycle for e in out], [0, 30])
+
+    def test_align_makes_independent_origins_comparable(self):
+        ref = [event_diff.Event(5000, "A", "INJECT", "N", "REQ", "0x1", 8, 0),
+               event_diff.Event(5040, "A", "ARRIVE", "N", "REQ", "0x1", 8, 0)]
+        ext = [event_diff.Event(7, "A", "INJECT", "N", "REQ", "0x1", 8, 0),
+               event_diff.Event(47, "A", "ARRIVE", "N", "REQ", "0x1", 8, 0)]
+        self.assertNotEqual(event_diff.find_divergences(ref, ext), [])
+        self.assertEqual(
+            event_diff.find_divergences(event_diff.align_to_first(ref),
+                                        event_diff.align_to_first(ext)), [])
+
+
 class TestEndToEnd(unittest.TestCase):
     def test_shim_to_diff_pass(self):
         raw_a = "tick,pid,type,comp,port,pa,len\n10000,P1,SEND_REQ,src_0,REQ,0x40,64\n30000,P1,DONE,src_0,DAT,0x40,64\n"

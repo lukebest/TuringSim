@@ -170,6 +170,23 @@ def index_events(events: Sequence[Event], mode: str = "tx_id") -> Dict[Key, Even
     return out
 
 
+def align_to_first(events: Sequence[Event]) -> List[Event]:
+    """Rebase each log so its earliest event sits at cycle 0.
+
+    Two simulators started independently do not share a time origin, so absolute cycles
+    are not comparable across them; only within-log deltas are.
+    """
+    if not events:
+        return []
+    base = min(e.cycle for e in events)
+    out = []
+    for e in events:
+        out.append(Event(e.cycle - base, e.tx_id, e.event, e.node_role, e.channel,
+                         e.addr, e.bytes, e.eject_fail, e.occurrence))
+    out.sort(key=lambda e: e.cycle)
+    return out
+
+
 def find_divergences(
     ref: Sequence[Event], ext: Sequence[Event], tol: int = 0, key: str = "tx_id"
 ) -> List[Divergence]:
@@ -469,6 +486,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--tol", type=int, default=0, help="allowed cycle tolerance (default 0)")
     ap.add_argument("--key", choices=("tx_id", "addr"), default="tx_id",
                     help="pairing key: local transaction id, or stimulus address+channel")
+    ap.add_argument("--align", choices=("none", "first"), default="none",
+                    help="rebase each log to its first event (cross-simulator runs do not "
+                         "share a time origin)")
     ap.add_argument("--forbidden", action="append", default=[],
                     help="extra term to redact (repeatable)")
     ap.add_argument("--forbidden-file", type=Path,
@@ -491,6 +511,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     ref = load_canonical_csv(ref_p)
     ext = load_canonical_csv(ext_p)
+    if args.align == "first":
+        ref = align_to_first(ref)
+        ext = align_to_first(ext)
     divs = find_divergences(ref, ext, args.tol, args.key)
     md, warns = build_report(args.probe, ref, ext, divs, forbidden)
     args.out.parent.mkdir(parents=True, exist_ok=True)
