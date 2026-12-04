@@ -428,14 +428,22 @@ class TestRealHhaSample(unittest.TestCase):
                          sorted(e["cycle"] for e in evs))
 
     @unittest.skipUnless(SAMPLE.exists() and MAP.exists(), "HHA sample not present")
-    def test_addr_mode_keeps_only_addressable_events(self):
+    def test_noise_lines_are_dropped(self):
+        """require=[addr,channel] must keep only real request-path events.
+
+        Before the anchored rules, the same sample produced 74 rows of which 50 had
+        bytes=1 and 11 had channel=NA — those were detail blobs, not events.
+        """
         import esl_shim
         m = esl_shim.load_map(self.MAP)
-        rows = esl_shim.parse_raw(self.SAMPLE.read_text(encoding="utf-8"), m, "HHA63")
+        text = self.SAMPLE.read_text(encoding="utf-8")
+        rows = esl_shim.parse_raw(text, m, "HHA63")
         evs, _ = esl_shim.convert_rows(rows, m)
-        kept = [e for e in evs if e["addr"] not in ("", "0")]
-        self.assertGreater(len(kept), 0)
-        self.assertLess(len(kept), len(evs))
+        raw_lines = sum(1 for ln in text.splitlines() if ln.strip())
+        self.assertLess(len(evs), raw_lines // 4)
+        self.assertTrue(all(e["addr"] not in ("", "0", "0x0") for e in evs))
+        self.assertTrue(all(e["channel"] in ("REQ", "RSP", "SNP", "DAT") for e in evs))
+        self.assertTrue(all(e["bytes"] == 64 for e in evs))
 
 
 class TestFlitAddressAndArrival(unittest.TestCase):

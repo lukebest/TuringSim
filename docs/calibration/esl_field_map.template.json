@@ -18,30 +18,23 @@
     "bytes": { "regex": "\\bsize[=:]\\s*(0x[0-9a-fA-F]+)" }
   },
   "event_rules": [
-    { "contains": "RECV PGRANT", "event": "RETRY" },
-    { "contains": "RESEND ready", "event": "RETRY" },
+    { "regex": "no credit|txdat limit", "event": "BLOCK" },
+    { "regex": "RECV PGRANT|RESEND ready", "event": "RETRY" },
+    { "regex": "WR CMD COMPLETE|req complete\\(pre-release\\)|recv chi rsp of Comp", "event": "COMPLETE" },
 
-    { "contains": "WR CMD COMPLETE", "event": "COMPLETE" },
-    { "contains": "recv chi rsp of Comp", "event": "COMPLETE" },
-    { "contains": "req complete(pre-release)", "event": "COMPLETE" },
+    { "regex": "\\[TOP RXREQ", "event": "ARRIVE" },
+    { "regex": "\\[TOP RXSNP", "event": "ARRIVE" },
+    { "regex": "\\[TOP RXRSP", "event": "ARRIVE" },
+    { "regex": "\\[TOP RXDAT", "event": "ARRIVE" },
+    { "regex": "\\[RX MEM (RSP|DAT)", "event": "ARRIVE" },
 
-    { "contains": "txdat limit", "event": "BLOCK" },
-    { "contains": "no credit", "event": "BLOCK" },
-
-    { "contains": "TOP TXREQ", "event": "INJECT" },
-    { "contains": "TOP TXSNP", "event": "INJECT" },
-    { "contains": "TOP TXRSP", "event": "INJECT" },
-    { "contains": "TOP TXDAT", "event": "INJECT" },
-    { "contains": "DDR_INTF TX CMD SUCC", "event": "INJECT" },
-    { "contains": "DDR_INTF", "event": "ARRIVE" },
-
-    { "contains": "TOP RXREQ", "event": "ARRIVE" },
-    { "contains": "TOP RXSNP", "event": "ARRIVE" },
-    { "contains": "TOP RXRSP", "event": "ARRIVE" },
-    { "contains": "TOP RXDAT", "event": "ARRIVE" },
-    { "contains": "RX MEM RSP", "event": "ARRIVE" },
-    { "contains": "RX MEM DAT", "event": "ARRIVE" }
+    { "regex": "\\[TOP TXREQ", "event": "INJECT" },
+    { "regex": "\\[TOP TXSNP", "event": "INJECT" },
+    { "regex": "\\[TOP TXRSP", "event": "INJECT" },
+    { "regex": "\\[TOP TXDAT", "event": "INJECT" },
+    { "regex": "DDR_INTF SCH\\[\\d+\\]\\[\\d+\\] TX CMD SUCC", "event": "INJECT" }
   ],
+  "require": ["addr", "channel"],
   "time": { "unit": "ns", "ps_per_cycle": 555.556 },
   "transforms": { "bytes": "pow2" },
   "node_alias": {},
