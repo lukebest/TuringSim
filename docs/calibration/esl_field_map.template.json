@@ -1,9 +1,10 @@
 {
   "_notes": [
     "由内部弱 agent 填写的能力侦察表 C 段直接生成。事件值域映射已按表填好，不要再改。",
-    "唯一未定的是每行的具体排版：fields 里的 regex 是按字段名猜的，必须用一段真实日志核对后再定稿。",
-    "核对方法：带出 20 行原始样本（<1MB）与总行数，逐条确认每个 regex 命中的是预期字段。",
-    "确认后不要带出本文件的最终版本；只带出 esl_shim.py 生成的 canonical CSV 前 20 行与总行数。"
+    "【已核实为错】tx_id 不能映射到 task：样本里 task 的值是 period，即 dump 任务名，不是事务号。",
+    "【已核实】tx_id / node_role / addr / bytes 的正则都未在真实逐事务日志上验证过——样本 HA_*_state.txt 是周期性状态快照，不含任何事件行。",
+    "事件串（TOP RXREQ / DDR_INTF TX CMD SUCC / RECV PGRANT 等）在 state dump 中命中数为 0，说明它们来自另一份日志文件。",
+    "在拿到含事件行的日志之前，本文件不可用于生产。带出 20 行真实事件行后逐个核对正则。"
   ],
   "format": "text",
   "fields": {

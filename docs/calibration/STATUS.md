@@ -38,13 +38,25 @@
 | 一.1 | L2Buffer 物理 bank 数 8 vs 16 | 外部按 16 实现 | stride 扫描拐点 | OPEN |
 | 一.2 | `bank_frequency_ratio=3` 语义 | 外部按 3 拍 busy | 单 bank 背靠背读延迟 | OPEN |
 | 一.3 | 单 DMC 带宽 38.4 vs 307.2 GB/s | 外部按 38.4 | 全 miss 峰值带宽 | OPEN |
-| 一.4 | HHA 频率 1.8 vs 2.2 GHz | 外部按 1.8 | 跨频边界单包延迟 | OPEN |
+| 一.4 | HHA 频率 1.8 vs 2.2 GHz | 外部按 1.8 | 内部日志自报 `current time : 1000` 对应 554.6 ns | **MEASURED：1.8 GHz（1.803）** |
 | 一.5 | 拓扑规模 60/96 vs 120/188 HA | 外部 12top/188 HA 表 + 96 HA 配置 | **必须先定死** | OPEN |
 | 一.6 | HHA pipe 公式 / COC·3DIO 选路 | 两套公式并存 | 地址位翻转 → 端口映射 | OPEN |
 | 一.7 | COC 同 line 跨 sector 写合并 | 外部只做子集合并 | 相邻 sector 写延迟 | OPEN |
 | 二.1–二.7 | 分模块参数 | — | 见 `open_questions.md` | OPEN |
 
-## Phase 2 · Tier 1 探针（0 拍）
+### 已由 state dump 自证（`HA_0_0_0_0_state.txt`，4596 行/次）
+
+| 参数 | 证据 | 与外部实现的关系 |
+| --- | --- | --- |
+| HHA 频率 1.8 GHz | `current time : 1000` ↔ 554.6 ns | 外部已按 1.8 实现 → 一致 |
+| Lock table 容量 = 192 | `ltab_0 entry size` 直方图 0..192 | 外部 `p_lock_table_capacity=192` → 一致 |
+| Data buffer = 256 | `datbuf_0` 两个子队列直方图均 0..256 | 外部 `p_datbuf_size=256` → 一致 |
+| Protocol queue subPq_0 = 88 | `protocolq_0 subPq_0` 直方图 0..88 | 外部 `p_protocol_que_depth=88` → 一致 |
+| Protocol queue subPq_1 = 16 | `protocolq_0 subPq_1` 直方图 0..16 | **外部没有这个参数**，需补 |
+| 每 HA 的 CHI 端口 = 5 | `ChiPort[0]`..`ChiPort[4]` | 文档与外部按 4 端口实现 → **冲突，待确认** |
+| MATA 内存 bank = 4 | `MATA req mem state` 的 `BANK0..BANK3` | 与 L2Buffer 8/16 bank 不是同一层，关系待确认 |
+
+
 
 | 探针 | 内容 | 轮次 | 结果 | 负向测试 |
 | --- | --- | --- | --- | --- |
