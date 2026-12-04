@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cstdio>
 #include <unordered_map>
 
 namespace srcfc_dfw {
@@ -57,6 +58,18 @@ struct Params {
     uint32_t lsize = 0;          // >0 => reads with beats >= lsize on an unconfirmed group use 3DIO window
     uint32_t l15_open = 0;       // >0: a confirmed L1.5 group admits reads of at most this many beats
                                  // past lwin/lpool; larger reads stay windowed. 0: everything windowed
+    uint32_t lat_target = 0;     // >0: the shared read pool starts at pool_max and shrinks one pool_step
+                                 // per pool_int completions while those stay at least as fast as the best seen.
+                                 // The first slower interval reopens the last step and holds. 0: the pool stays
+                                 // at pool
+    uint32_t pool_max = 0;       // where the pool starts, and its ceiling. 0: it stays at pool
+    uint32_t pool_floor = 0;     // the probe stops here instead of at pool. 0: it can fall to pool
+    uint32_t pool_grow = 0;      // beats restored per interval once the rate is lost. 0: same as pool_step
+    uint32_t pool_step = 16;     // beats added or removed per control interval
+    uint32_t pool_int = 256;     // control interval, in completed reads or writes
+    uint32_t wlat_target = 0;    // >0: steer the shared write ceiling the same way, from completed writes,
+                                 // clamped to [wtot, wtot_max]. 0: writes stay at wtot
+    uint32_t wtot_max = 0;       // where that ceiling starts. 0: writes stay at wtot
 };
 
 inline uint32_t level_of(const Params& p, uint32_t owed_beats) {
@@ -105,6 +118,9 @@ class DfwCore {
         *this = DfwCore();
         p_ = p;
         mark_.fill(p.mark_reset_l15);
+        pool_cap_ = p.lat_target && p.pool_max > p.pool ? p.pool_max : p.pool;
+        pool_floor_ = p.pool_floor > p.pool && p.pool_floor < pool_cap_ ? p.pool_floor : p.pool;
+        wtot_cap_ = p.wlat_target && p.wtot_max > p.wtot ? p.wtot_max : p.wtot;
     }
     const Params& params() const { return p_; }
 
@@ -175,7 +191,7 @@ class DfwCore {
         }
         const uint32_t n = rd_[link];
         const uint32_t take = excess(n + w, p_.priv) - excess(n, p_.priv);
-        return n + w <= p_.priv || (rd_pool_ + take <= p_.pool && gate_open(link));
+        return n + w <= p_.priv || (rd_pool_ + take <= pool_cap_ && gate_open(link));
     }
     // ② the read really left the requester. Returns the window it entered; store it with the txn.
     Kind on_issue_read(uint32_t link, uint32_t beats) {
@@ -223,8 +239,14 @@ class DfwCore {
     // ② admission test for one write to `link` carrying `beats` data beats. No side effect.
     bool can_issue_write(uint32_t link, uint32_t beats) const {
         if (!p_.wwin || wr_[link] < p_.wwin) return true;
-        if (p_.wbusy && wq_ > p_.wbusy) return false;
-        return p_.wtot && wsum_ + weight(Kind::Write, beats) <= p_.wtot;
+        // The unsent-data limit only earns its place on a core that is writing and nothing else.
+        // While reads are in flight the same limit cuts a mixed burst short: g02's writes alternate
+        // over all 8 links, so every one of them is borrowing by the middle of the burst, and holding
+        // them turns the slowest block over.
+        uint32_t reads = 0;
+        for (uint32_t l = 0; l < kLinks; ++l) reads += rd_[l] + l15_[l];
+        if (p_.wbusy && wq_ > p_.wbusy && reads == 0) return false;
+        return wtot_cap_ && wsum_ + weight(Kind::Write, beats) <= wtot_cap_;
     }
     // ② the write REQ really left; unless wq_at_dbid, its `beats` data beats are now waiting to be sent.
     void on_issue_write(uint32_t link, uint32_t beats) {
@@ -274,7 +296,9 @@ class DfwCore {
             lp += excess(l15_[l], p_.lwin);
             ws += wr_[l];
         }
-        return rp == rd_pool_ && rd_pool_ <= p_.pool && lp == l15_pool_ && ws == wsum_;
+        // The pool may pass its ceiling: the ceiling only limits new borrows, and beats already
+        // borrowed stay counted until they complete after the ceiling steps back down.
+        return rp == rd_pool_ && lp == l15_pool_ && ws == wsum_;
     }
 
     uint64_t total_residual() const {
@@ -296,6 +320,64 @@ class DfwCore {
     uint64_t prescaler() const { return prescaler_; }
     uint32_t level(uint32_t link) const { return cb_lv_[link]; }
     uint32_t hold(uint32_t link) const { return hold_[link]; }
+    uint32_t pool_cap() const { return pool_cap_; }
+    uint32_t wtot_cap() const { return wtot_cap_; }
+    // One completed write, with the requester cycles it took. The ceiling starts open and probes
+    // downward: it keeps a step only while completions stay at least as fast, and the first step that
+    // slows them reopens it and holds it there. A link whose window the core is actually using is
+    // therefore left alone; one whose window was only adding queue is pulled back.
+    void on_write_latency(uint32_t core_cycles) {
+        if (!p_.wlat_target || !p_.wtot_max || p_.wtot_max <= p_.wtot) return;
+        steer(core_cycles, wlat_sum_, wlat_n_, wlat_prev_, wlat_primed_, wlat_hold_, wtot_cap_, p_.wtot, p_.wtot_max, p_.wlat_target, false);
+    }
+
+
+
+    // One completed read, with the requester cycles it took. See on_write_latency.
+    void on_read_latency(uint32_t core_cycles) {
+        if (!p_.lat_target || !p_.pool_max || p_.pool_max <= p_.pool) return;
+        steer(core_cycles, lat_sum_, lat_n_, lat_prev_, lat_primed_, lat_hold_, pool_cap_, pool_floor_, p_.pool_max, p_.lat_target, true);
+    }
+
+   private:
+    void recompute_rd_pool() {
+        uint32_t rp = 0;
+        for (uint32_t l = 0; l < kLinks; ++l) rp += excess(rd_[l], p_.priv);
+        rd_pool_ = rp;
+    }
+
+    // Move one shared ceiling by the completion rate of the last interval. The ceiling only ever
+    // shrinks while that rate holds, so the search stops at the smallest window that still
+    // completes as fast. lat_target is how many intervals the ceiling stays put after a step that
+    // lost rate, long enough for the requests already in flight to drain before it tries again.
+    // ceilingRef: judge against the fastest interval observed while the ceiling was fully open,
+    // and only refresh that reference while it stays open. A reference that follows the previous
+    // interval tracks a slowdown the ceiling itself is causing and so never pulls back.
+    void steer(uint32_t core_cycles, uint64_t &sum, uint32_t &n, uint64_t &prev, bool &primed, uint32_t &hold,
+               uint32_t &cap, uint32_t floor, uint32_t ceiling, uint32_t holdFor, bool ceilingRef) {
+        // The makespan is the slowest block, so the interval is judged by its slowest completion.
+        // Judging by the sum keeps a window that speeds the average while stretching that tail.
+        if (core_cycles > sum) sum = core_cycles;
+        if (++n < p_.pool_int) return;
+        const uint32_t step = p_.pool_step ? p_.pool_step : 1;
+        if (!primed) {
+            prev = std::max<uint64_t>(1, sum);
+            primed = true;
+        } else if (hold) {
+            --hold;
+            prev = std::max<uint64_t>(1, sum);
+        } else if (sum <= prev) {
+            prev = std::max<uint64_t>(1, sum);
+            cap = cap > floor + step ? cap - step : floor;
+        } else {
+            cap = cap + step <= ceiling ? cap + step : ceiling;
+            hold = holdFor;
+            prev = 0;
+        }
+        sum = 0;
+        n = 0;
+    }
+   public:
 
    private:
     static uint32_t excess(uint32_t n, uint32_t win) { return n > win ? n - win : 0; }
@@ -304,6 +386,19 @@ class DfwCore {
     Params p_{};
     uint64_t prescaler_ = 0;
     uint32_t rd_pool_ = 0, l15_pool_ = 0, wsum_ = 0, wq_ = 0;
+    uint32_t pool_cap_ = 0;
+    uint32_t pool_floor_ = 0;
+    uint32_t lat_n_ = 0;
+    uint64_t lat_sum_ = 0;
+    uint64_t lat_prev_ = 0;
+    bool lat_primed_ = false;
+    uint32_t lat_hold_ = 0;
+    uint32_t wtot_cap_ = 0;
+    uint32_t wlat_n_ = 0;
+    uint64_t wlat_sum_ = 0;
+    uint64_t wlat_prev_ = 0;
+    bool wlat_primed_ = false;
+    uint32_t wlat_hold_ = 0;
     std::array<uint32_t, kLinks> rd_{}, l15_{}, wr_{};
     std::array<bool, kLinks> mark_{};
     std::array<bool, kLinks> confirmed_{};

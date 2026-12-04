@@ -63,7 +63,11 @@ class Biu {
     // srcfc_dfw hooks (inactive unless configureDfw enables params.enabled).
     void configureDfw(const srcfc_dfw::Params &p, ICoreNode::LinkGroupFn linkGroupFn);
     bool dfwEnabled() const { return dfwParams_.enabled; }
-    void dfwTick(fabric::Cycle cycle, fabric::Tick now);
+    void dfwService(fabric::Tick now);
+    // Admit queued reads and writes now, without the per-cycle state machine. A tile's stores are
+    // queued after the reads of the same step were already served, so the writes must be admitted
+    // in that same step or the reads leave ahead of them.
+    void dfwIssue(fabric::Tick now);
     void onWriteBeatAcceptedByPort() { pendingWriteBeatsSent_++; }
     void resetDfwCounters();
     DfwCoreStats dfwStats() const;
@@ -84,6 +88,7 @@ class Biu {
     std::size_t selectChannel(std::uint64_t addr);
     fabric::TxnPtr request(std::uint64_t tag, const Inflight &f, std::uint16_t opcode) const;
     std::uint64_t emitRead(const MemOp &op, int units, fabric::Tick now);
+    void noteIssue(fabric::Tick now, bool isRead);
     std::uint64_t emitWrite(const MemOp &op, fabric::Tick now, bool countStb);
     void issueDfwReads(fabric::Tick now);
     void issueDfwWrites(fabric::Tick now);
@@ -111,6 +116,10 @@ class Biu {
     srcfc_dfw::TxnTable dfwTxn_;
     DfwCoreStats dfwStats_;
     std::uint64_t pendingWriteBeatsSent_ = 0;
+    fabric::Tick dfwEdgeTick_ = 0;
+    fabric::Cycle dfwCycle_ = 0;
+    fabric::Tick lastIssueTick_ = 0; // diagnostic: gap between issues, see DfwCoreStats::issueGapHist
+    std::uint8_t lastIssueWasRead_ = 2; // 2 = none yet
 };
 
 } // namespace coresim

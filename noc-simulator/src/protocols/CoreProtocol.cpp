@@ -10,6 +10,7 @@
 #include "memsim/api/CocNodeIf.h"
 #include "memsim/api/HaNodeIf.h"
 #include "memsim/api/Interleave.h"
+#include <cstdio>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -130,6 +131,14 @@ srcfc_dfw::Params CoreWorkloadSpec::dfwParams(double coreGHz) const {
         else if (k == "ltmode") p.ltmode = parseU32(k, v);
         else if (k == "lsize") p.lsize = parseU32(k, v);
         else if (k == "l15open") p.l15_open = parseU32(k, v);
+        else if (k == "lt") p.lat_target = parseU32(k, v);
+        else if (k == "px") p.pool_max = parseU32(k, v);
+        else if (k == "pf") p.pool_floor = parseU32(k, v);
+        else if (k == "pg") p.pool_grow = parseU32(k, v);
+        else if (k == "ps") p.pool_step = parseU32(k, v);
+        else if (k == "pi") p.pool_int = std::max<std::uint32_t>(1, parseU32(k, v));
+        else if (k == "wt") p.wlat_target = parseU32(k, v);
+        else if (k == "wx") p.wtot_max = parseU32(k, v);
         else if (k == "lookahead") p.lookahead = std::max<std::uint32_t>(1, parseU32(k, v));
         else throw std::runtime_error("CoreProtocol: unknown dfw parameter: dfw." + k);
     }
@@ -230,6 +239,15 @@ std::string CoreWorkloadSpec::tag() const {
     std::string s = os.str();
     for (char &c : s)
         if (c == ',' || c == '/' || c == ' ' || c == '=') c = '-';
+    // The statistics file is "statistics_CoreProtocol_<fabric>_<tag>", and a single path
+    // component cannot exceed 255 bytes. Past that, keep the workload and a hash of the rest.
+    if (s.size() > 150) {
+        const std::size_t h = std::hash<std::string>{}(s);
+        const std::size_t cut = s.find('_');
+        char buf[32];
+        std::snprintf(buf, sizeof(buf), "%zx", h);
+        s = s.substr(0, cut == std::string::npos ? s.size() : cut) + "_" + buf;
+    }
     return s;
 }
 
@@ -651,13 +669,21 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
     if (intlv) intlvCtr->write(s, "intlv");
     s.set("inFlightAtEnd", static_cast<double>(fab.inFlight()));
     fab.collectStats(s);
-    if (dfw.enabled) {
+    {
+        // The issue-gap histogram is recorded whether or not flow control is on, so a
+        // throttled run can be compared with the open one. The rest is dfw state.
         coresim::DfwCoreStats dfwTotal;
         for (auto *c : coreNodes) dfwTotal.merge(c->dfwStats());
-        dfwTotal.write(s);
-        std::uint64_t l15Marked = 0;
-        for (auto *c : cocNodes) l15Marked += c->dfwL15BeatsMarked();
-        s.set("dfwL15BeatsMarked", static_cast<double>(l15Marked));
+        if (dfw.enabled) {
+            dfwTotal.write(s);
+            std::uint64_t l15Marked = 0;
+            for (auto *c : cocNodes) l15Marked += c->dfwL15BeatsMarked();
+            s.set("dfwL15BeatsMarked", static_cast<double>(l15Marked));
+        } else {
+            for (int i = 0; i < 8; ++i)
+                s.set("dfwIssueGap" + std::to_string(i), static_cast<double>(dfwTotal.issueGapHist[i]));
+
+        }
     }
     if (spec.num("percore", 0) != 0)
         for (auto *c : coreNodes) c->collectStats(s, "core" + std::to_string(c->coreId()) + "_");

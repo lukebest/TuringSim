@@ -122,6 +122,7 @@ struct CoreCounters {
     std::int64_t cubeBusyCycles = 0, mte1BusyCycles = 0, vecBusyCycles = 0, mte3BusyCycles = 0;
     std::int64_t throttleStalls = 0, cbusyWindowUpdates = 0;
     std::int64_t maxReadOstd64B = 0, maxStoreBuffer = 0;
+    std::int64_t maxReadInFlight = 0, maxWriteInFlight = 0;
     std::int64_t requestsPort0 = 0, requestsPort1 = 0;
     fabric::Accum readLatencyNs, writeLatencyNs, blockCycles;
     std::map<std::int64_t, std::int64_t> cbusyHist;
@@ -155,6 +156,8 @@ struct CoreCounters {
         cbusyWindowUpdates += o.cbusyWindowUpdates;
         if (o.maxReadOstd64B > maxReadOstd64B) maxReadOstd64B = o.maxReadOstd64B;
         if (o.maxStoreBuffer > maxStoreBuffer) maxStoreBuffer = o.maxStoreBuffer;
+        if (o.maxReadInFlight > maxReadInFlight) maxReadInFlight = o.maxReadInFlight;
+        if (o.maxWriteInFlight > maxWriteInFlight) maxWriteInFlight = o.maxWriteInFlight;
         requestsPort0 += o.requestsPort0;
         requestsPort1 += o.requestsPort1;
         acc(readLatencyNs, o.readLatencyNs);
@@ -186,6 +189,8 @@ struct CoreCounters {
         s.set(p + "cbusyWindowUpdates", d(cbusyWindowUpdates));
         s.set(p + "maxReadOstd64B", d(maxReadOstd64B));
         s.set(p + "maxStoreBuffer", d(maxStoreBuffer));
+        s.set(p + "maxReadInFlight", d(maxReadInFlight));
+        s.set(p + "maxWriteInFlight", d(maxWriteInFlight));
         s.set(p + "requestsPort0", d(requestsPort0));
         s.set(p + "requestsPort1", d(requestsPort1));
         s.accum(p + "CoreReadLatencyNs", readLatencyNs);
@@ -209,6 +214,12 @@ struct DfwCoreStats {
     std::uint64_t residual = 0;
     std::uint64_t wqMax = 0;
     double firstBusyNs = 0.0;
+    // Gap, in requester cycles, between consecutive issues from this core. Buckets are
+    // 0, 1, 2, 3, 4-7, 8-15, 16-31, 32 and up. Diagnostic only: it changes no decision.
+    std::uint64_t issueGapHist[8] = {};
+    // Consecutive issues of the same direction versus a turn from read to write or back.
+    // Diagnostic: it changes no decision.
+    std::uint64_t issueRun = 0, issueTurn = 0;
 
     void merge(const DfwCoreStats &o) {
         markFlips += o.markFlips;
@@ -224,6 +235,9 @@ struct DfwCoreStats {
         if (o.wqMax > wqMax) wqMax = o.wqMax;
         if (o.firstBusyNs > 0.0 && (firstBusyNs == 0.0 || o.firstBusyNs < firstBusyNs))
             firstBusyNs = o.firstBusyNs;
+        for (int i = 0; i < 8; ++i) issueGapHist[i] += o.issueGapHist[i];
+        issueRun += o.issueRun;
+        issueTurn += o.issueTurn;
     }
 
     void write(fabric::Stats &s) const {
@@ -240,6 +254,8 @@ struct DfwCoreStats {
         s.set("dfwResidual", d(residual));
         s.set("dfwWqMax", d(wqMax));
         s.set("dfwFirstBusyNs", firstBusyNs);
+        for (int i = 0; i < 8; ++i) s.set("dfwIssueGap" + std::to_string(i), d(issueGapHist[i]));
+
     }
 };
 

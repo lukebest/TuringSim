@@ -35,9 +35,8 @@ void AiCore::start() {
         };
         ports_[0]->setFlitInjectHook(hook);
         ports_[1]->setFlitInjectHook(hook);
-        dfwTicker_ = std::make_unique<DfwTicker>(*this);
-        const fabric::ClockDomain dom = kernel_->addDomain("aic_dfw_clk", cfg_.ghz);
-        kernel_->addClocked(dom, dfwTicker_.get());
+        // Flow control decides per request, when the pipeline produces it, not on the
+        // core clock: holding a request to the next edge stretched every transfer.
     }
 }
 
@@ -157,7 +156,11 @@ bool AiCore::step(Running &r) {
         r.nextLoad++;
         progress = true;
     }
-    biu_.issueReads(now);
+    // With flow control off a write leaves inside pushWrite, in the same step as the reads.
+    // Serving the queues only here, before the stores are admitted, held those writes to the next
+    // scheduling point while the reads went out, so the two are served again once the stores are in.
+    if (biu_.dfwEnabled()) biu_.dfwService(now);
+    else biu_.issueReads(now);
 
     // Write-only blocks (no loads/compute): seed output tiles directly into
     // MTE3 using the L0C double-buffer slots.
@@ -177,6 +180,9 @@ bool AiCore::step(Running &r) {
         if (--r.unadmitted[op.owner] == 0) l0cFree_++;
         progress = true;
     }
+    // Writes admitted above leave now, ahead of nothing: the reads of this step already left
+    // before these stores were queued. Only the issue runs here; the cycle state was caught up above.
+    if (biu_.dfwEnabled()) biu_.dfwIssue(now);
 
     // Read-only k-step retirement: free L1 immediately when no compute/write follows.
     if (r.nextMte1 < r.nextLoad && r.loadsLeft[r.nextMte1] == 0) {

@@ -524,6 +524,80 @@ TEST(srcfc_dfw_l15_open_confirmed_group) {
     CHECK(!c.can_issue_read(0, 1)); // flag off: a confirmed group is windowed too
 }
 
+// lt: the read ceiling starts open and shrinks only while completions stay at least as fast.
+// The first slower interval reopens the last step and holds. Clamped to [pool, pool_max].
+TEST(srcfc_dfw_pool_tracks_read_latency) {
+    Params p = v3Defaults();
+    p.lat_target = 2; // hold for two intervals after a step that lost rate
+    p.pool_max = 192 + 32;
+    p.pool_step = 16;
+    p.pool_int = 4;
+    DfwCore<8> c;
+    c.reset(p);
+    CHECK(c.pool_cap() == p.pool_max);
+
+    // The first interval only records the rate, so the ceiling stays open.
+    for (int i = 0; i < 4; ++i) c.on_read_latency(100);
+    CHECK(c.pool_cap() == p.pool_max);
+
+    // Completions stay just as fast: the ceiling shrinks, and stops at the floor.
+    for (int i = 0; i < 4; ++i) c.on_read_latency(100);
+    CHECK(c.pool_cap() == p.pool_max - 16);
+    for (int i = 0; i < 4; ++i) c.on_read_latency(100);
+    CHECK(c.pool_cap() == p.pool);
+
+    // A slower interval reopens the last step and holds there.
+    for (int i = 0; i < 4; ++i) c.on_read_latency(150);
+    CHECK(c.pool_cap() == p.pool + 16);
+    for (int i = 0; i < 8; ++i) c.on_read_latency(100); // held even though fast again
+    CHECK(c.pool_cap() == p.pool + 16);
+
+    // Admission borrows against the ceiling that is open right now.
+    c.reset(p);
+    for (int i = 0; i < 8; ++i) c.on_read_latency(100); // record, then one step down
+    CHECK(c.pool_cap() == p.pool_max - 16);
+    while (c.can_issue_read(0, 8)) c.on_issue_read(0, 8);
+    CHECK(c.rd_pool_used() == p.pool_max - 16);
+    CHECK(c.invariant_ok());
+
+    // No target: the ceiling stays put however the reads behave.
+    p.lat_target = 0;
+    c.reset(p);
+    for (int i = 0; i < 20; ++i) c.on_read_latency(1);
+    CHECK(c.pool_cap() == p.pool);
+}
+
+
+// wt: the shared write ceiling starts open and only closes once this core's own write latency
+// has grown past its baseline. With wt unset the ceiling never moves.
+TEST(srcfc_dfw_write_ceiling_tracks_write_latency) {
+    Params p = v3Defaults();
+    p.wlat_target = 2;
+    p.wtot_max = p.wtot + 32;
+    p.pool_step = 16;
+    p.pool_int = 4;
+    DfwCore<8> c;
+    c.reset(p);
+    CHECK(c.wtot_cap() == p.wtot_max);
+
+    for (int i = 0; i < 4; ++i) c.on_write_latency(100); // rate only
+    CHECK(c.wtot_cap() == p.wtot_max);
+    for (int i = 0; i < 4; ++i) c.on_write_latency(100); // still as fast: step down
+    CHECK(c.wtot_cap() == p.wtot_max - 16);
+    for (int i = 0; i < 4; ++i) c.on_write_latency(150); // slower: reopen and hold
+    CHECK(c.wtot_cap() == p.wtot_max);
+
+    // A write past the private window borrows against the open ceiling, not wtot.
+    while (c.can_issue_write(0, 8)) c.on_issue_write(0, 8);
+    CHECK(c.wr_total() == p.wtot_max);
+    CHECK(c.invariant_ok());
+
+    p.wlat_target = 0;
+    c.reset(p);
+    for (int i = 0; i < 20; ++i) c.on_write_latency(1);
+    CHECK(c.wtot_cap() == p.wtot);
+}
+
 TEST(srcfc_dfw_bridge_per_channel_no_req_dat_deadlock) {
     // Regression test: flooding writes past HomeAgent lockTable + rxReqBuffer must not
     // deadlock REQ against DAT (NCBWrData) inside Bridge::drain().
