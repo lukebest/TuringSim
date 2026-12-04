@@ -52,7 +52,16 @@ def convert(
     ghz: float = 2.8,
     kind_map: Optional[Dict[str, str]] = None,
     window_ns: Optional[tuple] = None,
+    scope: str = "all",
+    ha_die: int = 0,
 ) -> List[Dict[str, Any]]:
+    """scope="ha" keeps only the request's arrival at a home agent.
+
+    The internal HHA debug log sees the transaction only at the memory boundary, so the
+    comparable MoonSim milestone is the DEV_IN that lands on an HA — not the ring hops.
+    The same request is also seen entering a top-die HA-facing bridge, so the arrival is
+    narrowed to the memory die (ha_die) to keep one event per request.
+    """
     kmap = dict(DEFAULT_KIND_MAP)
     if kind_map:
         kmap.update(kind_map)
@@ -83,7 +92,16 @@ def convert(
 
         # DEV_IN on a bridge bound to an HA id is the request *arriving at memory*,
         # not being injected at the source. Pair that with the HHA-side RXREQ.
-        if kind == "DEV_IN" and (row.get("ha_id", "") or "").strip():
+        at_ha = kind == "DEV_IN" and (row.get("ha_id", "") or "").strip()
+        if scope == "ha":
+            if not at_ha:
+                continue
+            try:
+                if int(row.get("die", "-1")) != ha_die:
+                    continue
+            except ValueError:
+                continue
+        if at_ha:
             event = "ARRIVE"
 
         out.append(
@@ -112,6 +130,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--file", default="flit.csv")
     ap.add_argument("--ghz", type=float, default=2.8, help="cycles per ns (default 2.8)")
     ap.add_argument("--window-ns", default=None, help="t0:t1 half-open window in ns")
+    ap.add_argument("--scope", choices=("all", "ha"), default="all",
+                    help="'ha' keeps only the request's arrival at a home agent")
+    ap.add_argument("--ha-die", type=int, default=0,
+                    help="die index that hosts the memory-side HAs (default 0)")
     ap.add_argument("--out", type=Path, required=True)
     args = ap.parse_args(argv)
 
@@ -122,7 +144,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if args.window_ns:
         lo, hi = args.window_ns.split(":")
         window = (float(lo), float(hi))
-    events = convert(rows, args.ghz, None, window)
+    events = convert(rows, args.ghz, None, window, args.scope)
     write_canonical(events, args.out)
     print(f"[OK] {len(events)} events from {path} -> {args.out}")
     return 0

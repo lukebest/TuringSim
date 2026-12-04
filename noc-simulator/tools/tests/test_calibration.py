@@ -472,6 +472,14 @@ class TestFlitAddressAndArrival(unittest.TestCase):
         evs = flit_to_canonical.convert(self.rows(), ghz=1.0)
         self.assertEqual([e["addr"] for e in evs], ["0xABC", "0xABC", "0xABC"])
 
+    def test_scope_ha_keeps_only_the_memory_boundary(self):
+        """The HHA log sees one event per request; ring hops must be filtered out."""
+        import flit_to_canonical
+        evs = flit_to_canonical.convert(self.rows(), ghz=1.0, scope="ha")
+        self.assertEqual(len(evs), 1)
+        self.assertEqual(evs[0]["event"], "ARRIVE")
+        self.assertEqual(evs[0]["addr"], "0xABC")
+
 
 class TestAlign(unittest.TestCase):
     def test_rebases_each_log_to_zero(self):
