@@ -323,6 +323,66 @@ class TestFlitConverter(unittest.TestCase):
             flit_to_canonical.convert(self.rows(text), ghz=2.8)
 
 
+class TestShimTextMode(unittest.TestCase):
+    """Free-form ESL lines: per-field regex, ordered event rules, pow2 byte counts."""
+
+    MAP = {
+        "format": "text",
+        "fields": {
+            "cycle": {"regex": r"^\s*(\d+)"},
+            "tx_id": {"regex": r"\btask=(\d+)"},
+            "node_role": {"regex": r"\bport=(\d+)"},
+            "channel": {"regex": r"\b(REQ|RSP|SNP|DAT)\b"},
+            "addr": {"regex": r"\b(?:addr|req_addr)=(0x[0-9a-fA-F]+)"},
+            "bytes": {"regex": r"\bsize=(\d+)"},
+        },
+        "event_rules": [
+            {"contains": "TOP RXREQ", "event": "ARRIVE"},
+            {"regex": r"TX(REQ|SNP|RSP|DAT) succ", "event": "INJECT"},
+            {"contains": "no credit", "event": "BLOCK"},
+        ],
+        "time": {"unit": "cycle"},
+        "transforms": {"bytes": "pow2"},
+        "defaults": {"eject_fail": 0},
+    }
+
+    RAW = (
+        "1234 TOP RXREQ  task=7 port=12 sub=0 ch=REQ addr=0x1000 size=6\n"
+        "1240 TOP TXREQ succ task=7 port=12 sub=0 ch=REQ addr=0x1000 size=6\n"
+        "1300 TOP TXDAT no credit task=7 port=12 sub=0 ch=DAT req_addr=0x2000 size=6\n"
+        "1301 unrelated chatter that carries no event\n"
+    )
+
+    def test_extracts_fields_and_events(self):
+        rows = esl_shim.parse_raw(self.RAW, self.MAP)
+        self.assertEqual(len(rows), 3)  # chatter dropped
+        evs, _ = esl_shim.convert_rows(rows, self.MAP)
+        self.assertEqual([e["event"] for e in evs], ["ARRIVE", "INJECT", "BLOCK"])
+        self.assertEqual([e["cycle"] for e in evs], [1234, 1240, 1300])
+        self.assertEqual(evs[0]["tx_id"], "7")
+        self.assertEqual(evs[0]["node_role"], "12")
+        self.assertEqual(evs[0]["channel"], "REQ")
+        self.assertEqual(evs[0]["addr"], "0x1000")
+        self.assertEqual(evs[0]["bytes"], 64)  # 2**6
+        self.assertEqual(evs[2]["channel"], "DAT")
+        self.assertEqual(evs[2]["addr"], "0x2000")
+
+    def test_unmatched_lines_do_not_raise(self):
+        rows = esl_shim.parse_raw("garbage line\n", self.MAP)
+        self.assertEqual(rows, [])
+
+    def test_rule_order_decides_event(self):
+        m = json.loads(json.dumps(self.MAP))
+        m["event_rules"] = [
+            {"regex": r"TX(REQ|SNP|RSP|DAT)", "event": "BLOCK"},
+            {"contains": "TOP RXREQ", "event": "ARRIVE"},
+        ]
+        rows = esl_shim.parse_raw("1 TOP TXREQ succ task=1 port=1 ch=REQ addr=0x0 size=6\n", m)
+        evs, _ = esl_shim.convert_rows(rows, m)
+        # The earlier (broader) rule wins even though both could match a TX line.
+        self.assertEqual(evs[0]["event"], "BLOCK")
+
+
 class TestEndToEnd(unittest.TestCase):
     def test_shim_to_diff_pass(self):
         raw_a = "tick,pid,type,comp,port,pa,len\n10000,P1,SEND_REQ,src_0,REQ,0x40,64\n30000,P1,DONE,src_0,DAT,0x40,64\n"
