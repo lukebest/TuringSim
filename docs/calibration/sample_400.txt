@@ -1,0 +1,400 @@
+[554.6     ns] [INFO    ] current time : 1000, task : period
+=============Compression=============
+tx compressed data                :        0(       0)|
+rx compressed data                :        0(       0)|
+[total] req data in byte          :                0(               0)|
+[total] aic req data in byte      :                0(               0)|
+[total] aiv req data in byte      :                0(               0)|
+[total] dvpp req data in byte     :                0(               0)|
+[total] l2 req data in byte       :                0(               0)|
+[total] qic(isp) req data in byte :                0(               0)|
+[total] l3 tag req data in byte   :                0(               0)|
+[total] display req data in byte  :                0(               0)|
+[total] hha req data in byte      :                0(               0)|
+[total] sq task effective in byte :                0(               0)|
+[total] other req data in byte    :                0(               0)|
+
+[read]  req data in byte          :                0(               0)|
+[read]  aic req data in byte      :                0(               0)|
+[read]  aiv req data in byte      :                0(               0)|
+[read]  dvpp req data in byte     :                0(               0)|
+[read]  l2 req data in byte       :                0(               0)|
+[read]  qic(isp) req data in byte :                0(               0)|
+[read]  l3 tag req data in byte   :                0(               0)|
+[read]  display req data in byte  :                0(               0)|
+[read]  hha req data in byte      :                0(               0)|
+[read]  other req data in byte    :                0(               0)|
+
+[write] req data in byte          :                0(               0)|
+[write] aic req data in byte      :                0(               0)|
+[write] aiv req data in byte      :                0(               0)|
+[write] dvpp req data in byte     :                0(               0)|
+[write] l2 req data in byte       :                0(               0)|
+[write] qic(isp) req data in byte :                0(               0)|
+[write] l3 tag req data in byte   :                0(               0)|
+[write] display req data in byte  :                0(               0)|
+[write] hha req data in byte      :                0(               0)|
+[write] other req data in byte    :                0(               0)|
+
+[total] req data DDR bandwidth(GB/s)          :  0.00( 0.00)
+[total] aic req data DDR bandwidth(GB/s)      :  0.00( 0.00)
+[total] aiv req data DDR bandwidth(GB/s)      :  0.00( 0.00)
+[total] dvpp req data DDR bandwidth(GB/s)     :  0.00( 0.00)
+[total] l2 req data DDR bandwidth(GB/s)       :  0.00( 0.00)
+[total] qic(isp) req data DDR bandwidth(GB/s) :  0.00( 0.00)
+[total] l3 tag req data DDR bandwidth(GB/s)   :  0.00( 0.00)
+[total] display req data DDR bandwidth(GB/s)  :  0.00( 0.00)
+[total] hha req data DDR bandwidth(GB/s)      :  0.00( 0.00)
+[total] sq task effective DDR bandwidth(GB/s) :  0.00( 0.00)
+[total] other req data DDR bandwidth(GB/s)    :  0.00( 0.00)
+
+[read]  req data DDR bandwidth(GB/s)          :  0.00( 0.00)
+[read]  aic req data DDR bandwidth(GB/s)      :  0.00( 0.00)
+[read]  aiv req data DDR bandwidth(GB/s)      :  0.00( 0.00)
+[read]  dvpp req data DDR bandwidth(GB/s)     :  0.00( 0.00)
+[read]  l2 req data DDR bandwidth(GB/s)       :  0.00( 0.00)
+[read]  qic(isp) req data DDR bandwidth(GB/s) :  0.00( 0.00)
+[read]  l3 tag req data DDR bandwidth(GB/s)   :  0.00( 0.00)
+[read]  display req data DDR bandwidth(GB/s)  :  0.00( 0.00)
+[read]  hha req data DDR bandwidth(GB/s)      :  0.00( 0.00)
+[read]  other req data DDR bandwidth(GB/s)    :  0.00( 0.00)
+
+[write] req data DDR bandwidth(GB/s)          :  0.00( 0.00)
+[write] aic req data DDR bandwidth(GB/s)      :  0.00( 0.00)
+[write] aiv req data DDR bandwidth(GB/s)      :  0.00( 0.00)
+[write] dvpp req data DDR bandwidth(GB/s)     :  0.00( 0.00)
+[write] l2 req data DDR bandwidth(GB/s)       :  0.00( 0.00)
+[write] qic(isp) req data DDR bandwidth(GB/s) :  0.00( 0.00)
+[write] l3 tag req data DDR bandwidth(GB/s)   :  0.00( 0.00)
+[write] display req data DDR bandwidth(GB/s)  :  0.00( 0.00)
+[write] hha req data DDR bandwidth(GB/s)      :  0.00( 0.00)
+[write] other req data DDR bandwidth(GB/s)    :  0.00( 0.00)
+
+=============ChiPort[0]=============
+tx req           :        0(       0)|tx snp           :        0(       0)|tx rsp           :        0(       0)|tx dat           :        0(       0)|tx dat merged    :        0(       0)|
+tx req no credit :        0(       0)|tx snp no credit :        0(       0)|tx rsp no credit :        0(       0)|tx dat no credit :        0(       0)|
+tx req(HOME)     :        0(       0)|tx req(snp)      :        0(       0)|tx snp(REMOTE)   :        0(       0)|tx snp(rsp)      :        0(       0)|tx snp(req)      :        0(       0)|tx coalesce snp  :        0(       0)|tx coalesce snp no credit:        0(       0)|
+tx aic dat       :        0(       0)|tx aiv dat       :        0(       0)|tx dvpp dat      :        0(       0)|tx l2 dat        :        0(       0)|tx other dat     :        0(       0)|
+tx dat(HOME)     :        0(       0)|tx dat(REMOTE)   :        0(       0)|
+rx req cluster_0 :        0(       0)|
+rx req           :        0(       0)|rx req(snp)      :        0(       0)|rx snp           :        0(       0)|rx snp(req)      :        0(       0)|rx rsp           :        0(       0)|rx dat           :        0(       0)|rx dat(reqDat)   :        0(       0)|
+rx aic dat       :        0(       0)|rx aiv dat       :        0(       0)|rx dvpp dat      :        0(       0)|rx l2 dat        :        0(       0)|rx other dat     :        0(       0)|
+=============ChiPort[1]=============
+tx req           :        0(       0)|tx snp           :        0(       0)|tx rsp           :        0(       0)|tx dat           :        0(       0)|tx dat merged    :        0(       0)|
+tx req no credit :        0(       0)|tx snp no credit :        0(       0)|tx rsp no credit :        0(       0)|tx dat no credit :        0(       0)|
+tx req(HOME)     :        0(       0)|tx req(snp)      :        0(       0)|tx snp(REMOTE)   :        0(       0)|tx snp(rsp)      :        0(       0)|tx snp(req)      :        0(       0)|tx coalesce snp  :        0(       0)|tx coalesce snp no credit:        0(       0)|
+tx aic dat       :        0(       0)|tx aiv dat       :        0(       0)|tx dvpp dat      :        0(       0)|tx l2 dat        :        0(       0)|tx other dat     :        0(       0)|
+tx dat(HOME)     :        0(       0)|tx dat(REMOTE)   :        0(       0)|
+rx req cluster_0 :        0(       0)|
+rx req           :        0(       0)|rx req(snp)      :        0(       0)|rx snp           :        0(       0)|rx snp(req)      :        0(       0)|rx rsp           :        0(       0)|rx dat           :        0(       0)|rx dat(reqDat)   :        0(       0)|
+rx aic dat       :        0(       0)|rx aiv dat       :        0(       0)|rx dvpp dat      :        0(       0)|rx l2 dat        :        0(       0)|rx other dat     :        0(       0)|
+=============ChiPort[2]=============
+tx req           :        0(       0)|tx snp           :        0(       0)|tx rsp           :        0(       0)|tx dat           :        0(       0)|tx dat merged    :        0(       0)|
+tx req no credit :        0(       0)|tx snp no credit :        0(       0)|tx rsp no credit :        0(       0)|tx dat no credit :        0(       0)|
+tx req(HOME)     :        0(       0)|tx req(snp)      :        0(       0)|tx snp(REMOTE)   :        0(       0)|tx snp(rsp)      :        0(       0)|tx snp(req)      :        0(       0)|tx coalesce snp  :        0(       0)|tx coalesce snp no credit:        0(       0)|
+tx aic dat       :        0(       0)|tx aiv dat       :        0(       0)|tx dvpp dat      :        0(       0)|tx l2 dat        :        0(       0)|tx other dat     :        0(       0)|
+tx dat(HOME)     :        0(       0)|tx dat(REMOTE)   :        0(       0)|
+rx req cluster_0 :        0(       0)|
+rx req           :        0(       0)|rx req(snp)      :        0(       0)|rx snp           :        0(       0)|rx snp(req)      :        0(       0)|rx rsp           :        0(       0)|rx dat           :        0(       0)|rx dat(reqDat)   :        0(       0)|
+rx aic dat       :        0(       0)|rx aiv dat       :        0(       0)|rx dvpp dat      :        0(       0)|rx l2 dat        :        0(       0)|rx other dat     :        0(       0)|
+=============ChiPort[3]=============
+tx req           :        0(       0)|tx snp           :        0(       0)|tx rsp           :        0(       0)|tx dat           :        0(       0)|tx dat merged    :        0(       0)|
+tx req no credit :        0(       0)|tx snp no credit :        0(       0)|tx rsp no credit :        0(       0)|tx dat no credit :        0(       0)|
+tx req(HOME)     :        0(       0)|tx req(snp)      :        0(       0)|tx snp(REMOTE)   :        0(       0)|tx snp(rsp)      :        0(       0)|tx snp(req)      :        0(       0)|tx coalesce snp  :        0(       0)|tx coalesce snp no credit:        0(       0)|
+tx aic dat       :        0(       0)|tx aiv dat       :        0(       0)|tx dvpp dat      :        0(       0)|tx l2 dat        :        0(       0)|tx other dat     :        0(       0)|
+tx dat(HOME)     :        0(       0)|tx dat(REMOTE)   :        0(       0)|
+rx req cluster_0 :        0(       0)|
+rx req           :        0(       0)|rx req(snp)      :        0(       0)|rx snp           :        0(       0)|rx snp(req)      :        0(       0)|rx rsp           :        0(       0)|rx dat           :        0(       0)|rx dat(reqDat)   :        0(       0)|
+rx aic dat       :        0(       0)|rx aiv dat       :        0(       0)|rx dvpp dat      :        0(       0)|rx l2 dat        :        0(       0)|rx other dat     :        0(       0)|
+=============ChiPort[4]=============
+tx req           :        0(       0)|tx snp           :        0(       0)|tx rsp           :        0(       0)|tx dat           :        0(       0)|tx dat merged    :        0(       0)|
+tx req no credit :        0(       0)|tx snp no credit :        0(       0)|tx rsp no credit :        0(       0)|tx dat no credit :        0(       0)|
+tx req(HOME)     :        0(       0)|tx req(snp)      :        0(       0)|tx snp(REMOTE)   :        0(       0)|tx snp(rsp)      :        0(       0)|tx snp(req)      :        0(       0)|tx coalesce snp  :        0(       0)|tx coalesce snp no credit:        0(       0)|
+tx aic dat       :        0(       0)|tx aiv dat       :        0(       0)|tx dvpp dat      :        0(       0)|tx l2 dat        :        0(       0)|tx other dat     :        0(       0)|
+tx dat(HOME)     :        0(       0)|tx dat(REMOTE)   :        0(       0)|
+rx req cluster_0 :        0(       0)|
+rx req           :        0(       0)|rx req(snp)      :        0(       0)|rx snp           :        0(       0)|rx snp(req)      :        0(       0)|rx rsp           :        0(       0)|rx dat           :        0(       0)|rx dat(reqDat)   :        0(       0)|
+rx aic dat       :        0(       0)|rx aiv dat       :        0(       0)|rx dvpp dat      :        0(       0)|rx l2 dat        :        0(       0)|rx other dat     :        0(       0)|
+=============MATA req mem state=============
+Overflow Master:
+ChiPort0 :        0(       0)|ChiPort1 :        0(       0)|ChiPort2 :        0(       0)|ChiPort3 :        0(       0)|ChiPort4 :        0(       0)|sdma:        0(       0)|
+Sleep Cancel Req:
+BANK ALL :        0(       0)|
+BANK0 :        0(       0)|BANK1 :        0(       0)|BANK2 :        0(       0)|BANK3 :        0(       0)|
+Issue Req:
+BANK ALL :        0(       0)|
+BANK0 :        0(       0)|BANK1 :        0(       0)|BANK2 :        0(       0)|BANK3 :        0(       0)|
+New Req:
+BANK ALL :        0(       0)|
+BANK0 :        0(       0)|BANK1 :        0(       0)|BANK2 :        0(       0)|BANK3 :        0(       0)|
+Retry Req:
+BANK ALL :        0(       0)|
+BANK0 :        0(       0)|BANK1 :        0(       0)|BANK2 :        0(       0)|BANK3 :        0(       0)|
+Req Cnt:
+BANK ALL :        0(       0)|
+BANK0 :        0(       0)|BANK1 :        0(       0)|BANK2 :        0(       0)|BANK3 :        0(       0)|
+=============CHI port 0=============
+read_once         :        0(       0)|read_share        :        0(       0)|
+read_no_snp       :        0(       0)|read_unique       :        0(       0)|
+read_clean        :        0(       0)|clean_share       :        0(       0)|
+clean_invalid     :        0(       0)|make_invalid      :        0(       0)|
+make_uinique      :        0(       0)|
+clean_unique      :        0(       0)|evict             :        0(       0)|
+eobarrier         :        0(       0)|ecbarrier         :        0(       0)|
+write_evict_full  :        0(       0)|write_clean_ptl   :        0(       0)|
+write_clean_full  :        0(       0)|write_unique_full :        0(       0)|
+write_unique_ptl  :        0(       0)|write_back_full   :        0(       0)|
+write_back_ptl    :        0(       0)|write_no_snp_full :        0(       0)|
+write_no_snp_ptl  :        0(       0)|
+snp_unique        :        0(       0)|snp_shared        :        0(       0)|
+snp_clean_invalid :        0(       0)|snp_make_invalid  :        0(       0)|
+=============CHI port 1=============
+read_once         :        0(       0)|read_share        :        0(       0)|
+read_no_snp       :        0(       0)|read_unique       :        0(       0)|
+read_clean        :        0(       0)|clean_share       :        0(       0)|
+clean_invalid     :        0(       0)|make_invalid      :        0(       0)|
+make_uinique      :        0(       0)|
+clean_unique      :        0(       0)|evict             :        0(       0)|
+eobarrier         :        0(       0)|ecbarrier         :        0(       0)|
+write_evict_full  :        0(       0)|write_clean_ptl   :        0(       0)|
+write_clean_full  :        0(       0)|write_unique_full :        0(       0)|
+write_unique_ptl  :        0(       0)|write_back_full   :        0(       0)|
+write_back_ptl    :        0(       0)|write_no_snp_full :        0(       0)|
+write_no_snp_ptl  :        0(       0)|
+snp_unique        :        0(       0)|snp_shared        :        0(       0)|
+snp_clean_invalid :        0(       0)|snp_make_invalid  :        0(       0)|
+=============CHI port 2=============
+read_once         :        0(       0)|read_share        :        0(       0)|
+read_no_snp       :        0(       0)|read_unique       :        0(       0)|
+read_clean        :        0(       0)|clean_share       :        0(       0)|
+clean_invalid     :        0(       0)|make_invalid      :        0(       0)|
+make_uinique      :        0(       0)|
+clean_unique      :        0(       0)|evict             :        0(       0)|
+eobarrier         :        0(       0)|ecbarrier         :        0(       0)|
+write_evict_full  :        0(       0)|write_clean_ptl   :        0(       0)|
+write_clean_full  :        0(       0)|write_unique_full :        0(       0)|
+write_unique_ptl  :        0(       0)|write_back_full   :        0(       0)|
+write_back_ptl    :        0(       0)|write_no_snp_full :        0(       0)|
+write_no_snp_ptl  :        0(       0)|
+snp_unique        :        0(       0)|snp_shared        :        0(       0)|
+snp_clean_invalid :        0(       0)|snp_make_invalid  :        0(       0)|
+=============CHI port 3=============
+read_once         :        0(       0)|read_share        :        0(       0)|
+read_no_snp       :        0(       0)|read_unique       :        0(       0)|
+read_clean        :        0(       0)|clean_share       :        0(       0)|
+clean_invalid     :        0(       0)|make_invalid      :        0(       0)|
+make_uinique      :        0(       0)|
+clean_unique      :        0(       0)|evict             :        0(       0)|
+eobarrier         :        0(       0)|ecbarrier         :        0(       0)|
+write_evict_full  :        0(       0)|write_clean_ptl   :        0(       0)|
+write_clean_full  :        0(       0)|write_unique_full :        0(       0)|
+write_unique_ptl  :        0(       0)|write_back_full   :        0(       0)|
+write_back_ptl    :        0(       0)|write_no_snp_full :        0(       0)|
+write_no_snp_ptl  :        0(       0)|
+snp_unique        :        0(       0)|snp_shared        :        0(       0)|
+snp_clean_invalid :        0(       0)|snp_make_invalid  :        0(       0)|
+=============CHI port 4=============
+read_once         :        0(       0)|read_share        :        0(       0)|
+read_no_snp       :        0(       0)|read_unique       :        0(       0)|
+read_clean        :        0(       0)|clean_share       :        0(       0)|
+clean_invalid     :        0(       0)|make_invalid      :        0(       0)|
+make_uinique      :        0(       0)|
+clean_unique      :        0(       0)|evict             :        0(       0)|
+eobarrier         :        0(       0)|ecbarrier         :        0(       0)|
+write_evict_full  :        0(       0)|write_clean_ptl   :        0(       0)|
+write_clean_full  :        0(       0)|write_unique_full :        0(       0)|
+write_unique_ptl  :        0(       0)|write_back_full   :        0(       0)|
+write_back_ptl    :        0(       0)|write_no_snp_full :        0(       0)|
+write_no_snp_ptl  :        0(       0)|
+snp_unique        :        0(       0)|snp_shared        :        0(       0)|
+snp_clean_invalid :        0(       0)|snp_make_invalid  :        0(       0)|
+=============rsp trans bus=============
+=============rsp merge fifo 0=============
+tx rsp merge succ cnt:        0(       0)|tx rsp merge fail cnt:        0(       0)|tx merge fifo rsp cnt:  0.0000( 0.0000)|
+=============rsp irs buffer 0=============
+tx irs buffer rsp cnt:  0.0000( 0.0000)|rx irs buffer rsp cnt:  0.0000( 0.0000)|
+=============rsp irs buffer 1=============
+tx irs buffer rsp cnt:  0.0000( 0.0000)|rx irs buffer rsp cnt:  0.0000( 0.0000)|
+=============RDQ 0=============
+RDQ cancel limit        :        0(       0)|RDQ cancel conflict     :        0(       0)|
+RDQ mem0 entry size    :        0(       0)|
+RDQ mem1 entry size    :        0(       0)|
+=============Pipeline 0=============
+new req occupation num  :  0.0000( 0.0000) 
+update  occupation num  :  0.0000( 0.0000) 
+schedule pipe type0 num :        0(       0) 
+schedule pipe type1 num :        0(       0) 
+Total    rd cnt         :        0|avg latency :        0(       0) 
+Internal rd cnt         :        0|avg latency :        0(       0) 
+Rd max latency          :        0|min latency :        0|
+protocolq limit         :        0(       0)|miss buf limit          :        0(       0)|
+snp pend buf limit      :        0(       0)|
+tag way limit           :        0(       0)|
+data buffer limit       :        0(       0)|
+lock table limit        :        0(       0)|
+merge buffer limit      :        0(       0)|
+protocolq addr conflict :        0(       0)|miss buf addr conflict  :        0(       0)|
+pipe set conflict       :        0(       0)|edir set conflict       :        0(       0)|
+coalesce succ           :        0(       0)|coalesce fail           :        0(       0)|non-coalesce            :        0(       0)|
+dmt succ                :        0(       0)|dmt fail                :        0(       0)|non-dmt                 :        0(       0)|
+TAG hit                 :        0(       0)|Dir hit                 :        0(       0)|Miss                    :        0(       0)|
+AiDir backinvalid       :        0(       0)|
+ArmDir Hit Pattern Hit  :        0(       0)|ArmDir Hit Pattern Miss :        0(       0)|ArmDir Miss             :        0(       0)|
+ArmDir backinvalid      :        0(       0)|
+ExtDir Hit Pattern Hit  :        0(       0)|ExtDir Hit Pattern Miss :        0(       0)|ExtDir Miss             :        0(       0)|
+ExtDir backinvalid      :        0(       0)|
+ddr data invalid        :        0(       0)|ddr data valid          :        0(       0)|
+data buffer subPq_0 used num    :        0(       0)|
+data buffer subPq_1 used num    :        0(       0)|
+mediate success     :        0(       0)|mediate fail        :        0(       0)|
+snoop l3            :        0(       0)|snoop dirty data    :        0(       0)|snoop share data    :        0(       0)|
+rd ddr   1Byte      :        0(       0)|
+rd ddr   2Byte      :        0(       0)|
+rd ddr   4Byte      :        0(       0)|
+rd ddr   8Byte      :        0(       0)|
+rd ddr  16Byte      :        0(       0)|
+rd ddr  32Byte      :        0(       0)|
+rd ddr  64Byte      :        0(       0)|
+rd ddr 128Byte      :        0(       0)|
+rd ddr 256Byte      :        0(       0)|
+rd ddr 512Byte      :        0(       0)|
+wr ddr   1Byte      :        0(       0)|
+wr ddr   2Byte      :        0(       0)|
+wr ddr   4Byte      :        0(       0)|
+wr ddr   8Byte      :        0(       0)|
+wr ddr  16Byte      :        0(       0)|
+wr ddr  32Byte      :        0(       0)|
+wr ddr  64Byte      :        0(       0)|
+wr ddr 128Byte      :        0(       0)|
+wr ddr 256Byte      :        0(       0)|
+wr ddr 512Byte      :        0(       0)|
+write merge         :        0(       0)|
+remove ddr access   :        0(       0)|
+m_totalSelfMiss     :        0(       0)|
+m_totalSelfHit      :        0(       0)|
+m_totalMaybeHit     :        0(       0)|
+m_totalCuToRu       :        0(       0)|
+m_totalSnoopHome    :        0(       0)|
+m_totalSnoopBroad   :        0(       0)|
+mergeBuf0 chainList size:        0(       0)|
+mergeBuf0 entry size    :        0(       0)|
+ltab_0 entry size : average :  0.000000( 0.000000)|
+distribute:
+    0:      999(     999) |
+    1:        0(       0) |    2:        0(       0) |    3:        0(       0) |    4:        0(       0) |    5:        0(       0) |    6:        0(       0) |    7:        0(       0) |    8:        0(       0) |
+    9:        0(       0) |   10:        0(       0) |   11:        0(       0) |   12:        0(       0) |   13:        0(       0) |   14:        0(       0) |   15:        0(       0) |   16:        0(       0) |
+   17:        0(       0) |   18:        0(       0) |   19:        0(       0) |   20:        0(       0) |   21:        0(       0) |   22:        0(       0) |   23:        0(       0) |   24:        0(       0) |
+   25:        0(       0) |   26:        0(       0) |   27:        0(       0) |   28:        0(       0) |   29:        0(       0) |   30:        0(       0) |   31:        0(       0) |   32:        0(       0) |
+   33:        0(       0) |   34:        0(       0) |   35:        0(       0) |   36:        0(       0) |   37:        0(       0) |   38:        0(       0) |   39:        0(       0) |   40:        0(       0) |
+   41:        0(       0) |   42:        0(       0) |   43:        0(       0) |   44:        0(       0) |   45:        0(       0) |   46:        0(       0) |   47:        0(       0) |   48:        0(       0) |
+   49:        0(       0) |   50:        0(       0) |   51:        0(       0) |   52:        0(       0) |   53:        0(       0) |   54:        0(       0) |   55:        0(       0) |   56:        0(       0) |
+   57:        0(       0) |   58:        0(       0) |   59:        0(       0) |   60:        0(       0) |   61:        0(       0) |   62:        0(       0) |   63:        0(       0) |   64:        0(       0) |
+   65:        0(       0) |   66:        0(       0) |   67:        0(       0) |   68:        0(       0) |   69:        0(       0) |   70:        0(       0) |   71:        0(       0) |   72:        0(       0) |
+   73:        0(       0) |   74:        0(       0) |   75:        0(       0) |   76:        0(       0) |   77:        0(       0) |   78:        0(       0) |   79:        0(       0) |   80:        0(       0) |
+   81:        0(       0) |   82:        0(       0) |   83:        0(       0) |   84:        0(       0) |   85:        0(       0) |   86:        0(       0) |   87:        0(       0) |   88:        0(       0) |
+   89:        0(       0) |   90:        0(       0) |   91:        0(       0) |   92:        0(       0) |   93:        0(       0) |   94:        0(       0) |   95:        0(       0) |   96:        0(       0) |
+   97:        0(       0) |   98:        0(       0) |   99:        0(       0) |  100:        0(       0) |  101:        0(       0) |  102:        0(       0) |  103:        0(       0) |  104:        0(       0) |
+  105:        0(       0) |  106:        0(       0) |  107:        0(       0) |  108:        0(       0) |  109:        0(       0) |  110:        0(       0) |  111:        0(       0) |  112:        0(       0) |
+  113:        0(       0) |  114:        0(       0) |  115:        0(       0) |  116:        0(       0) |  117:        0(       0) |  118:        0(       0) |  119:        0(       0) |  120:        0(       0) |
+  121:        0(       0) |  122:        0(       0) |  123:        0(       0) |  124:        0(       0) |  125:        0(       0) |  126:        0(       0) |  127:        0(       0) |  128:        0(       0) |
+  129:        0(       0) |  130:        0(       0) |  131:        0(       0) |  132:        0(       0) |  133:        0(       0) |  134:        0(       0) |  135:        0(       0) |  136:        0(       0) |
+  137:        0(       0) |  138:        0(       0) |  139:        0(       0) |  140:        0(       0) |  141:        0(       0) |  142:        0(       0) |  143:        0(       0) |  144:        0(       0) |
+  145:        0(       0) |  146:        0(       0) |  147:        0(       0) |  148:        0(       0) |  149:        0(       0) |  150:        0(       0) |  151:        0(       0) |  152:        0(       0) |
+  153:        0(       0) |  154:        0(       0) |  155:        0(       0) |  156:        0(       0) |  157:        0(       0) |  158:        0(       0) |  159:        0(       0) |  160:        0(       0) |
+  161:        0(       0) |  162:        0(       0) |  163:        0(       0) |  164:        0(       0) |  165:        0(       0) |  166:        0(       0) |  167:        0(       0) |  168:        0(       0) |
+  169:        0(       0) |  170:        0(       0) |  171:        0(       0) |  172:        0(       0) |  173:        0(       0) |  174:        0(       0) |  175:        0(       0) |  176:        0(       0) |
+  177:        0(       0) |  178:        0(       0) |  179:        0(       0) |  180:        0(       0) |  181:        0(       0) |  182:        0(       0) |  183:        0(       0) |  184:        0(       0) |
+  185:        0(       0) |  186:        0(       0) |  187:        0(       0) |  188:        0(       0) |  189:        0(       0) |  190:        0(       0) |  191:        0(       0) |  192:        0(       0) |
+
+datbuf_0 subPq_0 entry size : average :  0.000000( 0.000000)|
+distribute:
+    0:      999(     999) |
+    1:        0(       0) |    2:        0(       0) |    3:        0(       0) |    4:        0(       0) |    5:        0(       0) |    6:        0(       0) |    7:        0(       0) |    8:        0(       0) |
+    9:        0(       0) |   10:        0(       0) |   11:        0(       0) |   12:        0(       0) |   13:        0(       0) |   14:        0(       0) |   15:        0(       0) |   16:        0(       0) |
+   17:        0(       0) |   18:        0(       0) |   19:        0(       0) |   20:        0(       0) |   21:        0(       0) |   22:        0(       0) |   23:        0(       0) |   24:        0(       0) |
+   25:        0(       0) |   26:        0(       0) |   27:        0(       0) |   28:        0(       0) |   29:        0(       0) |   30:        0(       0) |   31:        0(       0) |   32:        0(       0) |
+   33:        0(       0) |   34:        0(       0) |   35:        0(       0) |   36:        0(       0) |   37:        0(       0) |   38:        0(       0) |   39:        0(       0) |   40:        0(       0) |
+   41:        0(       0) |   42:        0(       0) |   43:        0(       0) |   44:        0(       0) |   45:        0(       0) |   46:        0(       0) |   47:        0(       0) |   48:        0(       0) |
+   49:        0(       0) |   50:        0(       0) |   51:        0(       0) |   52:        0(       0) |   53:        0(       0) |   54:        0(       0) |   55:        0(       0) |   56:        0(       0) |
+   57:        0(       0) |   58:        0(       0) |   59:        0(       0) |   60:        0(       0) |   61:        0(       0) |   62:        0(       0) |   63:        0(       0) |   64:        0(       0) |
+   65:        0(       0) |   66:        0(       0) |   67:        0(       0) |   68:        0(       0) |   69:        0(       0) |   70:        0(       0) |   71:        0(       0) |   72:        0(       0) |
+   73:        0(       0) |   74:        0(       0) |   75:        0(       0) |   76:        0(       0) |   77:        0(       0) |   78:        0(       0) |   79:        0(       0) |   80:        0(       0) |
+   81:        0(       0) |   82:        0(       0) |   83:        0(       0) |   84:        0(       0) |   85:        0(       0) |   86:        0(       0) |   87:        0(       0) |   88:        0(       0) |
+   89:        0(       0) |   90:        0(       0) |   91:        0(       0) |   92:        0(       0) |   93:        0(       0) |   94:        0(       0) |   95:        0(       0) |   96:        0(       0) |
+   97:        0(       0) |   98:        0(       0) |   99:        0(       0) |  100:        0(       0) |  101:        0(       0) |  102:        0(       0) |  103:        0(       0) |  104:        0(       0) |
+  105:        0(       0) |  106:        0(       0) |  107:        0(       0) |  108:        0(       0) |  109:        0(       0) |  110:        0(       0) |  111:        0(       0) |  112:        0(       0) |
+  113:        0(       0) |  114:        0(       0) |  115:        0(       0) |  116:        0(       0) |  117:        0(       0) |  118:        0(       0) |  119:        0(       0) |  120:        0(       0) |
+  121:        0(       0) |  122:        0(       0) |  123:        0(       0) |  124:        0(       0) |  125:        0(       0) |  126:        0(       0) |  127:        0(       0) |  128:        0(       0) |
+  129:        0(       0) |  130:        0(       0) |  131:        0(       0) |  132:        0(       0) |  133:        0(       0) |  134:        0(       0) |  135:        0(       0) |  136:        0(       0) |
+  137:        0(       0) |  138:        0(       0) |  139:        0(       0) |  140:        0(       0) |  141:        0(       0) |  142:        0(       0) |  143:        0(       0) |  144:        0(       0) |
+  145:        0(       0) |  146:        0(       0) |  147:        0(       0) |  148:        0(       0) |  149:        0(       0) |  150:        0(       0) |  151:        0(       0) |  152:        0(       0) |
+  153:        0(       0) |  154:        0(       0) |  155:        0(       0) |  156:        0(       0) |  157:        0(       0) |  158:        0(       0) |  159:        0(       0) |  160:        0(       0) |
+  161:        0(       0) |  162:        0(       0) |  163:        0(       0) |  164:        0(       0) |  165:        0(       0) |  166:        0(       0) |  167:        0(       0) |  168:        0(       0) |
+  169:        0(       0) |  170:        0(       0) |  171:        0(       0) |  172:        0(       0) |  173:        0(       0) |  174:        0(       0) |  175:        0(       0) |  176:        0(       0) |
+  177:        0(       0) |  178:        0(       0) |  179:        0(       0) |  180:        0(       0) |  181:        0(       0) |  182:        0(       0) |  183:        0(       0) |  184:        0(       0) |
+  185:        0(       0) |  186:        0(       0) |  187:        0(       0) |  188:        0(       0) |  189:        0(       0) |  190:        0(       0) |  191:        0(       0) |  192:        0(       0) |
+  193:        0(       0) |  194:        0(       0) |  195:        0(       0) |  196:        0(       0) |  197:        0(       0) |  198:        0(       0) |  199:        0(       0) |  200:        0(       0) |
+  201:        0(       0) |  202:        0(       0) |  203:        0(       0) |  204:        0(       0) |  205:        0(       0) |  206:        0(       0) |  207:        0(       0) |  208:        0(       0) |
+  209:        0(       0) |  210:        0(       0) |  211:        0(       0) |  212:        0(       0) |  213:        0(       0) |  214:        0(       0) |  215:        0(       0) |  216:        0(       0) |
+  217:        0(       0) |  218:        0(       0) |  219:        0(       0) |  220:        0(       0) |  221:        0(       0) |  222:        0(       0) |  223:        0(       0) |  224:        0(       0) |
+  225:        0(       0) |  226:        0(       0) |  227:        0(       0) |  228:        0(       0) |  229:        0(       0) |  230:        0(       0) |  231:        0(       0) |  232:        0(       0) |
+  233:        0(       0) |  234:        0(       0) |  235:        0(       0) |  236:        0(       0) |  237:        0(       0) |  238:        0(       0) |  239:        0(       0) |  240:        0(       0) |
+  241:        0(       0) |  242:        0(       0) |  243:        0(       0) |  244:        0(       0) |  245:        0(       0) |  246:        0(       0) |  247:        0(       0) |  248:        0(       0) |
+  249:        0(       0) |  250:        0(       0) |  251:        0(       0) |  252:        0(       0) |  253:        0(       0) |  254:        0(       0) |  255:        0(       0) |  256:        0(       0) |
+
+datbuf_0 subPq_1 entry size : average :  0.000000( 0.000000)|
+distribute:
+    0:      999(     999) |
+    1:        0(       0) |    2:        0(       0) |    3:        0(       0) |    4:        0(       0) |    5:        0(       0) |    6:        0(       0) |    7:        0(       0) |    8:        0(       0) |
+    9:        0(       0) |   10:        0(       0) |   11:        0(       0) |   12:        0(       0) |   13:        0(       0) |   14:        0(       0) |   15:        0(       0) |   16:        0(       0) |
+   17:        0(       0) |   18:        0(       0) |   19:        0(       0) |   20:        0(       0) |   21:        0(       0) |   22:        0(       0) |   23:        0(       0) |   24:        0(       0) |
+   25:        0(       0) |   26:        0(       0) |   27:        0(       0) |   28:        0(       0) |   29:        0(       0) |   30:        0(       0) |   31:        0(       0) |   32:        0(       0) |
+   33:        0(       0) |   34:        0(       0) |   35:        0(       0) |   36:        0(       0) |   37:        0(       0) |   38:        0(       0) |   39:        0(       0) |   40:        0(       0) |
+   41:        0(       0) |   42:        0(       0) |   43:        0(       0) |   44:        0(       0) |   45:        0(       0) |   46:        0(       0) |   47:        0(       0) |   48:        0(       0) |
+   49:        0(       0) |   50:        0(       0) |   51:        0(       0) |   52:        0(       0) |   53:        0(       0) |   54:        0(       0) |   55:        0(       0) |   56:        0(       0) |
+   57:        0(       0) |   58:        0(       0) |   59:        0(       0) |   60:        0(       0) |   61:        0(       0) |   62:        0(       0) |   63:        0(       0) |   64:        0(       0) |
+   65:        0(       0) |   66:        0(       0) |   67:        0(       0) |   68:        0(       0) |   69:        0(       0) |   70:        0(       0) |   71:        0(       0) |   72:        0(       0) |
+   73:        0(       0) |   74:        0(       0) |   75:        0(       0) |   76:        0(       0) |   77:        0(       0) |   78:        0(       0) |   79:        0(       0) |   80:        0(       0) |
+   81:        0(       0) |   82:        0(       0) |   83:        0(       0) |   84:        0(       0) |   85:        0(       0) |   86:        0(       0) |   87:        0(       0) |   88:        0(       0) |
+   89:        0(       0) |   90:        0(       0) |   91:        0(       0) |   92:        0(       0) |   93:        0(       0) |   94:        0(       0) |   95:        0(       0) |   96:        0(       0) |
+   97:        0(       0) |   98:        0(       0) |   99:        0(       0) |  100:        0(       0) |  101:        0(       0) |  102:        0(       0) |  103:        0(       0) |  104:        0(       0) |
+  105:        0(       0) |  106:        0(       0) |  107:        0(       0) |  108:        0(       0) |  109:        0(       0) |  110:        0(       0) |  111:        0(       0) |  112:        0(       0) |
+  113:        0(       0) |  114:        0(       0) |  115:        0(       0) |  116:        0(       0) |  117:        0(       0) |  118:        0(       0) |  119:        0(       0) |  120:        0(       0) |
+  121:        0(       0) |  122:        0(       0) |  123:        0(       0) |  124:        0(       0) |  125:        0(       0) |  126:        0(       0) |  127:        0(       0) |  128:        0(       0) |
+  129:        0(       0) |  130:        0(       0) |  131:        0(       0) |  132:        0(       0) |  133:        0(       0) |  134:        0(       0) |  135:        0(       0) |  136:        0(       0) |
+  137:        0(       0) |  138:        0(       0) |  139:        0(       0) |  140:        0(       0) |  141:        0(       0) |  142:        0(       0) |  143:        0(       0) |  144:        0(       0) |
+  145:        0(       0) |  146:        0(       0) |  147:        0(       0) |  148:        0(       0) |  149:        0(       0) |  150:        0(       0) |  151:        0(       0) |  152:        0(       0) |
+  153:        0(       0) |  154:        0(       0) |  155:        0(       0) |  156:        0(       0) |  157:        0(       0) |  158:        0(       0) |  159:        0(       0) |  160:        0(       0) |
+  161:        0(       0) |  162:        0(       0) |  163:        0(       0) |  164:        0(       0) |  165:        0(       0) |  166:        0(       0) |  167:        0(       0) |  168:        0(       0) |
+  169:        0(       0) |  170:        0(       0) |  171:        0(       0) |  172:        0(       0) |  173:        0(       0) |  174:        0(       0) |  175:        0(       0) |  176:        0(       0) |
+  177:        0(       0) |  178:        0(       0) |  179:        0(       0) |  180:        0(       0) |  181:        0(       0) |  182:        0(       0) |  183:        0(       0) |  184:        0(       0) |
+  185:        0(       0) |  186:        0(       0) |  187:        0(       0) |  188:        0(       0) |  189:        0(       0) |  190:        0(       0) |  191:        0(       0) |  192:        0(       0) |
+  193:        0(       0) |  194:        0(       0) |  195:        0(       0) |  196:        0(       0) |  197:        0(       0) |  198:        0(       0) |  199:        0(       0) |  200:        0(       0) |
+  201:        0(       0) |  202:        0(       0) |  203:        0(       0) |  204:        0(       0) |  205:        0(       0) |  206:        0(       0) |  207:        0(       0) |  208:        0(       0) |
+  209:        0(       0) |  210:        0(       0) |  211:        0(       0) |  212:        0(       0) |  213:        0(       0) |  214:        0(       0) |  215:        0(       0) |  216:        0(       0) |
+  217:        0(       0) |  218:        0(       0) |  219:        0(       0) |  220:        0(       0) |  221:        0(       0) |  222:        0(       0) |  223:        0(       0) |  224:        0(       0) |
+  225:        0(       0) |  226:        0(       0) |  227:        0(       0) |  228:        0(       0) |  229:        0(       0) |  230:        0(       0) |  231:        0(       0) |  232:        0(       0) |
+  233:        0(       0) |  234:        0(       0) |  235:        0(       0) |  236:        0(       0) |  237:        0(       0) |  238:        0(       0) |  239:        0(       0) |  240:        0(       0) |
+  241:        0(       0) |  242:        0(       0) |  243:        0(       0) |  244:        0(       0) |  245:        0(       0) |  246:        0(       0) |  247:        0(       0) |  248:        0(       0) |
+  249:        0(       0) |  250:        0(       0) |  251:        0(       0) |  252:        0(       0) |  253:        0(       0) |  254:        0(       0) |  255:        0(       0) |  256:        0(       0) |
+
+protocolq_0 subPq_0 intra req size : average :  0.000000( 0.000000)|
+distribute:
+    0:      999(     999) |
+    1:        0(       0) |    2:        0(       0) |    3:        0(       0) |    4:        0(       0) |    5:        0(       0) |    6:        0(       0) |    7:        0(       0) |    8:        0(       0) |
+    9:        0(       0) |   10:        0(       0) |   11:        0(       0) |   12:        0(       0) |   13:        0(       0) |   14:        0(       0) |   15:        0(       0) |   16:        0(       0) |
+   17:        0(       0) |   18:        0(       0) |   19:        0(       0) |   20:        0(       0) |   21:        0(       0) |   22:        0(       0) |   23:        0(       0) |   24:        0(       0) |
+   25:        0(       0) |   26:        0(       0) |   27:        0(       0) |   28:        0(       0) |   29:        0(       0) |   30:        0(       0) |   31:        0(       0) |   32:        0(       0) |
+   33:        0(       0) |   34:        0(       0) |   35:        0(       0) |   36:        0(       0) |   37:        0(       0) |   38:        0(       0) |   39:        0(       0) |   40:        0(       0) |
+   41:        0(       0) |   42:        0(       0) |   43:        0(       0) |   44:        0(       0) |   45:        0(       0) |   46:        0(       0) |   47:        0(       0) |   48:        0(       0) |
+   49:        0(       0) |   50:        0(       0) |   51:        0(       0) |   52:        0(       0) |   53:        0(       0) |   54:        0(       0) |   55:        0(       0) |   56:        0(       0) |
+   57:        0(       0) |   58:        0(       0) |   59:        0(       0) |   60:        0(       0) |   61:        0(       0) |   62:        0(       0) |   63:        0(       0) |   64:        0(       0) |
+   65:        0(       0) |   66:        0(       0) |   67:        0(       0) |   68:        0(       0) |   69:        0(       0) |   70:        0(       0) |   71:        0(       0) |   72:        0(       0) |
+   73:        0(       0) |   74:        0(       0) |   75:        0(       0) |   76:        0(       0) |   77:        0(       0) |   78:        0(       0) |   79:        0(       0) |   80:        0(       0) |
+   81:        0(       0) |   82:        0(       0) |   83:        0(       0) |   84:        0(       0) |   85:        0(       0) |   86:        0(       0) |   87:        0(       0) |   88:        0(       0) |
+
+protocolq_0 subPq_1 intra req size : average :  0.000000( 0.000000)|
+distribute:
+    0:      999(     999) |
+    1:        0(       0) |    2:        0(       0) |    3:        0(       0) |    4:        0(       0) |    5:        0(       0) |    6:        0(       0) |    7:        0(       0) |    8:        0(       0) |
+    9:        0(       0) |   10:        0(       0) |   11:        0(       0) |   12:        0(       0) |   13:        0(       0) |   14:        0(       0) |   15:        0(       0) |   16:        0(       0) |
