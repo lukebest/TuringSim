@@ -147,22 +147,48 @@ def load_canonical_csv(path: Path) -> List[Event]:
     return events
 
 
-def index_events(events: Sequence[Event]) -> Dict[Key, Event]:
-    return {(e.tx_id, e.event, e.occurrence): e for e in events}
+def index_events(events: Sequence[Event], mode: str = "tx_id") -> Dict[Key, Event]:
+    """Index events under the pairing mode.
+
+    ``tx_id``  uses the simulator's own transaction id — correct within one log, useless
+    across two simulators (their id allocators are unrelated).
+    ``addr``   uses the stimulus (address + channel + event) — the only key both sides can
+    reproduce from the same input. Events without a real address are excluded.
+    """
+    out: Dict[Key, Event] = {}
+    seen: Counter = Counter()
+    for e in events:
+        if mode == "addr":
+            if e.addr in ("", "0"):
+                continue
+            base = (e.addr, e.channel, e.event)
+        else:
+            base = (e.tx_id, e.event)
+        occ = seen[base]
+        seen[base] += 1
+        out[base + (occ,)] = e
+    return out
 
 
 def find_divergences(
-    ref: Sequence[Event], ext: Sequence[Event], tol: int = 0
+    ref: Sequence[Event], ext: Sequence[Event], tol: int = 0, key: str = "tx_id"
 ) -> List[Divergence]:
-    """Match by (tx_id, event, occurrence); return all divergences, earliest first."""
-    ref_map = index_events(ref)
-    ext_map = index_events(ext)
+    """Match events under the chosen key; return all divergences, earliest first."""
+    ref_map = index_events(ref, key)
+    ext_map = index_events(ext, key)
     out: List[Divergence] = []
 
-    for key in set(ref_map) | set(ext_map):
-        tx_id, event, occ = key
-        r = ref_map.get(key)
-        e = ext_map.get(key)
+    def label(k: Key) -> Tuple[str, str, int]:
+        if key == "addr":
+            addr, channel, event, occ = k
+            return f"{addr}/{channel}", event, occ
+        tx_id, event, occ = k
+        return tx_id, event, occ
+
+    for k in set(ref_map) | set(ext_map):
+        tx_id, event, occ = label(k)
+        r = ref_map.get(k)
+        e = ext_map.get(k)
 
         if r is not None and e is None:
             out.append(
@@ -441,6 +467,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--ext", type=Path, help="external (replica) canonical CSV")
     ap.add_argument("--out", type=Path, default=Path("diff_report.md"))
     ap.add_argument("--tol", type=int, default=0, help="allowed cycle tolerance (default 0)")
+    ap.add_argument("--key", choices=("tx_id", "addr"), default="tx_id",
+                    help="pairing key: local transaction id, or stimulus address+channel")
     ap.add_argument("--forbidden", action="append", default=[],
                     help="extra term to redact (repeatable)")
     ap.add_argument("--forbidden-file", type=Path,
@@ -463,7 +491,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     ref = load_canonical_csv(ref_p)
     ext = load_canonical_csv(ext_p)
-    divs = find_divergences(ref, ext, args.tol)
+    divs = find_divergences(ref, ext, args.tol, args.key)
     md, warns = build_report(args.probe, ref, ext, divs, forbidden)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(md, encoding="utf-8")

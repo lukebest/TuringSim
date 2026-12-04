@@ -39,12 +39,29 @@
 | 一.2 | `bank_frequency_ratio=3` 语义 | 外部按 3 拍 busy | 单 bank 背靠背读延迟 | OPEN |
 | 一.3 | 单 DMC 带宽 38.4 vs 307.2 GB/s | 外部按 38.4 | 全 miss 峰值带宽 | OPEN |
 | 一.4 | HHA 频率 1.8 vs 2.2 GHz | 外部按 1.8 | 内部日志自报 `current time : 1000` 对应 554.6 ns | **MEASURED：1.8 GHz（1.803）** |
-| 一.5 | 拓扑规模 60/96 vs 120/188 HA | 外部 12top/188 HA 表 + 96 HA 配置 | **必须先定死** | OPEN |
+| 一.5 | 拓扑规模 60/96 vs 120/188 HA | 内部确认：**120 AI 核 / 188 HA** | 基线锁定 | **CONFIRMED：120/188（12top）** |
 | 一.6 | HHA pipe 公式 / COC·3DIO 选路 | 两套公式并存 | 地址位翻转 → 端口映射 | OPEN |
 | 一.7 | COC 同 line 跨 sector 写合并 | 外部只做子集合并 | 相邻 sector 写延迟 | OPEN |
 | 二.1–二.7 | 分模块参数 | — | 见 `open_questions.md` | OPEN |
 
-### 已由 state dump 自证（`HA_0_0_0_0_state.txt`，4596 行/次）
+### HHA 逐事务日志（`HA_<a>_<b>_<c>_<n>_debug.txt`）已确认的观测点
+
+| 观测点 | 日志里的样子 | 用途 |
+| --- | --- | --- |
+| 事务入口 | `[TOP RXREQ] port_0, subPort_0, ... task=N, <REQ, ..., size: 0x6, addr: 0x888...` | 请求侧事件 + 地址 + 长度（size 是 log2，十六进制） |
+| 响应出口 | `[TOP TXRSP] succ, Port_0, ...` | 响应侧事件（**不带 addr**） |
+| TAG/DIR 查找 | `set=0x74, tag=0x8880000000, tag_way=0xffffffff, hit ai TAG=0, hit ai DIR=0, isDmtSucc=1` | **L2 set 索引直接可见** → 可反推 set hash，而不必读代码 |
+| 资源需求 | `pqneed / ltabneed / missbufneed / wayneed / datbufneed / mergebufneed` | 与外部队列模型逐项对应 |
+| 单事务延迟分解 | `delay=38, frontend=-101, backend=139` | frontend + backend = delay，可做停顿分解 |
+| DRAM 命令 | `DDR_INTF SCH[0][0] TX CMD SUCC [READ] [addr=0x10003a00,burst=2,qos=3]` | 命令级时间戳（B6 的实证） |
+| 流水内部延迟 | `MATA front end duration=11ns` | 固定拍数标定 |
+
+**两个已确认的配对限制**（已写进工具与模板）：
+
+1. ESL 的 `task` 与 MoonSim 的 `txnid` 是两套独立分配器，**永不相同**。跨机差分必须用 `--key addr`（地址 + 通道 + 事件 + 第几次），`--key tx_id` 只用于单侧延迟统计。
+2. RSP/DAT 行不带 `addr`，所以地址配对只能覆盖请求侧；响应侧延迟只能在各自日志内用本地事务号算，再比分布。
+
+
 
 | 参数 | 证据 | 与外部实现的关系 |
 | --- | --- | --- |

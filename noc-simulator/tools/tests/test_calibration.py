@@ -284,7 +284,7 @@ class TestShim(unittest.TestCase):
         buf = io.StringIO()
         esl_shim.write_template(buf)
         tmpl = json.loads(buf.getvalue())
-        self.assertEqual(set(tmpl["columns"]), set(event_diff.CANONICAL_FIELDS))
+        self.assertEqual(set(tmpl["fields"]), set(event_diff.CANONICAL_FIELDS))
 
 
 class TestFlitConverter(unittest.TestCase):
@@ -381,6 +381,61 @@ class TestShimTextMode(unittest.TestCase):
         evs, _ = esl_shim.convert_rows(rows, m)
         # The earlier (broader) rule wins even though both could match a TX line.
         self.assertEqual(evs[0]["event"], "BLOCK")
+
+
+class TestAddrKeying(unittest.TestCase):
+    """Two simulators allocate unrelated transaction ids; only the stimulus is shared."""
+
+    def _log(self, txids):
+        rows = []
+        for addr, tx in zip(("0x1000", "0x2000"), txids):
+            rows.append((10, tx, "INJECT", "SRC0", "REQ", addr, 64, 0))
+            rows.append((40, tx, "ARRIVE", "HA0", "REQ", addr, 64, 0))
+        return rows
+
+    def diff(self, mode):
+        with tempfile.TemporaryDirectory() as d:
+            r = write(Path(d), "r.csv", canon(self._log(("1", "2"))))
+            e = write(Path(d), "e.csv", canon(self._log(("101", "102"))))
+            return event_diff.find_divergences(
+                event_diff.load_canonical_csv(r),
+                event_diff.load_canonical_csv(e),
+                key=mode)
+
+    def test_tx_id_mode_cannot_pair_different_allocators(self):
+        self.assertGreater(len(self.diff("tx_id")), 0)
+
+    def test_addr_mode_pairs_across_simulators(self):
+        self.assertEqual(self.diff("addr"), [])
+
+
+class TestRealHhaSample(unittest.TestCase):
+    REPO = Path(__file__).resolve().parents[3]
+    SAMPLE = REPO / "docs/calibration/sample_400.txt"
+    MAP = REPO / "docs/calibration/esl_field_map.template.json"
+
+    @unittest.skipUnless(SAMPLE.exists() and MAP.exists(), "HHA sample not present")
+    def test_parses_real_debug_log(self):
+        import esl_shim
+        m = esl_shim.load_map(self.MAP)
+        rows = esl_shim.parse_raw(self.SAMPLE.read_text(encoding="utf-8"), m, "HHA63")
+        evs, _ = esl_shim.convert_rows(rows, m)
+        self.assertGreater(len(evs), 10)
+        self.assertTrue(all(e["node_role"].startswith("HHA63") for e in evs))
+        self.assertTrue(any(e["bytes"] == 64 for e in evs))
+        self.assertTrue(any(e["addr"].startswith("0x") for e in evs))
+        self.assertEqual([e["cycle"] for e in evs],
+                         sorted(e["cycle"] for e in evs))
+
+    @unittest.skipUnless(SAMPLE.exists() and MAP.exists(), "HHA sample not present")
+    def test_addr_mode_keeps_only_addressable_events(self):
+        import esl_shim
+        m = esl_shim.load_map(self.MAP)
+        rows = esl_shim.parse_raw(self.SAMPLE.read_text(encoding="utf-8"), m, "HHA63")
+        evs, _ = esl_shim.convert_rows(rows, m)
+        kept = [e for e in evs if e["addr"] not in ("", "0")]
+        self.assertGreater(len(kept), 0)
+        self.assertLess(len(kept), len(evs))
 
 
 class TestEndToEnd(unittest.TestCase):
