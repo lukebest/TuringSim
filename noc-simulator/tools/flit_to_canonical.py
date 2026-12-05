@@ -49,11 +49,14 @@ def _tx_id(row: Dict[str, str]) -> str:
 
 def convert(
     rows: Sequence[Dict[str, str]],
-    ghz: float = 2.8,
+    ghz: Optional[float] = None,
     kind_map: Optional[Dict[str, str]] = None,
     window_ns: Optional[tuple] = None,
     scope: str = "all",
     ha_die: int = 0,
+    ghz_top: float = 2.5,
+    ghz_bottom: float = 1.8,
+    bottom_dies: Sequence[int] = (0, 7),
 ) -> List[Dict[str, Any]]:
     """scope="ha" keeps only the request's arrival at a home agent.
 
@@ -90,6 +93,15 @@ def convert(
         # transaction inherit it, otherwise address-keyed pairing cannot see them.
         addr = raw_addr if has_addr else addr_by_tx.get(txn, "0")
 
+        try:
+            die = int(row.get("die", "0"))
+        except ValueError:
+            die = 0
+        # Top and bottom dies run at different clocks (2.5 vs 1.8 GHz); converting the
+        # whole trace with one constant shifts every cross-die comparison.
+        clock = ghz if ghz is not None else (
+            ghz_bottom if die in bottom_dies else ghz_top)
+
         # DEV_IN on a bridge bound to an HA id is the request *arriving at memory*,
         # not being injected at the source. Pair that with the HHA-side RXREQ.
         at_ha = kind == "DEV_IN" and (row.get("ha_id", "") or "").strip()
@@ -106,7 +118,7 @@ def convert(
 
         out.append(
             {
-                "cycle": int(t_ns * ghz + 0.5),
+                "cycle": int(t_ns * clock + 0.5),
                 "tx_id": _tx_id(row),
                 "event": event,
                 "node_role": _node_role(row),
@@ -128,7 +140,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--trace-dir", type=Path, required=True, help="directory holding flit.csv")
     ap.add_argument("--file", default="flit.csv")
-    ap.add_argument("--ghz", type=float, default=2.8, help="cycles per ns (default 2.8)")
+    ap.add_argument("--ghz", type=float, default=None,
+                    help="uniform cycles/ns; overrides the per-die clocks")
+    ap.add_argument("--ghz-top", type=float, default=2.5, help="top-die clock (default 2.5)")
+    ap.add_argument("--ghz-bottom", type=float, default=1.8, help="bottom-die clock (default 1.8)")
+    ap.add_argument("--bottom-die", type=int, action="append", default=None,
+                    help="die index running at the bottom clock (repeatable; default 0 and 7)")
     ap.add_argument("--window-ns", default=None, help="t0:t1 half-open window in ns")
     ap.add_argument("--scope", choices=("all", "ha"), default="all",
                     help="'ha' keeps only the request's arrival at a home agent")
@@ -144,7 +161,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if args.window_ns:
         lo, hi = args.window_ns.split(":")
         window = (float(lo), float(hi))
-    events = convert(rows, args.ghz, None, window, args.scope)
+    events = convert(rows, args.ghz, None, window, args.scope, args.ha_die,
+                     args.ghz_top, args.ghz_bottom,
+                     tuple(args.bottom_die) if args.bottom_die else (0, 7))
     write_canonical(events, args.out)
     print(f"[OK] {len(events)} events from {path} -> {args.out}")
     return 0
