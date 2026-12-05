@@ -532,6 +532,18 @@ class TestRealFlitLog(unittest.TestCase):
         self.assertEqual(ejt - inj, 17)
         self.assertEqual(sum(1 for e in f21 if e["event"] == "ARRIVE"), 7)
 
+    @unittest.skipUnless(SAMPLE.exists() and MAP.exists(), "flit sample not present")
+    def test_destination_id_is_carried_in_addr(self):
+        """tgtid encodes (die << 16) | port; it is the only node id the flit log has."""
+        import esl_shim
+        m = esl_shim.load_map(self.MAP)
+        evs, _ = esl_shim.convert_rows(
+            esl_shim.parse_raw(self.SAMPLE.read_text(encoding="utf-8"), m, "D1"), m)
+        addrs = {e["addr"] for e in evs if e["addr"]}
+        self.assertEqual(addrs, {"0x1004a"})
+        self.assertEqual(0x1004a >> 16, 1)      # die
+        self.assertEqual(0x1004a & 0xFFFF, 0x4a)  # port
+
 
 class TestPerDieClock(unittest.TestCase):
     """Top and bottom dies run at 2.5 and 1.8 GHz; one constant shifts cross-die compares."""
