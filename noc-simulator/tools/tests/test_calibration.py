@@ -533,6 +533,32 @@ class TestRealFlitLog(unittest.TestCase):
         self.assertEqual(sum(1 for e in f21 if e["event"] == "ARRIVE"), 7)
 
 
+class TestPerDieClock(unittest.TestCase):
+    """Top and bottom dies run at 2.5 and 1.8 GHz; one constant shifts cross-die compares."""
+
+    HEADER = "time_ns,die,ring,channel,kind,size_bytes,txnid,flitid,addr,bridge,ha_id"
+    ROWS = ["10.0,1,0,REQ,DEV_IN,64,1,0,0x100,br,",
+            "10.0,0,0,REQ,DEV_IN,64,2,0,0x200,br,"]
+
+    def rows(self):
+        import csv as _csv
+        import io as _io
+        return list(_csv.DictReader(
+            _io.StringIO("\n".join([self.HEADER] + self.ROWS) + "\n")))
+
+    def test_die_chooses_the_clock(self):
+        import flit_to_canonical
+        evs = flit_to_canonical.convert(self.rows())
+        by_tx = {e["tx_id"]: e["cycle"] for e in evs}
+        self.assertEqual(by_tx["t2_f0"], 18)   # bottom: 10 ns x 1.8
+        self.assertEqual(by_tx["t1_f0"], 25)   # top:    10 ns x 2.5
+
+    def test_uniform_override_still_works(self):
+        import flit_to_canonical
+        evs = flit_to_canonical.convert(self.rows(), ghz=2.8)
+        self.assertEqual(sorted(e["cycle"] for e in evs), [28, 28])
+
+
 class TestEndToEnd(unittest.TestCase):
     def test_shim_to_diff_pass(self):
         raw_a = "tick,pid,type,comp,port,pa,len\n10000,P1,SEND_REQ,src_0,REQ,0x40,64\n30000,P1,DONE,src_0,DAT,0x40,64\n"
