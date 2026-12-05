@@ -1,0 +1,3 @@
+[1001.4 ns] [DEBUG ] [TCsHighWay.cpp : 984 : work_phase ] Time : 1803 ManyRing_0_0_0_19Req_sub0CS15_highWay sendFlit to direction:0, PayLoadInfo:{"flitID":28,"PayLoadInfo":{"channel":"Req","srcid":"0x229","tgtid":"0x70231","QOS":"0x2"}} 
+[1002.5 ns] [DEBUG ] [TCsHighWay.cpp : 984 : work_phase ] Time : 1805 ManyRing_0_0_0_19Req_sub0CS14_highWay sendFlit to direction:0, PayLoadInfo:{"flitID":28,"PayLoadInfo":{"channel":"Req","srcid":"0x229","tgtid":"0x70231","QOS":"0x2"}} 
+[1002.9 ns] [DEBUG ] [TCsHighWay.cpp : 984 : work_phase ] Time : 1806 ManyRing_0_0_0_19Req_sub0CS13_highWay sendFlit to direction:0, PayLoadInfo:{"flitID":28,"PayLoadInfo":{"channel":"Req","srcid":"0x229","tgtid":"0x70231","QOS":"0x2"}}
