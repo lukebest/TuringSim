@@ -105,7 +105,13 @@ def _parse_text(text: str, mapping: Dict[str, Any],
 
     rows: List[Dict[str, str]] = []
     require = tuple(mapping.get("require", ()))
-    for line in text.splitlines():
+    records = text.splitlines()
+    splitter = mapping.get("record_split")
+    if splitter:
+        # Some logs concatenate every record on one physical line; split on the
+        # timestamp prefix instead of newlines.
+        records = [r for r in re.split(splitter, text) if r.strip()]
+    for line in records:
         if not line.strip():
             continue
         event = next((ev for pat, ev in rules

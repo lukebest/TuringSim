@@ -499,6 +499,40 @@ class TestAlign(unittest.TestCase):
                                         event_diff.align_to_first(ext)), [])
 
 
+class TestRealFlitLog(unittest.TestCase):
+    """Per-flit ring log: records are concatenated on one physical line."""
+
+    REPO = Path(__file__).resolve().parents[3]
+    SAMPLE = REPO / "docs/calibration/promptD_output.md"
+    MAP = REPO / "docs/calibration/esl_flit_map.json"
+
+    @unittest.skipUnless(SAMPLE.exists() and MAP.exists(), "flit sample not present")
+    def test_splits_concatenated_records(self):
+        import esl_shim
+        m = esl_shim.load_map(self.MAP)
+        evs, _ = esl_shim.convert_rows(
+            esl_shim.parse_raw(self.SAMPLE.read_text(encoding="utf-8"), m, "D1"), m)
+        kinds = [e["event"] for e in evs]
+        self.assertEqual(len(evs), 16)
+        self.assertEqual(kinds.count("INJECT"), 2)
+        self.assertEqual(kinds.count("ARRIVE"), 13)
+        self.assertEqual(kinds.count("EJECT"), 1)
+
+    @unittest.skipUnless(SAMPLE.exists() and MAP.exists(), "flit sample not present")
+    def test_inject_to_eject_latency(self):
+        import esl_shim
+        m = esl_shim.load_map(self.MAP)
+        evs, _ = esl_shim.convert_rows(
+            esl_shim.parse_raw(self.SAMPLE.read_text(encoding="utf-8"), m, "D1"), m)
+        f21 = [e for e in evs if e["tx_id"] == "21"]
+        inj = next(e["cycle"] for e in f21 if e["event"] == "INJECT")
+        ejt = next(e["cycle"] for e in f21 if e["event"] == "EJECT")
+        self.assertEqual(inj, 1881)
+        self.assertEqual(ejt, 1898)
+        self.assertEqual(ejt - inj, 17)
+        self.assertEqual(sum(1 for e in f21 if e["event"] == "ARRIVE"), 7)
+
+
 class TestEndToEnd(unittest.TestCase):
     def test_shim_to_diff_pass(self):
         raw_a = "tick,pid,type,comp,port,pa,len\n10000,P1,SEND_REQ,src_0,REQ,0x40,64\n30000,P1,DONE,src_0,DAT,0x40,64\n"
