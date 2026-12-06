@@ -522,6 +522,8 @@ void RingNet::commitHighway(std::int64_t now) {
         for (int d = 0; d < kDirs; d++) {
             const int nb = c.neighbour[d];
             if (Flit *f = c.send[d]) {
+                if (flitTrace && f->txn)
+                    flitTrace->recordHop(currentTick, die, ring, c.id, d, *f->txn, f->flitId);
                 if (nb == c.id) // HalfRing end: turn around
                     c.in[d ^ 1].push_back(f);
                 else

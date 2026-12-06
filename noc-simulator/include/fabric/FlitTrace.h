@@ -66,6 +66,10 @@ class FlitTrace {
                      const Transaction &txn, std::uint64_t flitId);
     void recordRingEvent(Tick now, int die, int ring, const char *kind,
                          const Transaction &txn, std::uint64_t flitId);
+    // One row per cross-station hop. The ESL per-flit log records every ring hop, so
+    // hop-level latency cannot be compared without this.
+    void recordHop(Tick now, int die, int ring, int cs, int dir,
+                   const Transaction &txn, std::uint64_t flitId);
     void recordExc(Tick now, int devType, int die, std::uint32_t port,
                    const Transaction &txn, std::uint32_t bytes);
 
@@ -79,7 +83,8 @@ class FlitTrace {
     std::FILE *flitFp_ = nullptr;
     std::FILE *pkgFp_ = nullptr;
     std::FILE *excFp_ = nullptr;
-    std::vector<char> flitBuf_, pkgBuf_, excBuf_;
+    std::FILE *hopFp_ = nullptr;
+    std::vector<char> flitBuf_, pkgBuf_, excBuf_, hopBuf_;
 };
 
 } // namespace fabric

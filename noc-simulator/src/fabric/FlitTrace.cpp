@@ -30,6 +30,8 @@ FlitTrace::FlitTrace(const std::string &dir, double winStartNs, double winEndNs)
                      "time_ns,die,channel,opcode,size_bytes,srcid,tgtid,txnid,flitid,addr\n");
     excFp_ = openCsv(root / "exc.csv", excBuf_,
                      "time_ns,devtype,die,port,srcid,txnid,size_bytes\n");
+    hopFp_ = openCsv(root / "hop.csv", hopBuf_,
+                     "time_ns,die,ring,cs,dir,channel,txnid,flitid,srcid,tgtid\n");
 }
 
 FlitTrace::~FlitTrace() {
@@ -37,12 +39,14 @@ FlitTrace::~FlitTrace() {
     if (flitFp_) std::fclose(flitFp_);
     if (pkgFp_) std::fclose(pkgFp_);
     if (excFp_) std::fclose(excFp_);
+    if (hopFp_) std::fclose(hopFp_);
 }
 
 void FlitTrace::flush() {
     if (flitFp_) std::fflush(flitFp_);
     if (pkgFp_) std::fflush(pkgFp_);
     if (excFp_) std::fflush(excFp_);
+    if (hopFp_) std::fflush(hopFp_);
 }
 
 const char *FlitTrace::lowerChannel(Channel ch) {
@@ -152,6 +156,22 @@ void FlitTrace::recordExc(Tick now, int devType, int die, std::uint32_t port,
                                 static_cast<unsigned long long>(txn.tag),
                                 bytes);
     if (n > 0) std::fwrite(line, 1, static_cast<std::size_t>(n), excFp_);
+}
+
+void FlitTrace::recordHop(Tick now, int die, int ring, int cs, int dir,
+                          const Transaction &txn, std::uint64_t flitId) {
+    const double ns = ticksToNs(now);
+    if (!inWindow(ns)) return;
+
+    char line[192];
+    const int n = std::snprintf(
+        line, sizeof(line), "%.2f,%d,%d,%d,%d,%s,%llu,%llu,%u,%u\n",
+        ns, die, ring, cs, dir, lowerChannel(txn.channel),
+        static_cast<unsigned long long>(txn.tag),
+        static_cast<unsigned long long>(flitId),
+        eslNodeId(txn.traceSrc.valid() ? txn.traceSrc : txn.src),
+        eslNodeId(txn.dst));
+    if (n > 0) std::fwrite(line, 1, static_cast<std::size_t>(n), hopFp_);
 }
 
 } // namespace fabric
