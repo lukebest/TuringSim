@@ -52,17 +52,36 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--log", type=Path, required=True, help="log directory (scanned recursively)")
     ap.add_argument("--out", type=Path, required=True)
-    ap.add_argument("--ha-glob", default="HA_*_debug.txt")
-    ap.add_argument("--flit-glob", default="*[Ff]lit*")
+    ap.add_argument("--ha-glob", default=None, help="optional name filter for HHA logs")
+    ap.add_argument("--flit-glob", default=None, help="optional name filter for flit logs")
     ap.add_argument("--target-tgt", default=None, help="target id whose path to dump, e.g. 0x23f")
     ap.add_argument("--target-time", type=int, default=None,
                     help="cycle at which that target is reached (picks the nearest flit)")
     ap.add_argument("--cap", type=int, default=200, help="max entries per list (default 200)")
     args = ap.parse_args(argv)
 
-    ha_files = sorted(args.log.rglob(args.ha_glob))
-    flit_files = sorted(p for p in args.log.rglob(args.flit_glob) if p.is_file())
-    flit_files = [p for p in flit_files if p not in ha_files]
+    def classify(path: Path) -> str:
+        """Name patterns differ per run, so decide by content instead."""
+        try:
+            head = path.open("r", encoding="utf-8", errors="replace").read(8192)
+        except OSError:
+            return ""
+        if "ManyRing_" in head and ("sendFlit" in head or "pushFlitToIn" in head):
+            return "flit"
+        if "recvChiFlit" in head or "task=" in head or "receiveFromDevice" in head:
+            return "hha"
+        return ""
+
+    ha_files, flit_files = [], []
+    for path in sorted(args.log.rglob("*")):
+        if not path.is_file():
+            continue
+        if args.ha_glob and path.match(args.ha_glob):
+            ha_files.append(path); continue
+        if args.flit_glob and path.match(args.flit_glob):
+            flit_files.append(path); continue
+        kind = classify(path)
+        (ha_files if kind == "hha" else flit_files if kind == "flit" else []).append(path)
     if not ha_files and not flit_files:
         print(f"[ERR] no logs under {args.log}", file=sys.stderr)
         return 2
