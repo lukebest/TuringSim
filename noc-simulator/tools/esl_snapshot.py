@@ -37,6 +37,8 @@ TIME = re.compile(r"\bTime\s*:\s*(\d+)")
 FLIT_ID = re.compile(r"flitID\"?\s*:\s*\"?(\d+)")
 TGTID = re.compile(r"tgtid\"?\s*:\s*\"?(0x[0-9a-fA-F]+)")
 CHANNEL = re.compile(r"\"channel\"\s*:\s*\"(\w+)\"")
+CHANNEL_ALT = re.compile(r"<(REQ|RSP|SNP|DAT),", re.IGNORECASE)
+NS_STAMP = re.compile(r"\[(\d+(?:\.\d+)?)\s*ns\]")
 SRCID = re.compile(r"srcid\"?\s*:\s*\"?(0x[0-9a-fA-F]+)")
 ADDR_COLON = re.compile(r"\baddr\s*:\s*(0x[0-9a-fA-F]+)")
 ADDR_EQ = re.compile(r"\baddr\s*=\s*(0x[0-9a-fA-F]+)")
@@ -54,6 +56,21 @@ def records(path: Path) -> List[str]:
             if r.strip()]
 
 
+def records_ts(path: Path) -> List[tuple]:
+    """(ns, text) pairs: the timestamp lives in the separator, which split discards."""
+    text = path.read_text(encoding="utf-8", errors="replace")
+    out = []
+    marks = list(RECORD.finditer(text))
+    for i, m in enumerate(marks):
+        end = marks[i + 1].start() if i + 1 < len(marks) else len(text)
+        body = text[m.end():end]
+        if body.strip():
+            prefix = text[m.start():m.end()]
+            ns = NS_STAMP.search(prefix)
+            out.append((float(ns.group(1)) if ns else None, body))
+    return out
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--log", type=Path, action="append", required=True,
@@ -65,6 +82,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--target-time", type=int, default=None,
                     help="cycle at which that target is reached (picks the nearest flit)")
     ap.add_argument("--cap", type=int, default=200, help="max entries per list (default 200)")
+    ap.add_argument("--trace-addr", action="append", default=None,
+                    help="dump every record mentioning this address (who talks to whom)")
     args = ap.parse_args(argv)
 
     def classify(path: Path) -> str:
@@ -96,6 +115,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return 2
 
     out: Dict[str, object] = {
+        "trace_addr": [],
         "discovery": {"files": [], "kinds": {"hha": 0, "flit": 0, "other": 0}},
         "record_types": {},
         "ha_files": {},
@@ -127,9 +147,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ddr_seen = set()
 
     for path in ha_files:
-        ha_records = records(path)
+        ha_records = [t for _, t in records_ts(path)]
         out["counts"]["ha_records"] += len(ha_records)
-        for rec in ha_records:
+        for ns, rec in records_ts(path):
+            if args.trace_addr and any(a.lower() in rec.lower() for a in args.trace_addr) and len(out["trace_addr"]) < args.cap:
+                out["trace_addr"].append({"file": path.name, "kind": "hha",
+                                          "t": int(TIME.search(rec).group(1)) if TIME.search(rec) else None,
+                                          "ns": ns,
+                                          "ch": (CHANNEL.search(rec).group(1) if CHANNEL.search(rec)
+                                                 else (CHANNEL_ALT.search(rec).group(1).upper() if CHANNEL_ALT.search(rec) else None)),
+                                          "src": (SRCID.search(rec).group(1) if SRCID.search(rec) else None),
+                                          "tgt": (TGTID.search(rec).group(1) if TGTID.search(rec) else None)})
             for sig in SIGNATURES:
                 if sig in rec:
                     sig_counts[sig] += 1
@@ -167,9 +195,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     target = args.target_tgt.lower() if args.target_tgt else None
     for path in flit_files:
-        flit_records = records(path)
+        flit_records = [t for _, t in records_ts(path)]
         out["counts"]["flit_records"] += len(flit_records)
-        for rec in flit_records:
+        for ns, rec in records_ts(path):
+            if args.trace_addr and any(a.lower() in rec.lower() for a in args.trace_addr) and len(out["trace_addr"]) < args.cap:
+                out["trace_addr"].append({"file": path.name, "kind": "flit",
+                                          "t": int(TIME.search(rec).group(1)) if TIME.search(rec) else None,
+                                          "ns": ns,
+                                          "ch": (CHANNEL.search(rec).group(1) if CHANNEL.search(rec)
+                                                 else (CHANNEL_ALT.search(rec).group(1).upper() if CHANNEL_ALT.search(rec) else None)),
+                                          "src": (SRCID.search(rec).group(1) if SRCID.search(rec) else None),
+                                          "tgt": (TGTID.search(rec).group(1) if TGTID.search(rec) else None)})
             for sig in SIGNATURES:
                 if sig in rec:
                     sig_counts[sig] += 1
