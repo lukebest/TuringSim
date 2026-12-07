@@ -1,0 +1,1591 @@
+{
+ "addr_to_tgt": {
+  "0x15000000": {
+   "0x252": 1
+  },
+  "0x15400000": {
+   "0x229": 1,
+   "0x70231": 2
+  },
+  "0x15800000": {
+   "0x253": 1,
+   "0x70206": 2
+  },
+  "0x8008000000": {
+   "0x22e": 1,
+   "0x70232": 2
+  },
+  "0x8020000000": {
+   "0x25c": 1
+  },
+  "0x8880000000": {
+   "0x23f": 1
+  },
+  "0x8880031200": {
+   "0x24d": 1
+  }
+ },
+ "counts": {
+  "flit_files": 143,
+  "flit_records": 1201102,
+  "ha_files": 10,
+  "ha_records": 388
+ },
+ "ddr": [],
+ "discovery": {
+  "files": [
+   {
+    "bytes": 137,
+    "kind": "other",
+    "name": "HA_0_0_0_0_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_0_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_10_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_10_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_11_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_11_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_12_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_12_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_13_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_13_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_14_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_14_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_15_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_15_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_16_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_16_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_17_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_17_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_18_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_18_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_19_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_19_state.txt"
+   },
+   {
+    "bytes": 137,
+    "kind": "other",
+    "name": "HA_0_0_0_1_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_1_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_20_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_20_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_21_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_21_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_22_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_22_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_23_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_23_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_24_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_24_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_25_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_25_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_26_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_26_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_27_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_27_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_28_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_28_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_29_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_29_state.txt"
+   },
+   {
+    "bytes": 137,
+    "kind": "other",
+    "name": "HA_0_0_0_2_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_2_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_30_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_30_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_31_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_31_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_32_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_32_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_33_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_33_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_34_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_34_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_35_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_35_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_36_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_36_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_37_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_37_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_38_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_38_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_39_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_39_state.txt"
+   },
+   {
+    "bytes": 137,
+    "kind": "other",
+    "name": "HA_0_0_0_3_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_3_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_40_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_40_state.txt"
+   },
+   {
+    "bytes": 13585,
+    "kind": "hha",
+    "name": "HA_0_0_0_41_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_41_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_42_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_42_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_43_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_43_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_44_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_44_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_45_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_45_state.txt"
+   },
+   {
+    "bytes": 12214,
+    "kind": "hha",
+    "name": "HA_0_0_0_46_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_46_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_47_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_47_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_48_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_48_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_49_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_49_state.txt"
+   },
+   {
+    "bytes": 137,
+    "kind": "other",
+    "name": "HA_0_0_0_4_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_4_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_50_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_50_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_51_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_51_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_52_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_52_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_53_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_53_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_54_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_54_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_55_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_55_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_56_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_56_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_57_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_57_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_58_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_58_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_59_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_59_state.txt"
+   },
+   {
+    "bytes": 137,
+    "kind": "other",
+    "name": "HA_0_0_0_5_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_5_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_60_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_60_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_61_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_61_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_62_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_62_state.txt"
+   },
+   {
+    "bytes": 13751,
+    "kind": "hha",
+    "name": "HA_0_0_0_63_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_63_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_64_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_64_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_65_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_65_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_66_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_66_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_67_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_67_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_68_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_68_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_69_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_69_state.txt"
+   },
+   {
+    "bytes": 137,
+    "kind": "other",
+    "name": "HA_0_0_0_6_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_6_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_70_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_70_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_71_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_71_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_72_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_72_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_73_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_73_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_74_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_74_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_75_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_75_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_76_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_76_state.txt"
+   },
+   {
+    "bytes": 6209,
+    "kind": "hha",
+    "name": "HA_0_0_0_77_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_77_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_78_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_78_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_79_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_79_state.txt"
+   },
+   {
+    "bytes": 137,
+    "kind": "other",
+    "name": "HA_0_0_0_7_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_7_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_80_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_80_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_81_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_81_state.txt"
+   },
+   {
+    "bytes": 13748,
+    "kind": "hha",
+    "name": "HA_0_0_0_82_debug.txt"
+   },
+   {
+    "bytes": 662435,
+    "kind": "other",
+    "name": "HA_0_0_0_82_state.txt"
+   },
+   {
+    "bytes": 13616,
+    "kind": "hha",
+    "name": "HA_0_0_0_83_debug.txt"
+   },
+   {
+    "bytes": 662433,
+    "kind": "other",
+    "name": "HA_0_0_0_83_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_84_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_84_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_85_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_85_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_86_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_86_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_87_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_87_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_88_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_88_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_89_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_89_state.txt"
+   },
+   {
+    "bytes": 137,
+    "kind": "other",
+    "name": "HA_0_0_0_8_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_8_state.txt"
+   },
+   {
+    "bytes": 17951,
+    "kind": "hha",
+    "name": "HA_0_0_0_90_debug.txt"
+   },
+   {
+    "bytes": 662440,
+    "kind": "other",
+    "name": "HA_0_0_0_90_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_91_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_91_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_92_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_92_state.txt"
+   },
+   {
+    "bytes": 138,
+    "kind": "other",
+    "name": "HA_0_0_0_93_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_93_state.txt"
+   },
+   {
+    "bytes": 137,
+    "kind": "other",
+    "name": "HA_0_0_0_9_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_0_9_state.txt"
+   },
+   {
+    "bytes": 139,
+    "kind": "other",
+    "name": "HA_0_0_7_100_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_7_100_state.txt"
+   },
+   {
+    "bytes": 139,
+    "kind": "other",
+    "name": "HA_0_0_7_101_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_7_101_state.txt"
+   },
+   {
+    "bytes": 139,
+    "kind": "other",
+    "name": "HA_0_0_7_102_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_7_102_state.txt"
+   },
+   {
+    "bytes": 139,
+    "kind": "other",
+    "name": "HA_0_0_7_103_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_7_103_state.txt"
+   },
+   {
+    "bytes": 139,
+    "kind": "other",
+    "name": "HA_0_0_7_104_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_7_104_state.txt"
+   },
+   {
+    "bytes": 139,
+    "kind": "other",
+    "name": "HA_0_0_7_105_debug.txt"
+   },
+   {
+    "bytes": 662432,
+    "kind": "other",
+    "name": "HA_0_0_7_105_state.txt"
+   }
+  ],
+  "kinds": {
+   "flit": 143,
+   "hha": 10,
+   "other": 2754
+  }
+ },
+ "ha_files": {
+  "135": {
+   "0x10046": 2,
+   "0x229": 2,
+   "0x70231": 3
+  },
+  "140": {
+   "0x22e": 2,
+   "0x280": 2,
+   "0x70232": 3
+  },
+  "177": {
+   "0x1004a": 2,
+   "0x253": 2,
+   "0x70206": 3
+  },
+  "41": {
+   "0x229": 7,
+   "0x70231": 3
+  },
+  "46": {
+   "0x22e": 5,
+   "0x70232": 3
+  },
+  "63": {
+   "0x10042": 3,
+   "0x23f": 4
+  },
+  "77": {
+   "0x24d": 1
+  },
+  "82": {
+   "0x1004a": 3,
+   "0x252": 4
+  },
+  "83": {
+   "0x253": 7,
+   "0x70206": 3
+  },
+  "90": {
+   "0x25c": 3,
+   "0x280": 6
+  }
+ },
+ "l2": [],
+ "paths": {
+  "flitID": 69,
+  "hops": [
+   {
+    "cs": 1,
+    "die": 0,
+    "dir": 1,
+    "ring": 0,
+    "t": 3024
+   },
+   {
+    "cs": 2,
+    "die": 0,
+    "dir": 1,
+    "ring": 0,
+    "t": 3025
+   },
+   {
+    "cs": 3,
+    "die": 0,
+    "dir": 1,
+    "ring": 0,
+    "t": 3027
+   },
+   {
+    "cs": 4,
+    "die": 0,
+    "dir": 1,
+    "ring": 0,
+    "t": 3030
+   },
+   {
+    "cs": 5,
+    "die": 0,
+    "dir": 1,
+    "ring": 0,
+    "t": 3031
+   },
+   {
+    "cs": 6,
+    "die": 0,
+    "dir": 1,
+    "ring": 0,
+    "t": 3033
+   },
+   {
+    "cs": 7,
+    "die": 0,
+    "dir": 1,
+    "ring": 0,
+    "t": 3035
+   },
+   {
+    "cs": 15,
+    "die": 0,
+    "dir": 0,
+    "ring": 23,
+    "t": 3043
+   },
+   {
+    "cs": 14,
+    "die": 0,
+    "dir": 0,
+    "ring": 23,
+    "t": 3044
+   },
+   {
+    "cs": 13,
+    "die": 0,
+    "dir": 0,
+    "ring": 23,
+    "t": 3046
+   },
+   {
+    "cs": 12,
+    "die": 0,
+    "dir": 0,
+    "ring": 23,
+    "t": 3052
+   },
+   {
+    "cs": 11,
+    "die": 0,
+    "dir": 0,
+    "ring": 23,
+    "t": 3053
+   }
+  ],
+  "nearest": 3053,
+  "tgtid": "0x23f"
+ },
+ "record_types": {
+  "DDR_INTF": 35,
+  "ManyRing_": 1201102,
+  "TOP RX": 30,
+  "TOP TX": 23,
+  "aiTagDirLookUp": 10,
+  "pipeInput": 20,
+  "pushFlitToIn": 124,
+  "recvChiFlit": 30,
+  "req complete": 10,
+  "sendFlit": 1200800,
+  "split req": 10
+ },
+ "src_channels": {
+  "0x10000": {
+   "Req": 39
+  },
+  "0x10042": {
+   "Dat": 6,
+   "Rsp": 14,
+   "Snp": 14
+  },
+  "0x10044": {
+   "Snp": 11
+  },
+  "0x10046": {
+   "Dat": 9,
+   "Rsp": 4,
+   "Snp": 4
+  },
+  "0x1004a": {
+   "Dat": 18,
+   "Req": 11,
+   "Rsp": 20,
+   "Snp": 9
+  },
+  "0x229": {
+   "Req": 25,
+   "Rsp": 25
+  },
+  "0x22e": {
+   "Rsp": 21,
+   "Snp": 21
+  },
+  "0x23f": {
+   "Dat": 14
+  },
+  "0x252": {
+   "Dat": 9
+  },
+  "0x253": {
+   "Rsp": 24,
+   "Snp": 24
+  },
+  "0x25c": {
+   "Dat": 38
+  },
+  "0x280": {
+   "Req": 41
+  },
+  "0x70206": {
+   "Dat": 31,
+   "Rsp": 23
+  },
+  "0x70231": {
+   "Dat": 27,
+   "Rsp": 25
+  },
+  "0x70232": {
+   "Dat": 29,
+   "Rsp": 21
+  }
+ },
+ "tgt_channels": {
+  "0x10000": {
+   "Dat": 33
+  },
+  "0x10042": {
+   "Dat": 14,
+   "Req": 5
+  },
+  "0x10044": {
+   "Req": 7
+  },
+  "0x10046": {
+   "Dat": 24
+  },
+  "0x10047": {
+   "Req": 9
+  },
+  "0x1004a": {
+   "Dat": 36,
+   "Req": 18
+  },
+  "0x229": {
+   "Dat": 3,
+   "Rsp": 29,
+   "Snp": 4
+  },
+  "0x22e": {
+   "Dat": 8,
+   "Req": 15,
+   "Rsp": 21
+  },
+  "0x23f": {
+   "Rsp": 14,
+   "Snp": 14
+  },
+  "0x24d": {
+   "Snp": 11
+  },
+  "0x252": {
+   "Rsp": 9,
+   "Snp": 9
+  },
+  "0x253": {
+   "Dat": 4,
+   "Req": 11,
+   "Rsp": 34
+  },
+  "0x25c": {
+   "Req": 26
+  },
+  "0x280": {
+   "Dat": 59
+  },
+  "0x70206": {
+   "Rsp": 24,
+   "Snp": 24
+  },
+  "0x70231": {
+   "Req": 25,
+   "Rsp": 25
+  },
+  "0x70232": {
+   "Rsp": 21,
+   "Snp": 21
+  }
+ },
+ "trace_addr": [
+  {
+   "ch": "REQ",
+   "file": "HA_0_0_0_63_debug.txt",
+   "kind": "hha",
+   "ns": 1698.2,
+   "src": "0x10042",
+   "t": null,
+   "tgt": "0x23f"
+  },
+  {
+   "ch": null,
+   "file": "HA_0_0_0_63_debug.txt",
+   "kind": "hha",
+   "ns": 1707.9,
+   "src": null,
+   "t": null,
+   "tgt": null
+  },
+  {
+   "ch": null,
+   "file": "HA_0_0_0_63_debug.txt",
+   "kind": "hha",
+   "ns": 1710.4,
+   "src": null,
+   "t": null,
+   "tgt": null
+  },
+  {
+   "ch": "DAT",
+   "file": "HA_0_0_0_63_debug.txt",
+   "kind": "hha",
+   "ns": 1838.9,
+   "src": "0x23f",
+   "t": null,
+   "tgt": "0x10042"
+  },
+  {
+   "ch": "DAT",
+   "file": "HA_0_0_0_63_debug.txt",
+   "kind": "hha",
+   "ns": 1851.4,
+   "src": "0x23f",
+   "t": null,
+   "tgt": "0x10042"
+  },
+  {
+   "ch": "DAT",
+   "file": "HA_0_0_0_63_debug.txt",
+   "kind": "hha",
+   "ns": 1851.4,
+   "src": "0x23f",
+   "t": null,
+   "tgt": "0x10042"
+  },
+  {
+   "ch": "REQ",
+   "file": "HA_0_0_0_90_debug.txt",
+   "kind": "hha",
+   "ns": 63.2,
+   "src": "0x280",
+   "t": null,
+   "tgt": "0x25c"
+  },
+  {
+   "ch": null,
+   "file": "HA_0_0_0_90_debug.txt",
+   "kind": "hha",
+   "ns": 73.9,
+   "src": null,
+   "t": null,
+   "tgt": null
+  },
+  {
+   "ch": null,
+   "file": "HA_0_0_0_90_debug.txt",
+   "kind": "hha",
+   "ns": 76.4,
+   "src": null,
+   "t": null,
+   "tgt": null
+  },
+  {
+   "ch": "DAT",
+   "file": "HA_0_0_0_90_debug.txt",
+   "kind": "hha",
+   "ns": 217.5,
+   "src": "0x25c",
+   "t": null,
+   "tgt": "0x280"
+  },
+  {
+   "ch": "DAT",
+   "file": "HA_0_0_0_90_debug.txt",
+   "kind": "hha",
+   "ns": 224.6,
+   "src": "0x25c",
+   "t": null,
+   "tgt": "0x280"
+  },
+  {
+   "ch": "DAT",
+   "file": "HA_0_0_0_90_debug.txt",
+   "kind": "hha",
+   "ns": 229.6,
+   "src": "0x25c",
+   "t": null,
+   "tgt": "0x280"
+  },
+  {
+   "ch": "DAT",
+   "file": "HA_0_0_0_90_debug.txt",
+   "kind": "hha",
+   "ns": 229.6,
+   "src": "0x25c",
+   "t": null,
+   "tgt": "0x280"
+  },
+  {
+   "ch": "DAT",
+   "file": "HA_0_0_0_90_debug.txt",
+   "kind": "hha",
+   "ns": 236.8,
+   "src": "0x25c",
+   "t": null,
+   "tgt": "0x280"
+  },
+  {
+   "ch": "DAT",
+   "file": "HA_0_0_0_90_debug.txt",
+   "kind": "hha",
+   "ns": 236.8,
+   "src": "0x25c",
+   "t": null,
+   "tgt": "0x280"
+  },
+  {
+   "ch": "Snp",
+   "file": "ManyRing_0_0_0_1x2bridge_0x102_Debug.txt",
+   "kind": "flit",
+   "ns": 1678.6,
+   "src": "0x10042",
+   "t": 3022,
+   "tgt": "0x23f"
+  },
+  {
+   "ch": "Dat",
+   "file": "ManyRing_0_0_0_1x2bridge_0x102_Debug.txt",
+   "kind": "flit",
+   "ns": 1877.5,
+   "src": "0x23f",
+   "t": 3380,
+   "tgt": "0x10042"
+  },
+  {
+   "ch": "Snp",
+   "file": "ManyRing_0_0_0_1x2bridge_0x23f_Debug.txt",
+   "kind": "flit",
+   "ns": 1697.9,
+   "src": "0x10042",
+   "t": 3057,
+   "tgt": "0x23f"
+  },
+  {
+   "ch": "Dat",
+   "file": "ManyRing_0_0_0_1x2bridge_0x23f_Debug.txt",
+   "kind": "flit",
+   "ns": 1851.8,
+   "src": "0x23f",
+   "t": 3334,
+   "tgt": "0x10042"
+  },
+  {
+   "ch": "Req",
+   "file": "ManyRing_0_0_0_1x2bridge_0x25c_Debug.txt",
+   "kind": "flit",
+   "ns": 62.9,
+   "src": "0x280",
+   "t": 114,
+   "tgt": "0x25c"
+  },
+  {
+   "ch": "Dat",
+   "file": "ManyRing_0_0_0_1x2bridge_0x25c_Debug.txt",
+   "kind": "flit",
+   "ns": 230.0,
+   "src": "0x25c",
+   "t": 415,
+   "tgt": "0x280"
+  },
+  {
+   "ch": "Dat",
+   "file": "ManyRing_0_0_0_1x2bridge_0x25c_Debug.txt",
+   "kind": "flit",
+   "ns": 237.5,
+   "src": "0x25c",
+   "t": 428,
+   "tgt": "0x280"
+  },
+  {
+   "ch": "Req",
+   "file": "ManyRing_0_0_0_1x2bridge_0x280_Debug.txt",
+   "kind": "flit",
+   "ns": 24.6,
+   "src": "0x280",
+   "t": 45,
+   "tgt": "0x25c"
+  },
+  {
+   "ch": "Dat",
+   "file": "ManyRing_0_0_0_1x2bridge_0x280_Debug.txt",
+   "kind": "flit",
+   "ns": 271.4,
+   "src": "0x25c",
+   "t": 489,
+   "tgt": "0x280"
+  },
+  {
+   "ch": "Dat",
+   "file": "ManyRing_0_0_0_1x2bridge_0x280_Debug.txt",
+   "kind": "flit",
+   "ns": 278.6,
+   "src": "0x25c",
+   "t": 502,
+   "tgt": "0x280"
+  },
+  {
+   "ch": "Dat",
+   "file": "ManyRing_0_0_1_0Dat_sub0_Debug.txt",
+   "kind": "flit",
+   "ns": 1885.4,
+   "src": "0x10042",
+   "t": 4714,
+   "tgt": "0x10000"
+  },
+  {
+   "ch": "Req",
+   "file": "ManyRing_0_0_1_1x1bridge_0x10000_Debug.txt",
+   "kind": "flit",
+   "ns": 1665.7,
+   "src": "0x10000",
+   "t": 4165,
+   "tgt": "0x10042"
+  },
+  {
+   "ch": "Dat",
+   "file": "ManyRing_0_0_1_1x1bridge_0x10000_Debug.txt",
+   "kind": "flit",
+   "ns": 1886.1,
+   "src": "0x10042",
+   "t": 4716,
+   "tgt": "0x10000"
+  },
+  {
+   "ch": "Req",
+   "file": "ManyRing_0_0_1_1x1bridge_0x10042_Debug.txt",
+   "kind": "flit",
+   "ns": 1669.3,
+   "src": "0x10000",
+   "t": 4174,
+   "tgt": "0x10042"
+  },
+  {
+   "ch": "Dat",
+   "file": "ManyRing_0_0_1_1x1bridge_0x10042_Debug.txt",
+   "kind": "flit",
+   "ns": 1882.5,
+   "src": "0x10042",
+   "t": 4707,
+   "tgt": "0x10000"
+  }
+ ]
+}
