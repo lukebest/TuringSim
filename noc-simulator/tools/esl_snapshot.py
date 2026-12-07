@@ -37,6 +37,7 @@ TIME = re.compile(r"\bTime\s*:\s*(\d+)")
 FLIT_ID = re.compile(r"flitID\"?\s*:\s*\"?(\d+)")
 TGTID = re.compile(r"tgtid\"?\s*:\s*\"?(0x[0-9a-fA-F]+)")
 CHANNEL = re.compile(r"\"channel\"\s*:\s*\"(\w+)\"")
+SRCID = re.compile(r"srcid\"?\s*:\s*\"?(0x[0-9a-fA-F]+)")
 ADDR_COLON = re.compile(r"\baddr\s*:\s*(0x[0-9a-fA-F]+)")
 ADDR_EQ = re.compile(r"\baddr\s*=\s*(0x[0-9a-fA-F]+)")
 MODULE = re.compile(r"ManyRing_(\d+)_(\d+)_(\d+)_(\d+)([A-Za-z]+)_sub(\d+)CS(\d+)")
@@ -55,7 +56,8 @@ def records(path: Path) -> List[str]:
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--log", type=Path, required=True, help="log directory (scanned recursively)")
+    ap.add_argument("--log", type=Path, action="append", required=True,
+                    help="log directory; repeat for several (scanned recursively)")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--ha-glob", default=None, help="optional name filter for HHA logs")
     ap.add_argument("--flit-glob", default=None, help="optional name filter for flit logs")
@@ -78,7 +80,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return ""
 
     ha_files, flit_files = [], []
-    for path in sorted(args.log.rglob("*")):
+    roots = args.log if isinstance(args.log, list) else [args.log]
+    all_paths = sorted({p for root in roots for p in root.rglob("*")})
+    for path in all_paths:
         if not path.is_file():
             continue
         if args.ha_glob and path.match(args.ha_glob):
@@ -97,6 +101,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "ha_files": {},
         "addr_to_tgt": {},
         "tgt_channels": {},
+        "src_channels": {},
         "paths": {},
         "l2": [],
         "ddr": [],
@@ -104,7 +109,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                    "ha_records": 0, "flit_records": 0},
     }
     sig_counts: collections.Counter = collections.Counter()
-    for path in sorted(args.log.rglob("*")):
+    for path in all_paths:
         if not path.is_file():
             continue
         kind = "hha" if path in ha_files else "flit" if path in flit_files else "other"
@@ -115,6 +120,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     addr_to_tgt: Dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
     tgt_channels: Dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
+    src_channels: Dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
     ha_map: Dict[str, collections.Counter] = {}
     hops: Dict[str, List[dict]] = collections.defaultdict(list)
     l2_seen = set()
@@ -170,8 +176,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         for rec in flit_records:
             tg = TGTID.search(rec)
             ch = CHANNEL.search(rec)
-            if tg and ch:
+            sr = SRCID.search(rec)
+            if ch and tg:
                 tgt_channels[tg.group(1).lower()][ch.group(1)] += 1
+            if ch and sr:
+                src_channels[sr.group(1).lower()][ch.group(1)] += 1
             fid = FLIT_ID.search(rec)
             if target and tg and fid and tg.group(1).lower() == target and "sendFlit to direction" in rec:
                 t = TIME.search(rec)
@@ -191,6 +200,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                           sorted(addr_to_tgt.items())[: args.cap]}
     out["tgt_channels"] = {k: dict(v) for k, v in
                            sorted(tgt_channels.items())[: args.cap]}
+    out["src_channels"] = {k: dict(v) for k, v in
+                           sorted(src_channels.items())[: args.cap]}
 
     if target and hops:
         def nearest(item):
