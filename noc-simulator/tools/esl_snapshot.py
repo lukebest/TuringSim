@@ -27,6 +27,11 @@ import sys
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence
 
+SIGNATURES = (
+    "recvChiFlit", "sendFlit", "pushFlitToIn", "aiTagDirLookUp", "DDR_INTF",
+    "pipeInput", "split req", "TOP RX", "TOP TX", "ManyRing_", "req complete",
+)
+
 RECORD = re.compile(r"\[\d+(?:\.\d+)?\s*ns\]\s*\[DEBUG\s*\]")
 TIME = re.compile(r"\bTime\s*:\s*(\d+)")
 FLIT_ID = re.compile(r"flitID\"?\s*:\s*\"?(\d+)")
@@ -87,6 +92,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return 2
 
     out: Dict[str, object] = {
+        "discovery": {"files": [], "kinds": {"hha": 0, "flit": 0, "other": 0}},
+        "record_types": {},
         "ha_files": {},
         "addr_to_tgt": {},
         "tgt_channels": {},
@@ -96,6 +103,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "counts": {"ha_files": len(ha_files), "flit_files": len(flit_files),
                    "ha_records": 0, "flit_records": 0},
     }
+    sig_counts: collections.Counter = collections.Counter()
+    for path in sorted(args.log.rglob("*")):
+        if not path.is_file():
+            continue
+        kind = "hha" if path in ha_files else "flit" if path in flit_files else "other"
+        out["discovery"]["kinds"][kind] += 1
+        if len(out["discovery"]["files"]) < args.cap:
+            out["discovery"]["files"].append(
+                {"name": path.name, "bytes": path.stat().st_size, "kind": kind})
+
     addr_to_tgt: Dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
     tgt_channels: Dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
     ha_map: Dict[str, collections.Counter] = {}
@@ -106,6 +123,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     for path in ha_files:
         ha_records = records(path)
         out["counts"]["ha_records"] += len(ha_records)
+        for rec in ha_records:
+            for sig in SIGNATURES:
+                if sig in rec:
+                    sig_counts[sig] += 1
         seen = collections.Counter()
         for rec in ha_records:
             for tg in set(TGTID.findall(rec)):
@@ -143,6 +164,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         flit_records = records(path)
         out["counts"]["flit_records"] += len(flit_records)
         for rec in flit_records:
+            for sig in SIGNATURES:
+                if sig in rec:
+                    sig_counts[sig] += 1
+        for rec in flit_records:
             tg = TGTID.search(rec)
             ch = CHANNEL.search(rec)
             if tg and ch:
@@ -159,6 +184,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         if re.search(r"direction:?\s*(\d+)", rec) else None,
                     })
 
+    out["record_types"] = dict(sig_counts.most_common())
     out["ha_files"] = {k: dict(v.most_common(20)) for k, v in
                        sorted(ha_map.items())[: args.cap]}
     out["addr_to_tgt"] = {k: dict(v) for k, v in
