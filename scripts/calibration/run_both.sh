@@ -30,14 +30,22 @@ workdir="${2:-$ROOT/out/$case_name}"
 [ -f "$case_dir/config.txt" ] || { echo "[ERR] missing $case_dir/config.txt" >&2; exit 2; }
 
 moon_bin="${MOON_BIN:?set MOON_BIN to the MoonSim simulator binary}"
+case "$moon_bin" in /*) ;; *) moon_bin="$(cd "$(dirname "$moon_bin")" && pwd)/$(basename "$moon_bin")";; esac
 data_dir="${MOON_DATA:-$case_dir}"
 
 mkdir -p "$workdir/moon" "$workdir/esl"
+workdir="$(cd "$workdir" && pwd)"
+data_dir="$(cd "$data_dir" && pwd)"
 
 echo "[1/4] MoonSim run"
-"$moon_bin" --config "$case_dir/config.txt" --data "$data_dir" --results-dir "$workdir/moon"
+# Relative paths inside config.txt (MultiRing, corecfg, traceDir) resolve against the
+# process CWD, so the simulator must start inside the data directory.
+( cd "$data_dir" && "$moon_bin" --config "$case_dir/config.txt" --data "$data_dir" \
+      --results-dir "$workdir/moon" )
+trace_dir="$data_dir/trace"
+[ -d "$trace_dir" ] || trace_dir="$workdir/moon"
 python3 "$ROOT/noc-simulator/tools/flit_to_canonical.py" \
-    --trace-dir "$workdir/moon" --out "$workdir/moon.csv"
+    --trace-dir "$trace_dir" --out "$workdir/moon.csv"
 
 if [ ! -x "$ROOT/esl_run.sh" ]; then
     echo "[STOP] esl_run.sh not found: MoonSim side is ready at $workdir/moon.csv" >&2
