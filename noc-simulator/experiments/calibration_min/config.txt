@@ -14,4 +14,4 @@ numRepeats 1
 
 MultiRing ../../data/dv200_12top/system.cfg
 
-CoreProtocol workload=one_read.cfg corecfg=../../../core-simulator/data/dv200_12top_aicore.cfg cores=1 mem=ha haExclude=0x254,0x255 haProxy=off hacfg=../../../memory-simulator/data/dv200_12top_hha.cfg l2cfg=../../../memory-simulator/data/dv200_12top_l2buffer.cfg hbmcfg=../../../memory-simulator/data/dv200_12top_hbm.cfg coc=on coccfg=../../../memory-simulator/data/dv200_12top_coc.cfg intlv=daw dawcfg=../../../memory-simulator/data/dv200_12top_daw.cfg trace=on traceDir=./trace traceWindowNs=0:2000 maxNs=2000
+CoreProtocol workload=one_read.cfg corecfg=aicore_snp.cfg cores=1 mem=ha haExclude=0x254,0x255 haProxy=off hacfg=../../../memory-simulator/data/dv200_12top_hha.cfg l2cfg=../../../memory-simulator/data/dv200_12top_l2buffer.cfg hbmcfg=../../../memory-simulator/data/dv200_12top_hbm.cfg coc=on coccfg=coc_snp.cfg intlv=daw dawcfg=../../../memory-simulator/data/dv200_12top_daw.cfg trace=on traceDir=./trace traceWindowNs=0:2000 maxNs=2000

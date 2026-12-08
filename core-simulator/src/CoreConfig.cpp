@@ -15,7 +15,7 @@ const std::set<std::string> kKeys = {
     "wr_burst",      "read_ostd_64b", "rob_depth",          "stb_depth",           "task_ostd_num",
     "kick_latency",  "boot_probe_cycles", "boot_probe_addr", "interleave", "cbusy_en", "cbusy_update_win_num",
     "cbusy_rd_ostd_waterline", "cbusy_rd_ostd_most_en", "cbusy_ostd_most_step",
-    "issue_interval_cycles", "overhead_cycles", "port_select"};
+    "issue_interval_cycles", "overhead_cycles", "port_select", "top_use_snp_channel_for_req"};
 
 int positiveInt(const CoreParams &p, const std::string &k, int def) {
     double v = p.num(k, def);
