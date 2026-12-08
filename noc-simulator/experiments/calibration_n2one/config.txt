@@ -1,0 +1,17 @@
+# calibration_min: 单事务最小闭环（1 核 / 1 次 64B 读 / 1 个地址）
+#
+# 目的：只验证「两侧同输入 -> canonical CSV -> --key addr 差分」这条链路是通的。
+# 不是探针，不做任何性能结论。
+#
+# 运行（在 noc-simulator 下）：
+#   ./build/simulator --config experiments/calibration_min/config.txt \
+#                     --data experiments/calibration_min \
+#                     --results-dir <已存在的输出目录>
+#
+# 预期：harness 里只出现 1 笔读事务，地址 0x8880000000，64 B。
+
+numRepeats 1
+
+MultiRing ../../data/dv200_12top/system.cfg
+
+CoreProtocol workload=one_read.cfg corecfg=aicore_snp.cfg cores=8 mem=ha haExclude=0x254,0x255 haProxy=off hacfg=../../../memory-simulator/data/dv200_12top_hha.cfg l2cfg=../../../memory-simulator/data/dv200_12top_l2buffer.cfg hbmcfg=../../../memory-simulator/data/dv200_12top_hbm.cfg coc=on coccfg=coc_snp.cfg intlv=daw dawcfg=../../../memory-simulator/data/dv200_12top_daw.cfg trace=on traceDir=./trace traceWindowNs=0:2000 maxNs=2000
