@@ -243,7 +243,7 @@ void Coc::onIssue(const DownReqPtr &down, Tick when) {
         // 3DIO port bit (0 -> SNP, 1 -> REQ). The address-xor form in cocChannelBit does
         // not reproduce the two observed channels, so it is not used here.
         try {
-            ch = (intlv_->daw(down->addr).ioPortId & 1) ? Channel::REQ : Channel::SNP;
+            ch = (intlv_->daw(down->addr).partitionId & 1) ? Channel::REQ : Channel::SNP;
         } catch (const std::exception &) {
             ch = Channel::REQ;
         }

@@ -143,6 +143,25 @@
 | MEM-04 | 同 Bank 行状态三元组 | — | — | 未写 |
 | MEM-08 | 并发上限（MSHR / 读队列） | — | — | 未写 |
 
+### 请求子通道选择：已实现并双侧验证
+
+规则：COC 向下游发请求时，按**目的 HA 的分区奇偶**选子通道——偶数 → SNP，奇数 → REQ。
+核到 COC 那一段始终是 REQ。
+
+| 地址 | HA | 分区 | 内部观测 | 外部实现 |
+| --- | --- | --- | --- | --- |
+| `0x8880000000` | 63 | 10 | Snp | `snp` ✓ |
+| `0x8020000000` | 90 | 15 | Req | `req` ✓ |
+
+实现位置：`memory-simulator/src/coc/Coc.cpp` 的 `onIssue`，开关
+`p_top_use_snp_channel_for_req`（case 私有配置
+`noc-simulator/experiments/calibration_min/coc_snp.cfg`）。回归 178/178 通过。
+
+两条被证伪的做法，不要再走：
+
+- 在核侧（BIU）选通道：内部是 COC 发起，核只发 REQ；
+- `ioPortId & 1` 或 `cocChannelBit` 地址异或：对两个已知地址给出相同值，复现不了观测。
+
 ## 阻塞项
 
 - **B1**：能力侦察问卷未回填 → Phase 2 的探针形态无法定。
