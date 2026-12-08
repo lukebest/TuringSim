@@ -12,9 +12,19 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
-case_name="${1:?usage: run_both.sh <case> [workdir]}"
-workdir="${2:-$here/out/$case_name}"
-case_dir="$here/cases/$case_name"
+# Works from a bundle root (noc-simulator next to the script) and from a synced
+# repository (script under scripts/calibration).
+if [ -d "$here/noc-simulator" ]; then ROOT="$here"; else ROOT="$(cd "$here/../.." && pwd)"; fi
+
+case_arg="${1:?usage: run_both.sh <case-name|case-dir> [workdir]}"
+if [ -d "$case_arg" ]; then
+    case_dir="$(cd "$case_arg" && pwd)"
+else
+    case_dir="$ROOT/cases/$case_arg"
+    [ -d "$case_dir" ] || case_dir="$ROOT/noc-simulator/experiments/$case_arg"
+fi
+case_name="$(basename "$case_dir")"
+workdir="${2:-$ROOT/out/$case_name}"
 
 [ -d "$case_dir" ] || { echo "[ERR] no such case: $case_dir" >&2; exit 2; }
 [ -f "$case_dir/config.txt" ] || { echo "[ERR] missing $case_dir/config.txt" >&2; exit 2; }
@@ -26,28 +36,29 @@ mkdir -p "$workdir/moon" "$workdir/esl"
 
 echo "[1/4] MoonSim run"
 "$moon_bin" --config "$case_dir/config.txt" --data "$data_dir" --results-dir "$workdir/moon"
-python3 "$here/noc-simulator/tools/flit_to_canonical.py" \
+python3 "$ROOT/noc-simulator/tools/flit_to_canonical.py" \
     --trace-dir "$workdir/moon" --out "$workdir/moon.csv"
 
-if [ ! -x "$here/esl_run.sh" ]; then
+if [ ! -x "$ROOT/esl_run.sh" ]; then
     echo "[STOP] esl_run.sh not found: MoonSim side is ready at $workdir/moon.csv" >&2
     echo "       write esl_run.sh (case_name, outdir) and re-run" >&2
     exit 3
 fi
 
 echo "[2/4] ESL run"
-"$here/esl_run.sh" "$case_name" "$workdir/esl"
+"$ROOT/esl_run.sh" "$case_name" "$workdir/esl"
 
 echo "[3/4] Normalise ESL log"
 # This round compares the NoC layer: ESL per-flit log vs MoonSim flit.csv.
 # The HA layer needs a MoonSim-side HHA converter that does not exist yet.
 map="$case_dir/field_map.json"
-[ -f "$map" ] || map="$here/esl_flit_map.json"
-python3 "$here/noc-simulator/tools/esl_shim.py" \
+[ -f "$map" ] || map="$ROOT/esl_flit_map.json"
+[ -f "$map" ] || map="$ROOT/docs/calibration/esl_flit_map.json"
+python3 "$ROOT/noc-simulator/tools/esl_shim.py" \
     --in "$workdir/esl/logs" --map "$map" --out "$workdir/esl.csv"
 
 echo "[4/4] Differential"
-python3 "$here/noc-simulator/tools/event_diff.py" \
+python3 "$ROOT/noc-simulator/tools/event_diff.py" \
     --probe "$case_name" --ref "$workdir/esl.csv" --ext "$workdir/moon.csv" \
     --out "$workdir/REPORT.md"
 rc=$?
