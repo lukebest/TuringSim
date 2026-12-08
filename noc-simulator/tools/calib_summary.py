@@ -29,7 +29,12 @@ def main(argv=None) -> int:
 
     print(f"rows: {len(rows)}")
     print(f"cycles: {min(cycles)}..{max(cycles)}" if cycles else "cycles: n/a")
+    chsum = sum(ch.values())
     print("channels: " + " ".join(f"{k}={v}" for k, v in sorted(ch.items())))
+    print(f"check: rows={len(rows)} channel_sum={chsum} "
+          + ("OK" if chsum == len(rows) else "MISMATCH"))
+    pair = collections.Counter((r.get("channel", "NA"), r.get("event", "NA")) for r in rows)
+    print("channels x events: " + " ".join(f"{c}/{e}={n}" for (c, e), n in sorted(pair.items())))
     print("events: " + " ".join(f"{k}={v}" for k, v in sorted(ev.items())))
     top = " ".join(f"{k}({v})" for k, v in tgt.most_common(5))
     print(f"targets(top5): {top or '-'}")
