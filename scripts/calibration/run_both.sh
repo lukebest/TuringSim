@@ -69,6 +69,18 @@ python3 "$ROOT/noc-simulator/tools/esl_shim.py" \
     --in "$workdir/esl/logs" --map "$map" --out "$workdir/esl.csv"
 
 echo "[4/4] Differential"
+# A large event-count asymmetry means the two runs did not do the same work; a diff
+# report from that is misleading, so stop before writing one.
+n_ref=$(($(wc -l < "$workdir/esl.csv") - 1))
+n_ext=$(($(wc -l < "$workdir/moon.csv") - 1))
+if [ "$n_ref" -gt 0 ] && [ "$n_ext" -gt 0 ]; then
+    lo=$n_ref; hi=$n_ext; [ "$hi" -ge "$lo" ] || { lo=$n_ext; hi=$n_ref; }
+    if [ $((hi / lo)) -ge 4 ]; then
+        echo "[STOP] event counts differ too much: esl=$n_ref moon=$n_ext" >&2
+        echo "       the two runs did not execute the same probe; fix the input first" >&2
+        exit 4
+    fi
+fi
 python3 "$ROOT/noc-simulator/tools/event_diff.py" \
     --probe "$case_name" --ref "$workdir/esl.csv" --ext "$workdir/moon.csv" \
     --key addr --align first --tol 0 ${tgt:+--only-addr "$tgt"} --out "$workdir/REPORT.md"
