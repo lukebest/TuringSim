@@ -20,15 +20,14 @@ case_dir="$here/cases/$case_name"
 [ -f "$case_dir/config.txt" ] || { echo "[ERR] missing $case_dir/config.txt" >&2; exit 2; }
 
 moon_bin="${MOON_BIN:?set MOON_BIN to the MoonSim simulator binary}"
-data_dir="${MOON_DATA:-$case_dir/data}"
-ghz="${MOON_GHZ:-2.8}"
+data_dir="${MOON_DATA:-$case_dir}"
 
 mkdir -p "$workdir/moon" "$workdir/esl"
 
 echo "[1/4] MoonSim run"
 "$moon_bin" --config "$case_dir/config.txt" --data "$data_dir" --results-dir "$workdir/moon"
 python3 "$here/noc-simulator/tools/flit_to_canonical.py" \
-    --trace-dir "$workdir/moon" --ghz "$ghz" --out "$workdir/moon.csv"
+    --trace-dir "$workdir/moon" --out "$workdir/moon.csv"
 
 if [ ! -x "$here/esl_run.sh" ]; then
     echo "[STOP] esl_run.sh not found: MoonSim side is ready at $workdir/moon.csv" >&2
@@ -40,10 +39,12 @@ echo "[2/4] ESL run"
 "$here/esl_run.sh" "$case_name" "$workdir/esl"
 
 echo "[3/4] Normalise ESL log"
+# This round compares the NoC layer: ESL per-flit log vs MoonSim flit.csv.
+# The HA layer needs a MoonSim-side HHA converter that does not exist yet.
 map="$case_dir/field_map.json"
-[ -f "$map" ] || map="$here/out/field_map.json"
+[ -f "$map" ] || map="$here/esl_flit_map.json"
 python3 "$here/noc-simulator/tools/esl_shim.py" \
-    --in "$workdir/esl/raw.log" --map "$map" --out "$workdir/esl.csv"
+    --in "$workdir/esl/logs" --map "$map" --out "$workdir/esl.csv"
 
 echo "[4/4] Differential"
 python3 "$here/noc-simulator/tools/event_diff.py" \

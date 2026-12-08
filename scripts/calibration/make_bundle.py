@@ -19,15 +19,22 @@ from typing import List, Optional, Sequence
 
 REPO = Path(__file__).resolve().parents[2]
 
-# Repo-relative files that always travel with a bundle.
+# (repo path, bundle path). Scripts that the runner expects at the bundle root go there.
 FIXED_FILES = (
-    "noc-simulator/tools/event_diff.py",
-    "noc-simulator/tools/esl_shim.py",
-    "noc-simulator/tools/flit_to_canonical.py",
-    "noc-simulator/tools/tests/test_calibration.py",
-    "docs/calibration/EVENT_SCHEMA.md",
-    "docs/calibration/PHASE0_CAPABILITY_QUESTIONS.md",
-    "scripts/calibration/run_both.sh",
+    ("noc-simulator/tools/event_diff.py", "noc-simulator/tools/event_diff.py"),
+    ("noc-simulator/tools/esl_shim.py", "noc-simulator/tools/esl_shim.py"),
+    ("noc-simulator/tools/esl_snapshot.py", "noc-simulator/tools/esl_snapshot.py"),
+    ("noc-simulator/tools/flit_to_canonical.py", "noc-simulator/tools/flit_to_canonical.py"),
+    ("noc-simulator/tools/tests/test_calibration.py",
+     "noc-simulator/tools/tests/test_calibration.py"),
+    ("docs/calibration/esl_flit_map.json", "esl_flit_map.json"),
+    ("docs/calibration/esl_field_map.template.json", "esl_field_map.template.json"),
+    ("docs/calibration/EVENT_SCHEMA.md", "docs/calibration/EVENT_SCHEMA.md"),
+    ("docs/calibration/MIN_CASE.md", "docs/calibration/MIN_CASE.md"),
+    ("docs/calibration/PAIR_RUNBOOK.md", "docs/calibration/PAIR_RUNBOOK.md"),
+    ("docs/calibration/PHASE0_CAPABILITY_QUESTIONS.md",
+     "docs/calibration/PHASE0_CAPABILITY_QUESTIONS.md"),
+    ("scripts/calibration/run_both.sh", "run_both.sh"),
 )
 
 
@@ -65,12 +72,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     out.mkdir(parents=True, exist_ok=True)
 
     copied: List[Path] = []
-    for rel in FIXED_FILES:
+    for rel, dest in FIXED_FILES:
         src = REPO / rel
         if not src.is_file():
             print(f"[ERR] missing {rel}", file=sys.stderr)
             return 2
-        dst = out / Path(rel).name if rel.startswith("scripts/") else out / rel
+        dst = out / dest
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, dst)
         copied.append(dst)
@@ -83,7 +90,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         dst = out / "cases" / case.name
         if dst.exists():
             shutil.rmtree(dst)
-        shutil.copytree(case, dst)
+        shutil.copytree(case, dst,
+                        ignore=shutil.ignore_patterns("trace", "out", "*.o"))
         copied.extend(p for p in dst.rglob("*") if p.is_file())
 
     manifest = {
@@ -104,11 +112,27 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     (out / "SHA256SUMS.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
     (out / "RUNBOOK.md").write_text(_runbook(), encoding="utf-8")
+    stub = out / "esl_run.sh"
+    stub.write_text(_esl_run_stub(), encoding="utf-8")
+    stub.chmod(0o755)
 
     print(f"[OK] bundle: {out}")
     print(f"[OK] files: {len(copied)}  commit: {manifest['source_commit'][:12] or 'unknown'}"
           f"{'  (dirty tree)' if manifest['source_dirty'] else ''}")
     return 0
+
+
+def _esl_run_stub() -> str:
+    return """#!/usr/bin/env bash
+# Fill in the two lines marked TODO. This file never leaves the internal machine.
+#   $1 = case name, $2 = output directory
+set -euo pipefail
+case_name="$1"
+outdir="$2"
+mkdir -p "$outdir/logs"
+# TODO: run the internal simulator for $case_name
+# TODO: write its per-flit log under $outdir/logs/  (any file names; the shim sniffs content)
+"""
 
 
 def _runbook() -> str:
