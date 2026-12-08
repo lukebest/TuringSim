@@ -42,10 +42,13 @@ echo "[1/4] MoonSim run"
 # process CWD, so the simulator must start inside the data directory.
 ( cd "$data_dir" && "$moon_bin" --config "$case_dir/config.txt" --data "$data_dir" \
       --results-dir "$workdir/moon" )
+tgt=""
+[ -f "$case_dir/probe.cfg" ] && tgt="$(sed -n 's/^tgt=//p' "$case_dir/probe.cfg")"
+
 trace_dir="$data_dir/trace"
 [ -d "$trace_dir" ] || trace_dir="$workdir/moon"
 python3 "$ROOT/noc-simulator/tools/flit_to_canonical.py" \
-    --trace-dir "$trace_dir" --out "$workdir/moon.csv"
+    --trace-dir "$trace_dir" --addr-mode tgtid --out "$workdir/moon.csv"
 
 if [ ! -x "$ROOT/esl_run.sh" ]; then
     echo "[STOP] esl_run.sh not found: MoonSim side is ready at $workdir/moon.csv" >&2
@@ -68,7 +71,7 @@ python3 "$ROOT/noc-simulator/tools/esl_shim.py" \
 echo "[4/4] Differential"
 python3 "$ROOT/noc-simulator/tools/event_diff.py" \
     --probe "$case_name" --ref "$workdir/esl.csv" --ext "$workdir/moon.csv" \
-    --out "$workdir/REPORT.md"
+    --key addr --align first --tol 0 ${tgt:+--only-addr "$tgt"} --out "$workdir/REPORT.md"
 rc=$?
 echo "[DONE] report: $workdir/REPORT.md (exit $rc)"
 exit "$rc"

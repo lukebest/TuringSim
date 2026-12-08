@@ -484,6 +484,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--ext", type=Path, help="external (replica) canonical CSV")
     ap.add_argument("--out", type=Path, default=Path("diff_report.md"))
     ap.add_argument("--tol", type=int, default=0, help="allowed cycle tolerance (default 0)")
+    ap.add_argument("--only-addr", default=None,
+                    help="keep only events whose addr matches (one probe target)")
     ap.add_argument("--key", choices=("tx_id", "addr"), default="tx_id",
                     help="pairing key: local transaction id, or stimulus address+channel")
     ap.add_argument("--align", choices=("none", "first"), default="none",
@@ -511,6 +513,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     ref = load_canonical_csv(ref_p)
     ext = load_canonical_csv(ext_p)
+    if args.only_addr:
+        want = args.only_addr.lower()
+        ref = [e for e in ref if e.addr.lower() == want]
+        ext = [e for e in ext if e.addr.lower() == want]
     if args.align == "first":
         ref = align_to_first(ref)
         ext = align_to_first(ext)

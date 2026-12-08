@@ -44,7 +44,9 @@
   "time": {
     "unit": "cycle"
   },
-  "transforms": {},
+  "transforms": {
+    "addr": "low16"
+  },
   "node_alias": {},
   "defaults": {
     "addr": "",

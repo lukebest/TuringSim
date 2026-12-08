@@ -54,6 +54,7 @@ def convert(
     window_ns: Optional[tuple] = None,
     scope: str = "all",
     ha_die: int = 0,
+    addr_mode: str = "pa",
     ghz_top: float = 2.5,
     ghz_bottom: float = 1.8,
     bottom_dies: Sequence[int] = (0, 7),
@@ -116,6 +117,16 @@ def convert(
         if at_ha:
             event = "ARRIVE"
 
+        # addr_mode=tgtid puts the destination node id (die<<16 | port) in the addr
+        # column, matching how the internal per-flit log identifies a target. Without
+        # this the two sides key on different id domains and can never pair.
+        if addr_mode == "tgtid":
+            try:
+                tt = int(row.get("tgtid", "0"))
+                addr = f"0x{tt & 0xFFFF:x}"
+            except ValueError:
+                addr = "0x0"
+
         out.append(
             {
                 "cycle": int(t_ns * clock + 0.5),
@@ -147,6 +158,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--bottom-die", type=int, action="append", default=None,
                     help="die index running at the bottom clock (repeatable; default 0 and 7)")
     ap.add_argument("--window-ns", default=None, help="t0:t1 half-open window in ns")
+    ap.add_argument("--addr-mode", choices=("pa", "tgtid"), default="pa",
+                    help="what the addr column carries: physical address or target node id")
     ap.add_argument("--scope", choices=("all", "ha"), default="all",
                     help="'ha' keeps only the request's arrival at a home agent")
     ap.add_argument("--ha-die", type=int, default=0,
@@ -161,7 +174,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if args.window_ns:
         lo, hi = args.window_ns.split(":")
         window = (float(lo), float(hi))
-    events = convert(rows, args.ghz, None, window, args.scope, args.ha_die,
+    events = convert(rows, args.ghz, None, window, args.scope, args.ha_die, args.addr_mode,
                      args.ghz_top, args.ghz_bottom,
                      tuple(args.bottom_die) if args.bottom_die else (0, 7))
     write_canonical(events, args.out)

@@ -217,6 +217,9 @@ def convert_rows(
         else:
             tx_id = str(raw("tx_id")).strip()
 
+        addr_val = str(raw("addr")).strip()
+        if transforms.get("addr") == "low16" and addr_val.lower().startswith("0x"):
+            addr_val = f"0x{int(addr_val, 16) & 0xFFFF:x}"
         node = str(raw("node_role")).strip()
         node = node_alias.get(node, node)
         out.append(
@@ -226,7 +229,7 @@ def convert_rows(
                 "event": ev,
                 "node_role": node,
                 "channel": str(raw("channel")).strip().upper(),
-                "addr": str(raw("addr")).strip(),
+                "addr": addr_val,
                 "bytes": _parse_number(raw("bytes") or 0, transforms.get("bytes", "int")),
                 "eject_fail": int(raw("eject_fail") or 0),
             }
