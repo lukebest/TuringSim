@@ -105,6 +105,7 @@ def _parse_text(text: str, mapping: Dict[str, Any],
 
     rows: List[Dict[str, str]] = []
     require = tuple(mapping.get("require", ()))
+    only = str(mapping.get("only_tgt", "") or "").lower()
     records = text.splitlines()
     splitter = mapping.get("record_split")
     if splitter:
@@ -124,6 +125,10 @@ def _parse_text(text: str, mapping: Dict[str, Any],
             if m:
                 row[name] = m.group(1) if m.groups() else m.group(0)
         if require and any(f not in row for f in require):
+            continue
+        # Early target filter: keeps the canonical CSV (and memory) bounded when the
+        # internal log covers the whole chip.
+        if only and str(row.get("addr", "")).lower() != only:
             continue
         if node_hint:
             port = row.get("node_role") or row.get("port")
@@ -276,6 +281,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--map", type=Path, help="field mapping JSON")
     ap.add_argument("--out", type=Path, help="canonical CSV to write")
     ap.add_argument("--template", type=Path, help="write a starter mapping and exit")
+    ap.add_argument("--only-tgt", default=None,
+                    help="keep only records whose target id matches (bounds memory)")
     args = ap.parse_args(argv)
 
     if args.template:
@@ -289,6 +296,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         ap.error("--in, --map and --out are required (or use --template)")
 
     mapping = load_map(args.map)
+    if args.only_tgt:
+        mapping["only_tgt"] = args.only_tgt
     if args.inp.is_dir():
         files = sorted(args.inp.glob(args.pattern))
         if not files:

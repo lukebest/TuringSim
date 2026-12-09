@@ -43,7 +43,11 @@ echo "[1/4] MoonSim run"
 ( cd "$data_dir" && "$moon_bin" --config "$case_dir/config.txt" --data "$data_dir" \
       --results-dir "$workdir/moon" )
 tgt=""
-[ -f "$case_dir/probe.cfg" ] && tgt="$(sed -n 's/^tgt=//p' "$case_dir/probe.cfg")"
+nbytes=""
+if [ -f "$case_dir/probe.cfg" ]; then
+    tgt="$(sed -n 's/^tgt=//p' "$case_dir/probe.cfg")"
+    nbytes="$(sed -n 's/^bytes=//p' "$case_dir/probe.cfg")"
+fi
 
 trace_dir="$data_dir/trace"
 [ -d "$trace_dir" ] || trace_dir="$workdir/moon"
@@ -66,7 +70,7 @@ map="$case_dir/field_map.json"
 [ -f "$map" ] || map="$ROOT/esl_flit_map.json"
 [ -f "$map" ] || map="$ROOT/docs/calibration/esl_flit_map.json"
 python3 "$ROOT/noc-simulator/tools/esl_shim.py" \
-    --in "$workdir/esl/logs" --map "$map" --out "$workdir/esl.csv"
+    --in "$workdir/esl/logs" --map "$map" ${tgt:+--only-tgt "$tgt"} --out "$workdir/esl.csv"
 
 echo "[4/4] Differential"
 # A large event-count asymmetry means the two runs did not do the same work; a diff
@@ -83,7 +87,7 @@ if [ "$n_ref" -gt 0 ] && [ "$n_ext" -gt 0 ]; then
 fi
 python3 "$ROOT/noc-simulator/tools/event_diff.py" \
     --probe "$case_name" --ref "$workdir/esl.csv" --ext "$workdir/moon.csv" \
-    --key addr --align first --tol 0 ${tgt:+--only-addr "$tgt"} --out "$workdir/REPORT.md"
+    --key addr --align first --tol 0 ${tgt:+--only-addr "$tgt"} ${nbytes:+--only-bytes "$nbytes"} --out "$workdir/REPORT.md"
 rc=$?
 echo "[DONE] report: $workdir/REPORT.md (exit $rc)"
 exit "$rc"
