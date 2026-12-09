@@ -7,19 +7,30 @@
 # 环境变量：
 #   ESL_DIR     内部 ESL 导出目录
 #               （默认 ~/NPU_model/esl/TOP/top_Davinci/export_dv200_12top_2bot）
-#   ESL_CYCLES  传给 ./sim 的周期上限（默认 5000；任务提前结束时 sim 会自己退出）
+#   ESL_CYCLES  传给 ./sim 的周期上限（默认按用例给：n2one 20000，其余 5000；
+#               任务提前结束时 sim 会自己退出）
 #
-# ESL 的输入由 ESL_DIR/case/top.toml 决定。一次运行同时覆盖两个探针地址
-# （0x8880000000 与 0x8020000000），case_name 只用于标记本次为哪个 case 服务。
+# 仿真器只读 ESL_DIR/case/top.toml；这里按 case_name 切到对应的内部用例。
+# 三个内部用例的核数/地址已固定在 case/mbtest_calib_* 里。
 set -euo pipefail
 
 case_name="${1:?usage: esl_run.sh <case_name> <outdir>}"
 outdir="${2:?usage: esl_run.sh <case_name> <outdir>}"
 
 esl_dir="${ESL_DIR:-$HOME/NPU_model/esl/TOP/top_Davinci/export_dv200_12top_2bot}"
-cycles="${ESL_CYCLES:-5000}"
 
 [ -x "$esl_dir/sim" ] || { echo "[ERR] simulator not found: $esl_dir/sim" >&2; exit 2; }
+
+case "$case_name" in
+    calibration_min)     esl_case="mbtest_calib_min_core1_addr8880";     default_cycles=5000 ;;
+    calibration_min_req) esl_case="mbtest_calib_min_req_core1_addr8020"; default_cycles=5000 ;;
+    calibration_n2one)   esl_case="mbtest_calib_n2one_core8_addr8020";   default_cycles=20000 ;;
+    *) echo "[ERR] no internal case for $case_name" >&2; exit 2 ;;
+esac
+cycles="${ESL_CYCLES:-$default_cycles}"
+[ -d "$esl_dir/case/$esl_case" ] || {
+    echo "[ERR] internal case not found: $esl_case" >&2; exit 2
+}
 
 mkdir -p "$outdir/logs"
 outdir="$(cd "$outdir" && pwd)"
@@ -29,11 +40,14 @@ mkdir -p "$outdir/logs"
 cd "$esl_dir"
 export LD_LIBRARY_PATH="$esl_dir/../lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
+# 仿真器固定读 ./case/top.toml，切到本次用例。
+printf 'chip0.die0 ./case/%s/ sq_top.toml\n' "$esl_case" > case/top.toml
+
 # 只收集本次运行写过的日志：先用 marker 记下时间，跑完按 mtime 过滤。
 marker="$(mktemp)"
 trap 'rm -f "$marker"' EXIT
 
-echo "[esl] case=$case_name cycles=$cycles"
+echo "[esl] case=$case_name internal=$esl_case cycles=$cycles"
 ./sim "$cycles"
 
 # RingDebug 是逐 flit 日志（pushFlitToIn / sendFlit / pushFlitToOutputBuffer）。
