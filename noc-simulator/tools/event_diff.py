@@ -487,7 +487,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--only-addr", default=None,
                     help="keep only events whose addr matches (one probe target)")
     ap.add_argument("--only-bytes", type=int, default=None,
-                    help="keep only events of this size (separates startup traffic from the probe)")
+                    help="keep only events of this size (needs a log that carries size)")
+    ap.add_argument("--ref-since", type=int, default=None,
+                    help="drop reference events before this absolute cycle (skips startup traffic)")
     ap.add_argument("--key", choices=("tx_id", "addr"), default="tx_id",
                     help="pairing key: local transaction id, or stimulus address+channel")
     ap.add_argument("--align", choices=("none", "first"), default="none",
@@ -515,6 +517,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     ref = load_canonical_csv(ref_p)
     ext = load_canonical_csv(ext_p)
+    if args.ref_since is not None:
+        ref = [e for e in ref if e.cycle >= args.ref_since]
     if args.only_bytes is not None:
         ref = [e for e in ref if e.bytes == args.only_bytes]
         ext = [e for e in ext if e.bytes == args.only_bytes]

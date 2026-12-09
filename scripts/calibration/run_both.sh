@@ -44,9 +44,11 @@ echo "[1/4] MoonSim run"
       --results-dir "$workdir/moon" )
 tgt=""
 nbytes=""
+since=""
 if [ -f "$case_dir/probe.cfg" ]; then
     tgt="$(sed -n 's/^tgt=//p' "$case_dir/probe.cfg")"
     nbytes="$(sed -n 's/^bytes=//p' "$case_dir/probe.cfg")"
+    since="$(sed -n 's/^since=//p' "$case_dir/probe.cfg")"
 fi
 
 trace_dir="$data_dir/trace"
@@ -77,6 +79,11 @@ echo "[4/4] Differential"
 # report from that is misleading, so stop before writing one.
 n_ref=$(($(wc -l < "$workdir/esl.csv") - 1))
 n_ext=$(($(wc -l < "$workdir/moon.csv") - 1))
+if [ "$n_ref" -eq 0 ] || [ "$n_ext" -eq 0 ]; then
+    echo "[STOP] one side has no events after filtering: esl=$n_ref moon=$n_ext" >&2
+    echo "       the filter removed the probe; check probe.cfg before diffing" >&2
+    exit 4
+fi
 if [ "$n_ref" -gt 0 ] && [ "$n_ext" -gt 0 ]; then
     lo=$n_ref; hi=$n_ext; [ "$hi" -ge "$lo" ] || { lo=$n_ext; hi=$n_ref; }
     if [ $((hi / lo)) -ge 4 ]; then
@@ -87,7 +94,7 @@ if [ "$n_ref" -gt 0 ] && [ "$n_ext" -gt 0 ]; then
 fi
 python3 "$ROOT/noc-simulator/tools/event_diff.py" \
     --probe "$case_name" --ref "$workdir/esl.csv" --ext "$workdir/moon.csv" \
-    --key addr --align first --tol 0 ${tgt:+--only-addr "$tgt"} ${nbytes:+--only-bytes "$nbytes"} --out "$workdir/REPORT.md"
+    --key addr --align first --tol 0 ${tgt:+--only-addr "$tgt"} ${nbytes:+--only-bytes "$nbytes"} ${since:+--ref-since "$since"} --out "$workdir/REPORT.md"
 rc=$?
 echo "[DONE] report: $workdir/REPORT.md (exit $rc)"
 exit "$rc"
