@@ -490,6 +490,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     help="keep only events of this size (needs a log that carries size)")
     ap.add_argument("--ref-since", type=int, default=None,
                     help="drop reference events before this absolute cycle (skips startup traffic)")
+    ap.add_argument("--only-channel", action="append", default=None,
+                    help="keep only this CHI channel (REQ/RSP/SNP/DAT); repeat for a set")
     ap.add_argument("--only-node", default=None,
                     help="keep only events whose node_role matches this regex (same die both sides)")
     ap.add_argument("--key", choices=("tx_id", "addr"), default="tx_id",
@@ -519,6 +521,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     ref = load_canonical_csv(ref_p)
     ext = load_canonical_csv(ext_p)
+    if args.only_channel:
+        want = {c.upper() for c in args.only_channel}
+        ref = [e for e in ref if e.channel.upper() in want]
+        ext = [e for e in ext if e.channel.upper() in want]
     if args.only_node:
         pat = re.compile(args.only_node)
         ref = [e for e in ref if pat.search(e.node_role)]

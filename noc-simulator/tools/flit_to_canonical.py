@@ -160,12 +160,49 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--window-ns", default=None, help="t0:t1 half-open window in ns")
     ap.add_argument("--addr-mode", choices=("pa", "tgtid"), default="pa",
                     help="what the addr column carries: physical address or target node id")
-    ap.add_argument("--scope", choices=("all", "ha"), default="all",
+    ap.add_argument("--scope", choices=("all", "ha", "ring"), default="all",
                     help="'ha' keeps only the request's arrival at a home agent")
     ap.add_argument("--ha-die", type=int, default=0,
                     help="die index that hosts the memory-side HAs (default 0)")
     ap.add_argument("--out", type=Path, required=True)
     args = ap.parse_args(argv)
+
+    if args.scope == "ring":
+        # Ring-hop-only canonical: one ARRIVE per cross-station movement, which is the
+        # vocabulary the internal per-flit log emits. Bridge ingress/eject are dropped so
+        # the two sides record the same events.
+        import csv as _csv
+        hp = args.trace_dir / "hop.csv"
+        if not hp.exists():
+            print(f"[ERR] {hp} missing; re-run the case with hop tracing", file=sys.stderr)
+            return 2
+        evs = []
+        for r in _csv.DictReader(hp.open("r", encoding="utf-8")):
+            try:
+                tgt = int(r.get("tgtid", "0")) & 0xFFFF
+            except ValueError:
+                tgt = 0
+            try:
+                die = int(r.get("die", "0"))
+            except ValueError:
+                die = 0
+            bottoms = tuple(args.bottom_die) if args.bottom_die else (0, 7)
+            clock = args.ghz if args.ghz else (
+                args.ghz_bottom if die in bottoms else args.ghz_top)
+            evs.append({
+                "cycle": round(float(r["time_ns"]) * clock),
+                "tx_id": r.get("flitid", "0"),
+                "event": "ARRIVE",
+                "node_role": f"d{r.get('die','0')}_r{r.get('ring','0')}",
+                "channel": (r.get("channel") or "NA").upper(),
+                "addr": f"0x{tgt:x}",
+                "bytes": 0,
+                "eject_fail": 0,
+            })
+        evs.sort(key=lambda e: e["cycle"])
+        write_canonical(evs, args.out)
+        print(f"[OK] {len(evs)} ring hops -> {args.out}")
+        return 0
 
     path = args.trace_dir / args.file
     with path.open("r", encoding="utf-8") as f:
