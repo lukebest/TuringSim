@@ -15,7 +15,8 @@ add_library(coresim STATIC
     src/CoreConfig.cpp
     src/Pipeline.cpp
     src/Biu.cpp
-    src/AiCore.cpp)
+    src/AiCore.cpp
+    src/StimCore.cpp)
 
 target_include_directories(coresim PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(coresim PUBLIC noc_fabric)

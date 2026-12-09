@@ -1,6 +1,7 @@
 #include "CoreProtocol.h"
 #include "FabricProtocol.h"
 #include "coresim/api/CoreNodeIf.h"
+#include "coresim/StimCore.h"
 #include "coresim/api/Dispatcher.h"
 #include "dio3d/Dio3d.h"
 #include "endpoints/Endpoints.h"
@@ -17,9 +18,12 @@
 #include <iostream>
 #include <set>
 #include <sstream>
+#include <tuple>
+#include <fstream>
+#include <map>
 
 namespace {
-const std::vector<std::string> kKeys = {"workload", "corecfg", "cores",  "mem",     "memNs",  "maxNs",  "mechanisms",
+const std::vector<std::string> kKeys = {"workload", "stim",     "corecfg", "cores",  "mem",     "memNs",  "maxNs",  "mechanisms",
                                         "gateway",  "detail",  "percore", "coc",    "coccfg", "percoc", "hacfg",
                                         "perha",    "l2cfg",   "hbmcfg",  "intlv",  "dawcfg", "dfw",    "bwSampleNs",
                                         "haExclude", "haProxy", "trace",  "traceDir", "traceWindowNs", "waveStartNs"};
@@ -36,7 +40,12 @@ CoreWorkloadSpec CoreWorkloadSpec::parse(const std::string &text) {
     CoreWorkloadSpec s;
     s.kv = parseKv(text, kKeys, "CoreProtocol",
                    {kCorePrefix, kCocPrefix, kHaPrefix, kL2bPrefix, kHbmPrefix, kDawPrefix, kDfwPrefix});
-    if (!s.kv.count("workload")) throw std::runtime_error("CoreProtocol: missing key 'workload'");
+    const bool hasWorkload = s.kv.count("workload") != 0;
+    const bool hasStim = s.kv.count("stim") != 0;
+    if (!hasWorkload && !hasStim)
+        throw std::runtime_error("CoreProtocol: needs 'workload' or 'stim'");
+    if (hasWorkload && hasStim)
+        throw std::runtime_error("CoreProtocol: 'workload' and 'stim' are mutually exclusive");
     const std::string coc = s.str("coc", "off");
     if (coc != "on" && coc != "off") throw std::runtime_error("CoreProtocol: coc must be on or off");
     const std::string tr = s.str("trace", "off");
@@ -195,8 +204,8 @@ coresim::CoreParams CoreWorkloadSpec::coreParams() const {
 
 std::string CoreWorkloadSpec::tag() const {
     std::ostringstream os;
-    os << std::filesystem::path(str("workload", "")).stem().string() << "_cores" << num("cores", 0) << "_"
-       << str("mem", "tlm");
+    const std::string stem = str("stim", "").empty() ? str("workload", "") : str("stim", "");
+    os << std::filesystem::path(stem).stem().string() << "_cores" << num("cores", 0) << "_" << str("mem", "tlm");
     if (!haEnabled()) os << num("memNs", 50);
     if (!dawEnabled()) os << "_modulo";
     for (const auto &e : kv)
@@ -229,6 +238,62 @@ std::string CoreWorkloadSpec::tag() const {
         if (c == ',' || c == '/' || c == ' ' || c == '=') c = '-';
     return s;
 }
+
+
+namespace {
+
+// One row of the BIU-output stimulus (cycle,node,type,addr,size).
+struct StimEntry {
+    int die = -1, ring = -1, cs = -1, type = 0;
+    std::uint64_t addr = 0;
+    std::uint32_t size = 0;
+    long long cycle = 0;
+};
+
+std::vector<StimEntry> loadStimulus(const std::string &path) {
+    std::ifstream in(path);
+    if (!in) throw std::runtime_error("CoreProtocol: cannot open stim file " + path);
+    std::vector<StimEntry> out;
+    std::string line;
+    while (std::getline(in, line)) {
+        if (line.empty() || line[0] == '#') continue;
+        std::vector<std::string> c;
+        std::stringstream ss(line);
+        std::string tok;
+        while (std::getline(ss, tok, ',')) c.push_back(tok);
+        if (c.size() < 5) throw std::runtime_error("CoreProtocol: bad stim line: " + line);
+        StimEntry e;
+        e.cycle = std::stoll(c[0]);
+        std::stringstream ns(c[1]);
+        std::vector<int> n;
+        std::string t;
+        while (std::getline(ns, t, '.')) n.push_back(std::stoi(t));
+        if (n.size() < 4) throw std::runtime_error("CoreProtocol: bad stim node: " + c[1]);
+        e.die = n[1]; e.ring = n[2]; e.cs = n[3];
+        e.type = std::stoi(c[2]);
+        e.addr = std::stoull(c[3], nullptr, 0);
+        e.size = static_cast<std::uint32_t>(std::stoul(c[4]));
+        out.push_back(e);
+    }
+    return out;
+}
+
+// (die, ring, cs) -> device port, from the manyring ConnectDev attachments.
+std::map<std::tuple<int, int, int>, std::uint32_t> buildNodePortMap(const ring::MultiDieTopology &topo) {
+    std::map<std::tuple<int, int, int>, std::uint32_t> m;
+    for (const auto &d : topo.dies) {
+        if (!d.mr) continue;
+        for (const auto &dev : d.mr->devices)
+            for (const auto &leg : dev.legs) {
+                const auto &ni = leg[0];
+                if (ni.ring < 0 || ni.cs < 0) continue;
+                m[{d.id, ni.ring, ni.cs}] = dev.portId;
+            }
+    }
+    return m;
+}
+
+} // namespace
 
 CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec, const coresim::TaskTable &table,
                               const coresim::CoreParams &params, const std::string &resultsDir,
@@ -366,7 +431,49 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
 
     NodeSet nodes(fab);
     std::vector<coresim::ICoreNode *> coreNodes;
+    // stim=<csv>: replay a recorded BIU-output request stream instead of running a
+    // workload. Rows are grouped by the core that owns the port they name.
+    const bool stimMode = spec.kv.count("stim") != 0;
+    std::vector<std::vector<coresim::StimCore::Row>> stimRows;
+    std::vector<coresim::StimCore *> stimCores;
+    if (stimMode) {
+        const std::vector<StimEntry> entries = loadStimulus(spec.str("stim", ""));
+        const auto nodePorts = buildNodePortMap(mrf->topology());
+        std::map<std::uint32_t, std::size_t> portToCore;
+        for (std::size_t k = 0; k < cores.size(); ++k) {
+            portToCore[cores[k][0]->info().id.port] = k;
+            portToCore[cores[k][1]->info().id.port] = k;
+        }
+        stimRows.resize(cores.size());
+        std::size_t unmatched = 0;
+        for (const StimEntry &e : entries) {
+            auto np = nodePorts.find({e.die, e.ring, e.cs});
+            if (np == nodePorts.end()) { ++unmatched; continue; }
+            auto pc = portToCore.find(np->second);
+            if (pc == portToCore.end()) { ++unmatched; continue; }
+            const double ghz = mrf->topology().dies.at(static_cast<std::size_t>(e.die)).nocGHz;
+            coresim::MemOp op;
+            op.kind = e.type == 1 ? coresim::MemOp::Kind::Write : coresim::MemOp::Kind::Read;
+            op.addr = e.addr;
+            op.size = e.size;
+            op.partial = false;
+            op.owner = 0xffffffffu;
+            stimRows[pc->second].push_back({fabric::nsToTicks(static_cast<double>(e.cycle) / ghz), op});
+        }
+        if (unmatched)
+            throw std::runtime_error("CoreProtocol: " + std::to_string(unmatched) +
+                                     " stim row(s) name a node this topology does not have");
+    }
     for (std::size_t i = 0; i < cores.size(); i++) {
+        if (stimMode) {
+            auto &e = nodes.adopt(std::make_unique<coresim::StimCore>(
+                "stim" + std::to_string(i), static_cast<std::uint32_t>(i), coresim::CoreConfig::from(params), amap,
+                std::move(stimRows[i])));
+            nodes.bind(e, *cores[i][0]);
+            nodes.bind(e, *cores[i][1]);
+            stimCores.push_back(static_cast<coresim::StimCore *>(&e));
+            continue;
+        }
         coresim::ICoreNode *cn = nullptr;
         coresim::CoreParams cp = params;
         if (wave2Ns > 0.0) {
@@ -546,17 +653,20 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
         else bwSnaps.push_back(std::move(s));
     };
 
-    coresim::RoundRobinDispatcher disp(table, coreNodes, /*pauseAfterWarmup=*/table.hasWarmup());
-    disp.start();
+    std::unique_ptr<coresim::RoundRobinDispatcher> disp;
+    if (!stimMode) {
+        disp = std::make_unique<coresim::RoundRobinDispatcher>(table, coreNodes, /*pauseAfterWarmup=*/table.hasWarmup());
+        disp->start();
+    }
     const fabric::Tick limit = fabric::nsToTicks(spec.num("maxNs", 1e7));
     int steps = 0;
     fabric::Tick measureStart = 0;
     double warmupNs = 0;
     bool warmupDrained = false;
-    if (disp.hasWarmup()) {
-        kernel.runUntil([&] { return ++steps % 64 == 0 && disp.warmupDone() && !nodes.busy() && fab.quiescent(); },
+    if (disp && disp->hasWarmup()) {
+        kernel.runUntil([&] { return ++steps % 64 == 0 && disp->warmupDone() && !nodes.busy() && fab.quiescent(); },
                         limit);
-        warmupDrained = disp.warmupDone() && !nodes.busy() && fab.quiescent();
+        warmupDrained = disp->warmupDone() && !nodes.busy() && fab.quiescent();
         if (warmupDrained) {
             measureStart = kernel.now();
             warmupNs = fabric::ticksToNs(measureStart);
@@ -565,10 +675,12 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
             for (auto *h : haNodes) h->resetCounters();
             if (intlv) *intlvCtr = memsim::IntlvCounters(*intlv);
             fab.resetStats();
-            disp.startMeasured();
+            disp->startMeasured();
         }
     }
-    if (!disp.hasWarmup() || warmupDrained) {
+    if (stimMode) {
+        kernel.runUntil([&] { return ++steps % 64 == 0 && !nodes.busy() && fab.quiescent(); }, limit);
+    } else if (!disp->hasWarmup() || warmupDrained) {
         if (bwStep != 0) {
             bwNext = measureStart + bwStep;
             takeBw(measureStart);
@@ -582,7 +694,7 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
                         while (bwNext <= now) bwNext += bwStep;
                     }
                 }
-                return ++steps % 64 == 0 && disp.done() && !nodes.busy() && fab.quiescent();
+                return ++steps % 64 == 0 && disp->done() && !nodes.busy() && fab.quiescent();
             },
             limit);
         if (bwStep != 0) takeBw(kernel.now());
@@ -607,20 +719,20 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
     }
 
     CoreRunResult res;
-    res.drained = disp.done() && !nodes.busy() && fab.quiescent();
+    res.drained = (disp ? disp->done() : true) && !nodes.busy() && fab.quiescent();
     fabric::Stats &s = res.stats;
     const double ns = fabric::ticksToNs(kernel.now() - measureStart);
     s.set("simulatedNs", ns);
-    if (disp.hasWarmup()) {
+    if (disp && disp->hasWarmup()) {
         s.set("warmupNs", warmupNs);
-        s.set("warmupBlocks", static_cast<double>(disp.warmupTotal()));
+        s.set("warmupBlocks", static_cast<double>(disp->warmupTotal()));
     }
     s.set("drained", res.drained ? 1 : 0);
-    s.set("cores", static_cast<double>(coreNodes.size()));
+    s.set("cores", static_cast<double>(stimMode ? stimCores.size() : coreNodes.size()));
     s.set("memories", static_cast<double>(memPorts.size()));
     s.set("tasks", static_cast<double>(table.tasks.size()));
-    s.set("blocksTotal", static_cast<double>(disp.hasWarmup() ? disp.measuredTotal() : disp.total()));
-    s.set("blocksDispatched", static_cast<double>(disp.dispatched()));
+    s.set("blocksTotal", disp ? static_cast<double>(disp->hasWarmup() ? disp->measuredTotal() : disp->total()) : 0.0);
+    s.set("blocksDispatched", disp ? static_cast<double>(disp->dispatched()) : 0.0);
     s.set("bytesReadExpected", static_cast<double>(table.measuredReadBytes()));
     s.set("bytesWrittenExpected", static_cast<double>(table.measuredWriteBytes()));
     // tlm / cycle memories answer after a fixed latency with unlimited
@@ -630,9 +742,10 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
     for (auto *c : coreNodes) total.merge(c->counters());
     total.write(s, "");
     const double coreCycles = ns * params.num("core_ghz", 1.5);
-    s.set("cubeUtilization", coreCycles > 0 ? static_cast<double>(total.cubeBusyCycles) /
-                                                  (coreCycles * static_cast<double>(coreNodes.size()))
-                                            : 0.0);
+    s.set("cubeUtilization",
+          (coreCycles > 0 && !coreNodes.empty())
+              ? static_cast<double>(total.cubeBusyCycles) / (coreCycles * static_cast<double>(coreNodes.size()))
+              : 0.0);
     if (!cocNodes.empty()) {
         s.set("cocNodes", static_cast<double>(cocNodes.size()));
         memsim::CocCounters cocTotal;
@@ -646,6 +759,18 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
         haTotal.write(s, "ha");
     }
     if (intlv) intlvCtr->write(s, "intlv");
+    if (stimMode) {
+        std::size_t inj = 0, pend = 0, resp = 0;
+        for (auto *sc : stimCores) {
+            inj += sc->injected();
+            pend += sc->pending();
+            resp += sc->responses().size();
+        }
+        s.set("stimCores", static_cast<double>(stimCores.size()));
+        s.set("stimInjected", static_cast<double>(inj));
+        s.set("stimPending", static_cast<double>(pend));
+        s.set("stimResponses", static_cast<double>(resp));
+    }
     s.set("inFlightAtEnd", static_cast<double>(fab.inFlight()));
     fab.collectStats(s);
     if (dfw.enabled) {
@@ -663,9 +788,12 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
     if (spec.num("perha", 0) != 0)
         for (auto *h : haNodes) h->collectStats(s, "ha" + std::to_string(h->haId()) + "_");
     if (spec.num("detail", 0) != 0 && !resultsDir.empty()) fab.writeDetail(resultsDir, name);
-    if (!res.drained)
-        std::cerr << ">>> WARNING: " << name << " did not finish before maxNs (" << disp.completed() << "/"
-                  << disp.total() << " blocks, " << fab.inFlight() << " transactions in flight)" << std::endl;
+    if (!res.drained) {
+        std::cerr << ">>> WARNING: " << name << " did not finish before maxNs (";
+        if (disp) std::cerr << disp->completed() << "/" << disp->total() << " blocks";
+        else std::cerr << "stimulus mode";
+        std::cerr << ", " << fab.inFlight() << " transactions in flight)" << std::endl;
+    }
     if (flitTrace) {
         mrf->setFlitTrace(nullptr);
         flitTrace->flush();
@@ -675,6 +803,10 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
 
 CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec, const std::string &resultsDir,
                               const std::string &name) {
+    if (spec.kv.count("stim")) {
+        coresim::TaskTable empty;
+        return runCoreWorkload(fab, spec, empty, spec.coreParams(), resultsDir, name);
+    }
     return runCoreWorkload(fab, spec, coresim::TaskTable::load(spec.str("workload", "")), spec.coreParams(), resultsDir,
                            name);
 }
