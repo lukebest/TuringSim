@@ -7,23 +7,29 @@
 
 【步骤】<REPO> 换成本仓库在内部的绝对路径。
 
-1. 确认 esl_run.sh 里 ESL_CYCLES 设为 12000（不足 12000 本轮无意义，先改再跑）。
-2. cd <REPO>
+1. cd <REPO>
    MOON_BIN=noc-simulator/build/simulator ./scripts/calibration/run_both.sh calibration_n2one out/n2one
-   记录退出码（4 = 两侧事件数差 4 倍以上，说明输入没对上）。
-3. python3 noc-simulator/tools/calib_summary.py out/n2one/moon.csv
+   记录退出码（4 = 输入没对上或过滤后为空）。
+
+2. python3 noc-simulator/tools/calib_summary.py out/n2one/moon.csv
    抄前三行。
-4. head -8 out/n2one/REPORT.md
+
+3. head -8 out/n2one/REPORT.md
    抄「验收状态」和「事件规模」。
+
+4. 若「事件规模」里内部仍是 0，再执行：
+   python3 noc-simulator/tools/calib_summary.py out/n2one/esl.csv
+   把 targets 那一行抄出来。
 
 【输出表格】
 | 项 | 值 |
 | --- | --- |
-| ESL_CYCLES | |
 | 退出码 | |
 | check 行 | |
 | 验收状态 | |
 | 事件规模 | |
+| 内部 esl.csv 的 targets 行（第 4 步才填） | |
 | 第一个报错原文 | |
 
 REPORT.md 单独附回。
+
