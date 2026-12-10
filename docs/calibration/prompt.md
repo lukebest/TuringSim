@@ -1,17 +1,17 @@
 任务：把内部 bl00 用例采集到的 BIU 激励注入本仓库跑一次，再与内部同一次运行的逐 flit 日志比对。只执行命令、只填表。
 
 【红线】
-1. 不要修改仓库里任何文件，尤其不要改激励 CSV。
+1. 不要修改仓库里任何文件，尤其不要改激励 CSV 和 probe.cfg。
 2. 不贴代码、路径、类名、原始日志。
 3. 只允许带出 out/bl00/REPORT.md。
 
 【前提与边界】
-- 激励：docs/calibration/AicReqStimulus_bl00.csv
-  （内部 bl00 用例开头一段，1494 条全读，周期 1898–6624）
-- 内部日志：内部 ESL 跑同一 bl00 用例产生的逐 flit 日志。
-  若已被覆盖，用同一用例重跑一次取日志；不得改动激励本身。
-- 比对窗口：绝对周期 1898–8000，已写在
-  noc-simulator/experiments/calibration_stim_bl00/probe.cfg 里，脚本自动带上。
+- 激励：docs/calibration/AicReqStimulus_bl00.csv（1494 条全读，周期 1898–6624）
+- 内部日志：内部 ESL 跑同一 bl00 用例产生的逐 flit 日志；若已覆盖，用同一用例重跑一次取日志。
+- 比对范围（已写在 experiments/calibration_stim_bl00/probe.cfg，脚本自动带上）：
+    window=1898:8000   绝对周期窗
+    tgt=0x252          只比这个目的节点（0x15000000 那组读的落点）
+  两侧必须都按这个范围过滤，否则规模对不上。
 
 【步骤】
 1. 构建（已构建可跳过）
@@ -21,7 +21,7 @@
 
 2. 双跑
    MOON_BIN=noc-simulator/build/simulator ./scripts/calibration/run_both.sh calibration_stim_bl00 out/bl00
-   退出码：0=两侧一致；1=有偏差；3=缺 esl_run.sh；4=规模不匹配。
+   退出码：0=一致；1=有偏差；3=缺 esl_run.sh；4=规模仍不匹配。
 
 3. 摘要
    python3 noc-simulator/tools/calib_summary.py out/bl00/moon.csv
