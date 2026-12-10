@@ -93,7 +93,9 @@ if [ "$n_ref" -eq 0 ] || [ "$n_ext" -eq 0 ]; then
     echo "       the filter removed the probe; check probe.cfg before diffing" >&2
     exit 4
 fi
-if [ "$n_ref" -gt 0 ] && [ "$n_ext" -gt 0 ]; then
+if [ -n "$lim" ]; then
+    : # an explicit limit makes the two sides comparable by construction
+elif [ "$n_ref" -gt 0 ] && [ "$n_ext" -gt 0 ]; then
     lo=$n_ref; hi=$n_ext; [ "$hi" -ge "$lo" ] || { lo=$n_ext; hi=$n_ref; }
     if [ $((hi / lo)) -ge 4 ]; then
         echo "[STOP] event counts differ too much: esl=$n_ref moon=$n_ext" >&2

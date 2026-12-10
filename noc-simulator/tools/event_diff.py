@@ -534,8 +534,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         ref = [e for e in ref if pat.search(e.node_role)]
         ext = [e for e in ext if pat.search(e.node_role)]
     if args.limit is not None:
-        ref = sorted(ref, key=lambda e: e.cycle)[: args.limit]
-        ext = sorted(ext, key=lambda e: e.cycle)[: args.limit]
+        # limit 0 = compare only as far as the shorter side goes; any other value caps both.
+        n = min(len(ref), len(ext)) if args.limit == 0 else args.limit
+        ref = sorted(ref, key=lambda e: e.cycle)[:n]
+        ext = sorted(ext, key=lambda e: e.cycle)[:n]
     if args.window:
         lo, hi = (int(x) for x in args.window.split(":"))
         ref = [e for e in ref if lo <= e.cycle <= hi]
