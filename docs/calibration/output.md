@@ -1,16 +1,7 @@
 | 项 | 值 |
 | --- | --- |
-| 退出码 | 1 |
-| check 行 | rows: 216；cycles: 3..1432；channels: DAT=80 REQ=80 RSP=56 |
-| 验收状态 | FAIL (280 处事件偏差) |
-| 事件规模 | 内部 208 条 / 外部 112 条 |
-| 首条偏差（事务/事件/内外周期） | 0x25c/REQ / ARRIVE / 内部 3 / 外部 0 |
-| 第一个报错原文 | 偏差现象：第 0 拍之前已有 0 条事务完全对齐；首条偏差在第 0 拍的事务 0x25c/REQ（事件 ARRIVE）：ARRIVE（第 1 次）周期偏移：内部 3 / 外部 0（外部快 3 拍）；eject 内部 0 / 外部 0。 |
-
-
-第二节表格前三行（按红线省略节点列）：
-| 序号 | 周期(内/外) | 事务 | 事件 | 类型 | eject(内/外) |
-| --- | --- | --- | --- | --- | --- |
-| 1 | 3 / 0 | 0x25c/REQ | ARRIVE | CYCLE_SHIFT | 0 / 0 |
-| 2 | 0 / - | 0x25c/SNP | ARRIVE | MISSING_IN_EXT | 0 / - |
-| 3 | 5 / 2 | 0x25c/REQ | ARRIVE | CYCLE_SHIFT | 0 / 0 |
+| 退出码 | 4 |
+| 两侧事件规模 | 内部 1,507,316 条 / 外部 370,824 条 |
+| 验收状态 | 未验收：规模检查拦截（约 4.06×，达到 4× 阈值）；差分未执行，未生成 REPORT.md |
+| 首条偏差（事务/事件/内周期/外周期） | —（未进入差分） |
+| 报错原文 | [STOP] event counts differ too much: esl=1507316 moon=370824the two runs did not execute the same probe; fix the input first |
