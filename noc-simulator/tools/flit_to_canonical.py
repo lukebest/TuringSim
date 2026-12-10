@@ -178,8 +178,21 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if not hp.exists():
             print(f"[ERR] {hp} missing; re-run the case with hop tracing", file=sys.stderr)
             return 2
+        rows = list(_csv.DictReader(hp.open("r", encoding="utf-8")))
+        # Destination die = die of the last hop of each flit: a request ends on the
+        # ring of the die that hosts its target. Keeping it in addr stops two dies
+        # that share a local port id from being merged into one target.
+        last_die = {}
+        for r in rows:
+            try:
+                fid, d = r.get("flitid", ""), int(r.get("die", "0"))
+                t = float(r.get("time_ns", "0"))
+            except ValueError:
+                continue
+            if fid not in last_die or t >= last_die[fid][0]:
+                last_die[fid] = (t, d)
         evs = []
-        for r in _csv.DictReader(hp.open("r", encoding="utf-8")):
+        for r in rows:
             try:
                 tgt = int(r.get("tgtid", "0")) & 0xFFFF
             except ValueError:
@@ -191,7 +204,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             bottoms = tuple(args.bottom_die) if args.bottom_die else (0, 7)
             clock = args.ghz if args.ghz else (
                 args.ghz_bottom if die in bottoms else args.ghz_top)
-            if args.only_tgt is not None and f"0x{tgt:x}" != args.only_tgt.lower():
+            dest_die = last_die.get(r.get("flitid", ""), (0.0, die))[1]
+            full_tgt = (dest_die << 16) | (tgt & 0xFFFF)
+            if args.only_tgt is not None and f"0x{full_tgt:x}" != args.only_tgt.lower():
                 continue
             evs.append({
                 "cycle": round(float(r["time_ns"]) * clock),
@@ -199,7 +214,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 "event": "ARRIVE",
                 "node_role": f"d{r.get('die','0')}_r{r.get('ring','0')}",
                 "channel": (r.get("channel") or "NA").upper(),
-                "addr": f"0x{tgt:x}",
+                "addr": f"0x{full_tgt:x}",
                 "bytes": 0,
                 "eject_fail": 0,
             })
