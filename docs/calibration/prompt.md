@@ -6,12 +6,12 @@
 3. 只允许带出 out/bl00/REPORT.md。
 
 【前提与边界】
-- 激励：docs/calibration/AicReqStimulus_bl00.csv（1494 条全读，周期 1898–6624）
-- 内部日志：内部 ESL 跑同一 bl00 用例产生的逐 flit 日志；若已覆盖，用同一用例重跑一次取日志。
-- 比对范围（已写在 experiments/calibration_stim_bl00/probe.cfg，脚本自动带上）：
-    window=1898:8000   绝对周期窗
-    tgt=0x252          只比这个目的节点（0x15000000 那组读的落点）
-  两侧必须都按这个范围过滤，否则规模对不上。
+- 激励：docs/calibration/AicReqStimulus_bl00.csv（1494 条全读）
+- 内部日志：内部 ESL 跑同一 bl00 用例产生的逐 flit 日志；若已覆盖，用同一用例重跑一次。
+- 比对范围（已在 experiments/calibration_stim_bl00/probe.cfg，脚本自动带上）：
+    tgt=0x252     只比这个目的节点
+    limit=5000    每侧最多取 5000 条事件
+  两侧各自按首个事件对齐，不用绝对周期窗。
 
 【步骤】
 1. 构建（已构建可跳过）
@@ -27,6 +27,10 @@
    python3 noc-simulator/tools/calib_summary.py out/bl00/moon.csv
    head -14 out/bl00/REPORT.md
 
+4. 若退出码是 4，额外执行并只抄两行：
+   python3 noc-simulator/tools/calib_summary.py out/bl00/esl.csv
+   （只抄 rows 与 cycles 两行）
+
 【输出表格】
 | 项 | 值 |
 | --- | --- |
@@ -34,6 +38,7 @@
 | 两侧事件规模 | |
 | 验收状态 | |
 | 首条偏差（事务/事件/内周期/外周期） | |
+| 内部 csv 的 rows / cycles（第 4 步才填） | |
 | 报错原文 | |
 
 表格之外不要写任何内容。REPORT.md 单独附回。

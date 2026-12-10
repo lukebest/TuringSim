@@ -46,6 +46,7 @@ tgt=""
 nbytes=""
 since=""
 win=""
+lim=""
 node=""
 chan=""
 if [ -f "$case_dir/probe.cfg" ]; then
@@ -53,6 +54,7 @@ if [ -f "$case_dir/probe.cfg" ]; then
     nbytes="$(sed -n 's/^bytes=//p' "$case_dir/probe.cfg")"
     since="$(sed -n 's/^since=//p' "$case_dir/probe.cfg")"
     win="$(sed -n 's/^window=//p' "$case_dir/probe.cfg")"
+    lim="$(sed -n 's/^limit=//p' "$case_dir/probe.cfg")"
     node="$(sed -n 's/^node=//p' "$case_dir/probe.cfg")"
     chan="$(sed -n 's/^channel=//p' "$case_dir/probe.cfg")"
 fi
@@ -101,7 +103,7 @@ if [ "$n_ref" -gt 0 ] && [ "$n_ext" -gt 0 ]; then
 fi
 python3 "$ROOT/noc-simulator/tools/event_diff.py" \
     --probe "$case_name" --ref "$workdir/esl.csv" --ext "$workdir/moon.csv" \
-    --key addr --align first --tol 0 ${tgt:+--only-addr "$tgt"} ${nbytes:+--only-bytes "$nbytes"} ${since:+--ref-since "$since"} ${win:+--window "$win"} ${node:+--only-node "$node"} ${chan:+--only-channel "$chan"} --out "$workdir/REPORT.md"
+    --key addr --align first --tol 0 ${tgt:+--only-addr "$tgt"} ${nbytes:+--only-bytes "$nbytes"} ${since:+--ref-since "$since"} ${win:+--window "$win"} ${lim:+--limit "$lim"} ${node:+--only-node "$node"} ${chan:+--only-channel "$chan"} --out "$workdir/REPORT.md"
 rc=$?
 echo "[DONE] report: $workdir/REPORT.md (exit $rc)"
 exit "$rc"

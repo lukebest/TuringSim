@@ -488,6 +488,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     help="keep only events whose addr matches (one probe target)")
     ap.add_argument("--only-bytes", type=int, default=None,
                     help="keep only events of this size (needs a log that carries size)")
+    ap.add_argument("--limit", type=int, default=None,
+                    help="keep only the first N events per side (bounded slice after filtering)")
     ap.add_argument("--window", default=None,
                     help="t0:t1 absolute cycles kept on both sides (same stimulus clock)")
     ap.add_argument("--ref-since", type=int, default=None,
@@ -531,6 +533,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         pat = re.compile(args.only_node)
         ref = [e for e in ref if pat.search(e.node_role)]
         ext = [e for e in ext if pat.search(e.node_role)]
+    if args.limit is not None:
+        ref = sorted(ref, key=lambda e: e.cycle)[: args.limit]
+        ext = sorted(ext, key=lambda e: e.cycle)[: args.limit]
     if args.window:
         lo, hi = (int(x) for x in args.window.split(":"))
         ref = [e for e in ref if lo <= e.cycle <= hi]
