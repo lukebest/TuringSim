@@ -48,7 +48,7 @@ CoreWorkloadSpec CoreWorkloadSpec::parse(const std::string &text) {
         throw std::runtime_error("CoreProtocol: 'workload' and 'stim' are mutually exclusive");
     const std::string coc = s.str("coc", "off");
     if (coc != "on" && coc != "off") throw std::runtime_error("CoreProtocol: coc must be on or off");
-    const std::string tr = s.str("trace", "off");
+    const std::string tr = s.str("trace", s.kv.count("stim") ? "on" : "off");
     if (tr != "on" && tr != "off") throw std::runtime_error("CoreProtocol: trace must be on or off");
     const std::string haProxy = s.str("haProxy", "auto");
     if (haProxy != "auto" && haProxy != "off") throw std::runtime_error("CoreProtocol: haProxy must be auto or off");
@@ -574,7 +574,7 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
 
     // Optional ESL-compatible flit trace (flit.csv, pkg.csv, exc.csv).
     std::unique_ptr<fabric::FlitTrace> flitTrace;
-    if (spec.str("trace", "off") == "on") {
+    if (spec.str("trace", spec.kv.count("stim") ? "on" : "off") == "on") {
         std::string dir = spec.str("traceDir", "");
         if (dir.empty()) dir = (std::filesystem::path(resultsDir.empty() ? "." : resultsDir) / "trace").string();
         double w0 = -1.0, w1 = -1.0;
