@@ -39,8 +39,14 @@ void StimCore::start() {
 void StimCore::pump(fabric::Tick now) {
     while (next_ < rows_.size() && rows_[next_].tick <= now) {
         const MemOp &op = rows_[next_].op;
-        if (op.kind == MemOp::Kind::Read) biu_.pushRead(op);
-        else biu_.pushWrite(op, now);
+        if (op.kind == MemOp::Kind::Read) {
+            biu_.pushRead(op);
+        } else {
+            // pushWrite asserts when the store buffer is full; hold the row instead and
+            // come back next cycle.
+            if (!biu_.canAcceptWrite()) break;
+            biu_.pushWrite(op, now);
+        }
         ++next_;
         ++pushed_;
     }
