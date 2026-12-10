@@ -61,7 +61,7 @@ trace_dir="$data_dir/trace"
 [ -d "$trace_dir" ] || trace_dir="$workdir/moon/trace"
 [ -d "$trace_dir" ] || trace_dir="$workdir/moon"
 python3 "$ROOT/noc-simulator/tools/flit_to_canonical.py" \
-    --trace-dir "$trace_dir" --scope ring --out "$workdir/moon.csv"
+    --trace-dir "$trace_dir" --scope ring ${tgt:+--only-tgt "$tgt"} --out "$workdir/moon.csv"
 
 if [ ! -x "$ROOT/esl_run.sh" ]; then
     echo "[STOP] esl_run.sh not found: MoonSim side is ready at $workdir/moon.csv" >&2

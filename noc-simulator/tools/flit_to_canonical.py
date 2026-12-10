@@ -158,6 +158,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--bottom-die", type=int, action="append", default=None,
                     help="die index running at the bottom clock (repeatable; default 0 and 7)")
     ap.add_argument("--window-ns", default=None, help="t0:t1 half-open window in ns")
+    ap.add_argument("--only-tgt", default=None,
+                    help="ring scope: keep only this destination id (bounds the comparison)")
     ap.add_argument("--addr-mode", choices=("pa", "tgtid"), default="pa",
                     help="what the addr column carries: physical address or target node id")
     ap.add_argument("--scope", choices=("all", "ha", "ring"), default="all",
@@ -189,6 +191,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             bottoms = tuple(args.bottom_die) if args.bottom_die else (0, 7)
             clock = args.ghz if args.ghz else (
                 args.ghz_bottom if die in bottoms else args.ghz_top)
+            if args.only_tgt is not None and f"0x{tgt:x}" != args.only_tgt.lower():
+                continue
             evs.append({
                 "cycle": round(float(r["time_ns"]) * clock),
                 "tx_id": r.get("flitid", "0"),
