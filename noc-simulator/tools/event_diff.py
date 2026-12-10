@@ -488,6 +488,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     help="keep only events whose addr matches (one probe target)")
     ap.add_argument("--only-bytes", type=int, default=None,
                     help="keep only events of this size (needs a log that carries size)")
+    ap.add_argument("--window", default=None,
+                    help="t0:t1 absolute cycles kept on both sides (same stimulus clock)")
     ap.add_argument("--ref-since", type=int, default=None,
                     help="drop reference events before this absolute cycle (skips startup traffic)")
     ap.add_argument("--only-channel", action="append", default=None,
@@ -529,6 +531,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         pat = re.compile(args.only_node)
         ref = [e for e in ref if pat.search(e.node_role)]
         ext = [e for e in ext if pat.search(e.node_role)]
+    if args.window:
+        lo, hi = (int(x) for x in args.window.split(":"))
+        ref = [e for e in ref if lo <= e.cycle <= hi]
+        ext = [e for e in ext if lo <= e.cycle <= hi]
     if args.ref_since is not None:
         ref = [e for e in ref if e.cycle >= args.ref_since]
     if args.only_bytes is not None:

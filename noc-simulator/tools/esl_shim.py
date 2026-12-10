@@ -106,6 +106,8 @@ def _parse_text(text: str, mapping: Dict[str, Any],
     rows: List[Dict[str, str]] = []
     require = tuple(mapping.get("require", ()))
     only = str(mapping.get("only_tgt", "") or "").lower()
+    t_lo = mapping.get("t_lo")
+    t_hi = mapping.get("t_hi")
     records = text.splitlines()
     splitter = mapping.get("record_split")
     if splitter:
@@ -130,6 +132,13 @@ def _parse_text(text: str, mapping: Dict[str, Any],
         # internal log covers the whole chip.
         if only and str(row.get("addr", "")).lower() != only:
             continue
+        if t_lo is not None or t_hi is not None:
+            try:
+                cyc = int(row.get("cycle", "0"))
+            except ValueError:
+                cyc = 0
+            if (t_lo is not None and cyc < t_lo) or (t_hi is not None and cyc > t_hi):
+                continue
         if node_hint:
             port = row.get("node_role") or row.get("port")
             row["node_role"] = f"{node_hint}_p{port}" if port else node_hint
@@ -283,6 +292,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--template", type=Path, help="write a starter mapping and exit")
     ap.add_argument("--only-tgt", default=None,
                     help="keep only records whose target id matches (bounds memory)")
+    ap.add_argument("--time-window", default=None,
+                    help="t0:t1 absolute cycles; records outside are dropped during parsing")
     args = ap.parse_args(argv)
 
     if args.template:
@@ -298,6 +309,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     mapping = load_map(args.map)
     if args.only_tgt:
         mapping["only_tgt"] = args.only_tgt
+    if args.time_window:
+        lo, hi = args.time_window.split(":")
+        mapping["t_lo"] = int(lo)
+        mapping["t_hi"] = int(hi)
     if args.inp.is_dir():
         files = sorted(args.inp.glob(args.pattern))
         if not files:
