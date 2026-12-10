@@ -56,6 +56,7 @@ if [ -f "$case_dir/probe.cfg" ]; then
 fi
 
 trace_dir="$data_dir/trace"
+[ -d "$trace_dir" ] || trace_dir="$workdir/moon/trace"
 [ -d "$trace_dir" ] || trace_dir="$workdir/moon"
 python3 "$ROOT/noc-simulator/tools/flit_to_canonical.py" \
     --trace-dir "$trace_dir" --scope ring --out "$workdir/moon.csv"

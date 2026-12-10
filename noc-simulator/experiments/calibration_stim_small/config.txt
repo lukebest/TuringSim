@@ -1,0 +1,5 @@
+numRepeats 1
+
+MultiRing ../../data/dv200_12top/system.cfg
+
+CoreProtocol stim=../../../docs/calibration/af01/AicReqStimulus_af01_head120.csv corecfg=../../../core-simulator/data/dv200_12top_aicore.cfg cores=0 mem=ha haExclude=0x254,0x255 haProxy=off hacfg=../../../memory-simulator/data/dv200_12top_hha.cfg l2cfg=../../../memory-simulator/data/dv200_12top_l2buffer.cfg hbmcfg=../../../memory-simulator/data/dv200_12top_hbm.cfg coc=on coccfg=../../../memory-simulator/data/dv200_12top_coc.cfg intlv=daw dawcfg=../../../memory-simulator/data/dv200_12top_daw.cfg maxNs=16000
