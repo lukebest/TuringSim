@@ -212,7 +212,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 "cycle": round(float(r["time_ns"]) * clock),
                 "tx_id": r.get("flitid", "0"),
                 "event": "ARRIVE",
-                "node_role": f"d{r.get('die','0')}_r{r.get('ring','0')}",
+                "node_role": f"d{r.get('die','0')}_r{r.get('ring','0')}_cs{r.get('cs','0')}",
                 "channel": (r.get("channel") or "NA").upper(),
                 "addr": f"0x{full_tgt:x}",
                 "bytes": 0,
