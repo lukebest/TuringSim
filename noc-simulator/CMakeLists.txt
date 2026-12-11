@@ -20,6 +20,8 @@ else()
     message(STATUS "OpenMP not found - repeats will run sequentially")
 endif()
 
+find_package(fmt REQUIRED)
+
 # Explicit source file listing (CMake best practice over GLOB)
 set(SIMULATOR_SOURCES
     src/main.cpp
@@ -57,18 +59,15 @@ set(SIMULATOR_SOURCES
     src/graphs/Mesh.cpp
     src/graphs/StripedMesh.cpp
 
-    # Multi-ring topology (graphs/ring): static description + timing engine
+    # Multi-ring topology (graphs/ring): static description + ESL timing wrapper
     src/graphs/ring/PortConfig.cpp
     src/graphs/ring/Ring.cpp
     src/graphs/ring/MultiRing.cpp
     src/graphs/ring/MultiDieTopology.cpp
-    src/graphs/ring/NetworkInterface.cpp
-    src/graphs/ring/RingNet.cpp
     src/graphs/ring/Bridge.cpp
     src/graphs/ring/LinkGateway.cpp
     src/graphs/ring/DieEngine.cpp
     src/graphs/ring/MultiRingFabric.cpp
-    src/graphs/ring/policies/FlowCtrl.cpp
     src/graphs/ring/policies/Mechanisms.cpp
     src/graphs/GraphFabric.cpp
 
@@ -110,8 +109,56 @@ add_subdirectory(${CORESIM_DIR} ${CMAKE_CURRENT_BINARY_DIR}/coresim)
 set(MEMSIM_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../memory-simulator CACHE PATH "memory simulator implementing memsim/api")
 add_subdirectory(${MEMSIM_DIR} ${CMAKE_CURRENT_BINARY_DIR}/memsim)
 
+# Ported SystemC-free ESL CHI ring NoC engine (from bufferless-ring-noc)
+set(CHI_RING_ESL_SOURCES
+    src/graphs/ring/esl/TBridge.cpp
+    src/graphs/ring/esl/TCrossStation.cpp
+    src/graphs/ring/esl/TCsConfig.cpp
+    src/graphs/ring/esl/TCsHighWay.cpp
+    src/graphs/ring/esl/TMultiRing.cpp
+    src/graphs/ring/esl/TNetwork.cpp
+    src/graphs/ring/esl/TNetworkInterface.cpp
+    src/graphs/ring/esl/TNetworkInterfaceBase.cpp
+    src/graphs/ring/esl/TNetworkInterfaceRbrg.cpp
+    src/graphs/ring/esl/TNetworkInterfaceXbar.cpp
+    src/graphs/ring/esl/TPortConfig.cpp
+    src/graphs/ring/esl/TReserveState.cpp
+    src/graphs/ring/esl/TRing.cpp
+    src/graphs/ring/esl/TRingConfig.cpp
+    src/graphs/ring/esl/TSchedulerBridge.cpp
+)
+add_library(chi_ring_fabric STATIC ${CHI_RING_ESL_SOURCES})
+target_include_directories(chi_ring_fabric SYSTEM PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/graphs/ring/esl_compat
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/graphs/ring/esl
+    ${CMAKE_CURRENT_SOURCE_DIR}/third_party/toml11
+)
+target_include_directories(chi_ring_fabric PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+)
+target_link_libraries(chi_ring_fabric PUBLIC fmt::fmt)
+if(NOT MSVC)
+    target_compile_options(chi_ring_fabric PRIVATE
+        -include ${CMAKE_CURRENT_SOURCE_DIR}/include/graphs/ring/esl_compat/prelude.h
+        -Wno-unused-parameter
+        -Wno-sign-compare
+        -Wno-reorder
+        -Wno-unused-variable
+        -Wno-unused-but-set-variable
+        -Wno-missing-field-initializers
+        -Wno-ignored-qualifiers
+        -Wno-return-type
+        -Wno-maybe-uninitialized
+        -Wno-pedantic
+        -Wno-parentheses
+        -Wno-switch
+        -Wno-type-limits
+        -Wno-unused-result
+    )
+endif()
+
 add_executable(simulator ${SIMULATOR_SOURCES})
-target_link_libraries(simulator PRIVATE noc_fabric coresim memsim)
+target_link_libraries(simulator PRIVATE noc_fabric chi_ring_fabric coresim memsim)
 
 target_include_directories(simulator PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/include
@@ -147,7 +194,7 @@ if(BUILD_FABRIC_TESTS)
     add_library(noc_core STATIC ${FABRIC_LIB_SOURCES})
     get_target_property(SIM_INCLUDES simulator INCLUDE_DIRECTORIES)
     target_include_directories(noc_core PUBLIC ${SIM_INCLUDES})
-    target_link_libraries(noc_core PUBLIC noc_fabric coresim memsim)
+    target_link_libraries(noc_core PUBLIC noc_fabric chi_ring_fabric coresim memsim)
     if(OpenMP_CXX_FOUND)
         target_link_libraries(noc_core PUBLIC OpenMP::OpenMP_CXX)
     endif()

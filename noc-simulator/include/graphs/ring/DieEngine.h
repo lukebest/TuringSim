@@ -1,55 +1,70 @@
 #ifndef RING_DIE_ENGINE_H
 #define RING_DIE_ENGINE_H
 
+#include "fabric/FlitTrace.h"
 #include "fabric/Kernel.h"
 #include "fabric/Stats.h"
 #include "graphs/ring/Bridge.h"
 #include "graphs/ring/MultiDieTopology.h"
-#include "graphs/ring/RingNet.h"
+#include "graphs/ring/policies/Mechanisms.h"
+#include <cstdint>
 #include <map>
 #include <memory>
+#include <ostream>
 #include <set>
+#include <unordered_set>
 #include <vector>
+
+namespace chi_interface {
+class TSocCfg;
+class TDaw;
+}
+
+namespace chi_public_modules {
+class ChiModule;
+}
+
+namespace totem_v2_chi_ring {
+class TMultiRing;
+}
 
 namespace ring {
 
 class MultiRingFabric;
 class LinkGateway;
 
-// In-flight bookkeeping shared by all dies of a fabric: flits only carry a
-// raw Transaction*, the owning pointer and the arrival count live here.
 struct InFlight {
     fabric::TxnPtr txn;
     std::uint32_t arrived = 0;
     std::uint32_t total = 0;
 };
 
-// Timing engine of one die: all ring networks (ring x channel x sub-channel),
-// ring bridges (RBRG NI pairs) and device bridges, clocked in the die's NoC
-// clock domain.
+// Timing engine of one die: wraps totem_v2_chi_ring::TMultiRing (rings, NIs,
+// highways, RBRG pairs, TBridge / TSchedulerBridge) in the die's NoC clock domain.
 class DieEngine : public fabric::Clocked {
   public:
-    DieEngine(MultiRingFabric &fab, const DieDef &def, const Mechanisms &mech, FlitPool &pool);
+    DieEngine(MultiRingFabric &fab, const DieDef &def, const Mechanisms &mech);
+    ~DieEngine() override;
 
     MultiRingFabric &fabric;
     const DieDef &def;
     const MultiRing &mr;
     const Mechanisms &mech;
-    FlitPool &pool;
     fabric::ClockDomain domain;
 
     void evaluate(fabric::Cycle cycle) override;
     void commit(fabric::Cycle cycle) override;
 
-    RingNet &net(int ring, int ch, int sub) { return *nets_[ring][ch][sub]; }
     const std::vector<std::unique_ptr<Bridge>> &bridges() const { return bridges_; }
     Bridge *bridge(std::uint32_t port) const;
-    // Link gateways on this die (owned by the fabric), driven in commit().
     void addGateway(LinkGateway *g) { gateways_.push_back(g); }
 
-    // Local target for a transaction that has to reach `dst` from `srcPort`
-    // on this die (the port itself or a gateway towards dst.die). `addr` is
-    // the PA; 0 keeps the port-hash gateway choice.
+    totem_v2_chi_ring::TMultiRing &eslRing();
+    const totem_v2_chi_ring::TMultiRing &eslRing() const;
+    chi_interface::TSocCfg &eslSocCfg();
+    const chi_interface::TSocCfg &eslSocCfg() const;
+    chi_interface::TDaw &eslDaw();
+
     std::uint32_t localTarget(std::uint32_t srcPort, const fabric::GlobalPortId &dst, int ch,
                               int &rrCounter, std::uint64_t addr = 0) const;
     InFlight &inflight(const fabric::Transaction *t);
@@ -58,6 +73,7 @@ class DieEngine : public fabric::Clocked {
 
     bool idle() const;
     std::int64_t staticSlots() const;
+    std::int64_t liveNonStaticFlits() const;
     bool isDisabledD2d(int ring, int cs) const {
         return ring >= 0 && ring < static_cast<int>(disabledD2dMask_.size()) &&
                ((disabledD2dMask_[ring] >> cs) & 1ull) != 0;
@@ -74,22 +90,14 @@ class DieEngine : public fabric::Clocked {
     std::int64_t cycles = 0;
 
   private:
+    struct EslState;
+    std::unique_ptr<EslState> esl_;
     fabric::FlitTrace *flitTrace_ = nullptr;
-    // nets_[ring][ch][sub]
-    std::vector<std::array<std::vector<std::unique_ptr<RingNet>>, fabric::kChannelCount>> nets_;
     std::vector<std::unique_ptr<Bridge>> bridges_;
     std::vector<LinkGateway *> gateways_;
     std::map<std::uint32_t, Bridge *> bridgeByPort_;
-    // aic3dioAllTgtEn: per ring, remote die -> CS / DOWN masks of gateway NIs
-    std::vector<std::map<int, std::pair<std::uint64_t, std::uint64_t>>> gatewayMask_;
-    std::map<std::uint32_t, int> gatewayPeerDie_;
-    // Per ring CS bitmask of unconnected (PG) D2D_SLLC bridges.
     std::vector<std::uint64_t> disabledD2dMask_;
     std::set<std::uint32_t> disabledD2dPorts_;
-    void buildNets();
-    void buildRbrgs();
-    void buildBridges();
-    void expandTargets(Flit &f, int ring, bool atInject) const;
     friend class MultiRingFabric;
 };
 

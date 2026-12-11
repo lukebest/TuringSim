@@ -1,6 +1,9 @@
 #include "graphs/ring/MultiRingFabric.h"
 #include "Utils.h"
 #include "dio3d/Dio3d.h"
+#include "graphs/ring/esl_compat/prelude.h"
+#include "graphs/ring/esl/TBridge.h"
+#include "graphs/ring/esl/TNetworkInterface.h"
 #include "sllc/SllcLink.h"
 #include <filesystem>
 #include <fstream>
@@ -10,26 +13,17 @@ namespace ring {
 
 MultiRingFabric::MultiRingFabric(std::shared_ptr<const MultiDieTopology> topo, Mechanisms mech, GatewaySelect gw)
     : topo_(std::move(topo)), mech_(mech), gw_(gw) {
-    for (const DieDef &d : topo_->dies) dies_.push_back(std::make_unique<DieEngine>(*this, d, mech_, pool_));
+    for (const DieDef &d : topo_->dies) dies_.push_back(std::make_unique<DieEngine>(*this, d, mech_));
 
     for (const LinkDef &l : topo_->links) buildLink(l);
-    // aic3dioAllTgtEn masks: per ring, 3DIO gateway CSs grouped by the remote die
-    // (SLLC gateways do not participate in aic3dioAllTgtEn). Also mark any
-    // unconnected (PG) D2D_SLLC bridges so transit flits never eject there via
-    // portIdGroup.
+    // aic3dioAllTgtEn metadata + PG D2D_SLLC stripping for unconnected D2Ds.
     for (auto &de : dies_) {
-        de->gatewayMask_.assign(de->mr.ringCnt, {});
         de->disabledD2dMask_.assign(de->mr.ringCnt, 0);
         for (auto &kv : gateways_) {
             if (kv.first.first != de->def.id) continue;
             for (Bridge *b : kv.second) {
-                de->gatewayPeerDie_[b->dev.portId] = kv.first.second;
-                if (b->dev.deviceKind == DeviceKind::D2D) continue;
-                for (auto &leg : b->dev.legs) {
-                    const NiAddr &a = leg[fabric::idx(fabric::Channel::REQ)];
-                    auto &m = de->gatewayMask_[a.ring][kv.first.second];
-                    m.first |= 1ull << a.cs;
-                    if (a.slot == DOWN) m.second |= 1ull << a.cs;
+                if (b->dev.deviceKind == DeviceKind::IO3D) {
+                    de->eslDaw().m_3dioPortsByTopDie[static_cast<uint32_t>(kv.first.second)].insert(b->dev.portId);
                 }
             }
         }
@@ -40,16 +34,20 @@ MultiRingFabric::MultiRingFabric(std::shared_ptr<const MultiDieTopology> topo, M
                 const NiAddr &a = leg[fabric::idx(fabric::Channel::REQ)];
                 de->disabledD2dMask_[a.ring] |= 1ull << a.cs;
             }
-            for (auto &legNis : b->nis)
-                for (auto &chNis : legNis)
-                    for (NetworkInterface *ni : chNis) ni->isGroupPort = false;
+            if (auto *eb = b->eslBridge()) {
+                for (auto &legNis : eb->NIs)
+                    for (auto &chNis : legNis)
+                        for (auto *ni : chNis)
+                            if (ni) ni->m_isGroupPort = false;
+            }
         }
+        de->eslSocCfg().m_disabledD2dMask = de->disabledD2dMask_;
     }
     for (auto &de : dies_)
         for (auto &b : de->bridges()) ports_.push_back(b.get());
     for (auto &g : linkGateways_)
         if (g->ioPort()) ports_.push_back(g->ioPort());
-    // Cost hint for a die crossing, in fabric cycles of the slowest die.
+
     double minGHz = 1e9;
     for (const DieDef &d : topo_->dies) minGHz = std::min(minGHz, d.nocGHz);
     for (const auto &l : links_) {
@@ -65,10 +63,6 @@ void MultiRingFabric::buildLink(const LinkDef &l) {
     else buildDio3dLink(l);
 }
 
-// Reference SoC_MD::initial3Dio: one 3DIO per link. Its src port 0 faces the
-// TOP die (COC IO_PORT; all COC ring ports of the link share it), tgt ports
-// 1.. face the BOTTOM die, one per ring scheduler bridge. Link DAT flits have
-// the BOTTOM die flit size.
 void MultiRingFabric::buildDio3dLink(const LinkDef &l) {
     const int ts = l.topSide, bs = ts ^ 1;
     const auto flitBytes = static_cast<std::uint32_t>(topo_->die(l.die[bs]).flitBytes);
@@ -109,7 +103,6 @@ void MultiRingFabric::buildDio3dLink(const LinkDef &l) {
     links_.push_back(std::move(link));
 }
 
-// Symmetric point-to-point D2D SLLC link between two non-top dies.
 void MultiRingFabric::buildSllcLink(const LinkDef &l) {
     const auto flitBytes = static_cast<std::uint32_t>(topo_->sllc.datFlitBytes);
     auto link = std::make_unique<sllc::SllcLink>(l.name, topo_->sllc);
@@ -138,7 +131,6 @@ void MultiRingFabric::elaborate(fabric::SimKernel &k) {
         de->domain = k.addDomain("noc_die" + std::to_string(de->def.id), de->def.nocGHz);
         k.addClocked(de->domain, de.get());
         for (auto &b : de->bridges()) {
-            // PortInfo is part of the NocPort contract; fill the clock now.
             const_cast<fabric::PortInfo &>(b->info()).nocDomain = de->domain;
         }
     }
@@ -164,14 +156,19 @@ const std::vector<Bridge *> &MultiRingFabric::gateways(int d, int next) const {
     return it == gateways_.end() ? none : it->second;
 }
 
+std::int64_t MultiRingFabric::liveFlits() const {
+    std::int64_t n = 0;
+    for (const auto &de : dies_) n += de->staticSlots() + de->liveNonStaticFlits();
+    return n;
+}
+
 bool MultiRingFabric::quiescent() const {
     if (inFlight_ != 0) return false;
-    std::int64_t slots = 0;
-    for (auto &de : dies_) slots += de->staticSlots();
-    if (pool_.live() != slots) return false;
-    for (auto &l : links_)
+    for (const auto &de : dies_)
+        if (!de->idle()) return false;
+    for (const auto &l : links_)
         if (!l->idle()) return false;
-    for (auto &g : linkGateways_)
+    for (const auto &g : linkGateways_)
         if (!g->idle()) return false;
     return true;
 }
@@ -180,10 +177,10 @@ void MultiRingFabric::collectStats(fabric::Stats &s) const {
     s.set("mechanisms", 0);
     s.set("dies", static_cast<double>(dies_.size()));
     s.set("interDieLinks", static_cast<double>(links_.size()));
-    for (auto &de : dies_) de->collect(s, "die" + std::to_string(de->def.id) + "_");
+    for (const auto &de : dies_) de->collect(s, "die" + std::to_string(de->def.id) + "_");
     std::uint64_t crossed3dio = 0, crossedSllc = 0;
     bool hasSllc = false;
-    for (auto &g : linkGateways_) {
+    for (const auto &g : linkGateways_) {
         if (dynamic_cast<const sllc::SllcLink *>(&g->link())) {
             crossedSllc += g->txnsSent;
             hasSllc = true;
@@ -193,13 +190,14 @@ void MultiRingFabric::collectStats(fabric::Stats &s) const {
     }
     s.set("dio3dTransactions", static_cast<double>(crossed3dio));
     if (hasSllc) s.set("sllcTransactions", static_cast<double>(crossedSllc));
-    for (auto &l : links_) l->collectStats(s);
-    std::int64_t slots = 0;
-    for (auto &de : dies_) slots += de->staticSlots();
-    // Flits still allocated besides the permanent leaf-tag slots. After a
-    // drained run this must be 0 (i-tag holes are cancelled after 2 passes).
+    for (const auto &l : links_) l->collectStats(s);
+    std::int64_t slots = 0, leaked = 0;
+    for (const auto &de : dies_) {
+        slots += de->staticSlots();
+        leaked += de->liveNonStaticFlits();
+    }
     s.set("staticSlotFlits", static_cast<double>(slots));
-    s.set("leakedFlits", static_cast<double>(pool_.live() - slots));
+    s.set("leakedFlits", static_cast<double>(leaked));
 }
 
 void MultiRingFabric::setFlitTrace(fabric::FlitTrace *t) {
@@ -223,7 +221,7 @@ void MultiRingFabric::resetStats() {
 void MultiRingFabric::writeDetail(const std::string &dir, const std::string &tag) const {
     std::ofstream out = utils::getFileStream((std::filesystem::path(dir) / ("linkload_" + tag + ".csv")).string());
     out << "die,ring,channel,sub,cs,dir,busy,validBusy,validLoad\n";
-    for (auto &de : dies_) de->writeLinkLoad(out, de->cycles);
+    for (const auto &de : dies_) de->writeLinkLoad(out, de->cycles);
     if (links_.empty()) return;
     std::vector<const fabric::DieLink *> dioLinks, sllcLinks;
     for (const auto &l : links_) {
