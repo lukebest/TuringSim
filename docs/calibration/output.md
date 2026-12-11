@@ -1,8 +1,17 @@
 | 项 | 值 |
 | --- | --- |
-| 退出码 | 4 |
-| 两侧事件规模 | 外部 831154 条；内部 2660 条（现有逐 flit 日志共 100203697 条记录，按 axiid 过滤后） |
-| 验收状态 | 失败（规模不匹配，未生成 REPORT.md） |
-| 首条偏差（事务号/事件/内周期/外周期） | -（规模阈值检查中止比较，未进入事件差异比对） |
-| 首条偏差两侧的节点名 | -（规模阈值检查中止比较，未进入事件差异比对） |
-| 报错原文 | [STOP] event counts differ too much: esl=2660 moon=831154 |
+| axiid=21 的记录条数 | 13 |
+| 第 1 条：事件类型关键字 | pushFlitToIn |
+| 第 1 条：携带的字段名 | Time、flitID、RouteInfo、tgtCs、tgtAllCs、outportId、tgtPort、nocRouterInfo、locDiePortId、tgtPortId、routerSelect、routerLevel、isGroupId、secSwapFlag、onceSecSwapFlag、m_selectId、detour_idx、path_list、pri_dist、sec_dist、ring、cs、port、dir；无 txnid/task/axiid |
+| 第 2 条：事件类型关键字 | sendFlit |
+| 第 2 条：携带的字段名 | Time、direction、PayLoadInfo、flitID、channel、srcid、tgtid、QOS、resp、isRemoteToHome；无 txnid/task/axiid |
+
+
+| 记录类型关键字 | 是否带事务标识 | 标识字段名 |
+| --- | --- | --- |
+| sendFlit to direction | 是 | flitID |
+| pushFlitToIn | 是 | flitID |
+| pushFlitToOutputBuffer | 是 | flitID |
+| receiveFromDevice | 是 | flitID |
+| sendToDevice | 是 | flitID |
+| sendToNi | 是 | flitID |
