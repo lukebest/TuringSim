@@ -1,41 +1,36 @@
-Prompt
-
-任务：用带 axiid 的新 bl00 激励做一次双跑，导出差异报告。只执行命令、只填表。
+任务：确认内部逐 flit 日志在按 axiid 过滤后，每笔请求还剩哪些记录、带哪些字段。只填表，不要贴日志原文。
 
 【红线】
-1. 不要修改仓库里任何文件。
-2. 不贴代码、路径、类名、原始日志。
-3. 只允许带出 out/bl00/REPORT.md。
+1. 不要修改任何文件。
+2. 不要贴整行日志、代码、路径、类名。
+3. 没有的字段填「无」，拿不准填「未确认」。
+4. 只输出下面两张表，不要开场白或结尾。
 
-【前提】
-- 激励：docs/calibration/AicReqStimulus_bl00.csv（第 6 列为 axiid）
-  axiid = 4294967295 的 960 行是非 BIU 路径（页表/系统）访问，注入器已跳过；
-  剩余 1320 条为 BIU 读请求。
-- 比较键：事务号。我们侧已把 axiid 作为 CHI tag 写入 flit 日志的 txnid，
-  比对时按 tx_id 配对，不再按地址或出现次序。
+【任务 A：单笔请求的记录构成】
+在已经按 axiid 过滤出的记录里，取 axiid = 21：
+1. 统计它一共有多少条记录。
+2. 取其中前两条，各报：事件类型关键字（例如 RXREQ / sendFlit / TXREQ / TXDAT 之一）、
+   该条携带的字段名（只列名字，不列值）。
 
-【步骤】
-1. 构建（已构建可跳过）
-   cd <REPO>
-   cmake --build noc-simulator/build -j --target simulator
-
-2. 双跑
-   MOON_BIN=noc-simulator/build/simulator ./scripts/calibration/run_both.sh calibration_stim_bl00 out/bl00
-   记录退出码。
-
-3. 摘要
-   python3 noc-simulator/tools/calib_summary.py out/bl00/moon.csv
-   python3 noc-simulator/tools/calib_summary.py out/bl00/esl.csv
-   head -16 out/bl00/REPORT.md
-
-【输出表格】
 | 项 | 值 |
 | --- | --- |
-| 退出码 | |
-| 两侧事件规模 | |
-| 验收状态 | |
-| 首条偏差（事务号/事件/内周期/外周期） | |
-| 首条偏差两侧的节点名 | |
-| 报错原文 | |
+| axiid=21 的记录条数 | |
+| 第 1 条：事件类型关键字 | |
+| 第 1 条：携带的字段名 | |
+| 第 2 条：事件类型关键字 | |
+| 第 2 条：携带的字段名 | |
 
-表格之外不要写任何内容。REPORT.md 单独附回。
+【任务 B：各类记录的标识字段】
+在逐 flit 日志里（不限于 axiid 过滤）：
+1. 列出出现过的记录类型关键字（最多 6 个）。
+2. 对每个关键字，说明它是否带事务标识字段，以及字段名。
+   事务标识指 flitID / txnid / task / axiid 中的任意一个。
+
+| 记录类型关键字 | 是否带事务标识 | 标识字段名 |
+| --- | --- | --- |
+| | | |
+| | | |
+| | | |
+
+只输出这两张表。
+

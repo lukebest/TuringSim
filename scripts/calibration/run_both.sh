@@ -97,8 +97,8 @@ if [ "$n_ref" -eq 0 ] || [ "$n_ext" -eq 0 ]; then
     echo "       the filter removed the probe; check probe.cfg before diffing" >&2
     exit 4
 fi
-if [ -n "$lim" ]; then
-    : # an explicit limit makes the two sides comparable by construction
+if [ -n "$lim" ] || [ -n "$txfile" ]; then
+    : # a limit or a transaction-set filter defines the comparison by construction
 elif [ "$n_ref" -gt 0 ] && [ "$n_ext" -gt 0 ]; then
     lo=$n_ref; hi=$n_ext; [ "$hi" -ge "$lo" ] || { lo=$n_ext; hi=$n_ref; }
     if [ $((hi / lo)) -ge 4 ]; then
