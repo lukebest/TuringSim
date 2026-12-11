@@ -255,6 +255,7 @@ std::vector<StimEntry> loadStimulus(const std::string &path) {
     std::ifstream in(path);
     if (!in) throw std::runtime_error("CoreProtocol: cannot open stim file " + path);
     std::vector<StimEntry> out;
+    std::size_t nonBiu = 0;
     std::string line;
     while (std::getline(in, line)) {
         if (line.empty() || line[0] == '#') continue;
@@ -275,8 +276,16 @@ std::vector<StimEntry> loadStimulus(const std::string &path) {
         e.addr = std::stoull(c[3], nullptr, 0);
         e.size = static_cast<std::uint32_t>(std::stoul(c[4]));
         if (c.size() > 5 && !c[5].empty()) e.seq = static_cast<std::uint32_t>(std::stoul(c[5], nullptr, 0));
+        // axiid 0xffffffff marks a non-BIU access (system / page-table path, SMMU/PTW).
+        // Those are not AICore BIU requests, so they are not part of the replayed stream.
+        if (c.size() > 5 && e.seq == 0xffffffffu) {
+            ++nonBiu;
+            continue;
+        }
         out.push_back(e);
     }
+    if (nonBiu)
+        std::cerr << "[stim] skipped " << nonBiu << " non-BIU row(s) (axiid 0xffffffff)" << std::endl;
     return out;
 }
 

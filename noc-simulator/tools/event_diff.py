@@ -494,6 +494,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     help="t0:t1 absolute cycles kept on both sides (same stimulus clock)")
     ap.add_argument("--ref-since", type=int, default=None,
                     help="drop reference events before this absolute cycle (skips startup traffic)")
+    ap.add_argument("--only-tx-file", default=None,
+                    help="CSV whose column --tx-col lists the transaction ids to compare")
+    ap.add_argument("--tx-col", type=int, default=5, help="0-based column of the id (default 5)")
     ap.add_argument("--only-channel", action="append", default=None,
                     help="keep only this CHI channel (REQ/RSP/SNP/DAT); repeat for a set")
     ap.add_argument("--only-node", default=None,
@@ -525,6 +528,18 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     ref = load_canonical_csv(ref_p)
     ext = load_canonical_csv(ext_p)
+    if args.only_tx_file:
+        keep = set()
+        with open(args.only_tx_file, "r", encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line or line.startswith("#"):
+                    continue
+                parts = line.split(",")
+                if len(parts) > args.tx_col:
+                    keep.add(parts[args.tx_col].strip())
+        ref = [e for e in ref if e.tx_id in keep]
+        ext = [e for e in ext if e.tx_id in keep]
     if args.only_channel:
         want = {c.upper() for c in args.only_channel}
         ref = [e for e in ref if e.channel.upper() in want]

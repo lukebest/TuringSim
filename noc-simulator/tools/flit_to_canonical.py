@@ -210,7 +210,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 continue
             evs.append({
                 "cycle": round(float(r["time_ns"]) * clock),
-                "tx_id": r.get("flitid", "0"),
+                "tx_id": r.get("txnid", "0"),
                 "event": "ARRIVE",
                 "node_role": f"d{r.get('die','0')}_r{r.get('ring','0')}_cs{r.get('cs','0')}",
                 "channel": (r.get("channel") or "NA").upper(),
