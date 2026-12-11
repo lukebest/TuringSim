@@ -36,7 +36,7 @@ TEST(spec_12top_topology_and_instance_counts) {
             botDies++;
             CHECK_EQ(d.nocGHz, 1.8);
             CHECK_EQ(d.flitBytes, 64);
-            CHECK_EQ(d.mr->totalCs(), 840);
+            CHECK_EQ(d.mr->totalCs(), 870);
             CHECK_EQ(d.mr->connectPoints.size(), std::size_t(192));
             CHECK_EQ(d.mr->swapMainRings.size(), std::size_t(4));
             CHECK_EQ(d.mr->swapMainRings[0], 0);
@@ -84,8 +84,8 @@ TEST(spec_12top_topology_and_instance_counts) {
     const auto haCfg = memsim::HaConfig::from(memsim::MemParams::load(std::string(MEMSIM_DATA_DIR) + "/dv200_12top_hha.cfg"));
     CHECK_EQ(intlv.hhaNum() * haCfg.dmcCount(), 376);
 
-    // Known gap O13: ESL bottom export ships 10 D2U_SLLC ports (0x20..0x29) per bottom die vs spec 16.
-    CHECK_EQ(d2uPortsPerBotDie, 10);
+    // ESL bottom export now ships 16 D2U_SLLC ports (0x20..0x2f) per bottom die.
+    CHECK_EQ(d2uPortsPerBotDie, 16);
 }
 
 namespace {

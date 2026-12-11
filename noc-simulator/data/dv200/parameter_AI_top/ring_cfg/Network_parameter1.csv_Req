@@ -27,21 +27,11 @@ Link (CS 19 1) (CS 20 0) 3 1
 Link (CS 20 1) (CS 0  0) 2 0
 
 flowCtrl_En false
-flowCtrl_For_ALLCS true
-flowCtrlRate_For_ALLCS 49
-flowCtrlWindow_For_ALLCS 64
-flowCtrlTimeoutLine_For_ALLCS 128
+flowCtrl_Static_Rate 72
+flowCtrl_Credit 4
+flowCtrl_Static_CS 0x55555 0
+
 flowCtrlLevel 8 16 24 32 40 48 56
+flowCtrlWindow 64
+flowCtrlTimeoutLine    128
 flowCtrlSpreadCnt 8
-flowCtrlUseNoFlowctlFailRate true
-flowCtrlSharedBucket true
-flowCtrlTokenBucketCap 8.0
-flowCtrlEgrCreditRateMax_For_ALLCS 128
-flowCtrlEgrCreditRateMin_For_ALLCS 72
-flowCtrlIngCreditRateMax_For_ALLCS 128
-flowCtrlIngCreditRateMin_For_ALLCS 72
-flowCtrlMerge_For_ALLCS true
-flowCtrlMergeRate_For_ALLCS 49
-flowCtrlMergeWindow_For_ALLCS 64
-flowCtrlMergeTimeoutLine_For_ALLCS 128
-flowCtrlMergeLevel 8 16 24 32 40 48 56

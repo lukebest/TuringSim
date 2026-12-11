@@ -29,9 +29,11 @@ std::shared_ptr<const ring::MultiDieTopology> dv200() {
 struct Req : TlmEndpoint {
     using TlmEndpoint::TlmEndpoint;
     std::vector<TxnPtr> got;
+    Tick firstDbid = -1;
     std::map<std::uint64_t, std::shared_ptr<endpoints::ReqInfo>> writes;
     void onReceive(TxnPtr t, Tick now) override {
         if (t->opcode == endpoints::DBIDResp || t->opcode == endpoints::CompDBIDResp) {
+            if (firstDbid < 0) firstDbid = now;
             auto info = writes.at(t->tag);
             auto d = endpoints::makeTxn(Channel::DAT, endpoints::NCBWrData, id(), t->src, t->tag, info->size, info);
             submit(std::move(d), now);
@@ -441,19 +443,14 @@ TEST(ha_12top_spec_calibration) {
         // NCBWrData -> Comp into got[0] (adds extra fabric RTT, so measure read hit vs ref
         // and write vs single-trip ref read).
         CHECK_EQ(r.reqs[0]->got.size(), std::size_t(2));
-        return std::make_pair(ticksToNs(r.reqs[0]->got[0]->delivered),
+        CHECK(r.reqs[0]->firstDbid >= 0);
+        return std::make_pair(ticksToNs(r.reqs[0]->firstDbid),
                               ticksToNs(r.reqs[0]->got[1]->delivered) - 2000.0);
     };
     const auto ref = measure(false);
     const auto spec = measure(true);
     const double rdHitCyc = (spec.second - ref.second) * 1.8;
-    // CompDBIDResp is a single REQ->RSP round-trip like a 0-ns read (ref.second minus 3 extra DAT flits).
-    // Measure exact 0-ns single-flit RTT with a 64B read on ref.
-    Rig ref64(1, false, "");
-    ref64.reqs[0]->send(endpoints::ReadNoSnp, ref64.mems[0], 1, 0x2000, 64, 0);
-    CHECK(ref64.run());
-    const double rtt1Flit = ticksToNs(ref64.reqs[0]->got[0]->delivered);
-    const double wrCyc = (spec.first - rtt1Flit) * 1.8;
+    const double wrCyc = (spec.first - ref.first) * 1.8;
     std::cout << "   12top HA spec idle: read hit " << rdHitCyc << " cyc (target 48), write CompDBIDResp " << wrCyc
               << " cyc (target 34)" << std::endl;
     CHECK(rdHitCyc >= 47.0 && rdHitCyc <= 49.0);

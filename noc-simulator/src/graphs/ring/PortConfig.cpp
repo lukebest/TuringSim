@@ -112,6 +112,9 @@ namespace {
 const std::set<std::string> kInertKeys = {
     "crdReadyTime", "ni2DeviceBufSize", "itagPolicy", "itagMaxTags", "itagAgeBoost",
     "itagWindow", "itagThrMin", "itagUarch", "l1SwapExitByInBuffer", "l1SwapInBufferTh",
+    "ejectCbusyThHeavy", "ejectCbusyThMiddle", "ejectCbusyThLight",
+    "ejectCbusyReqToRspInject", "ejectCbusyReqToDatInject",
+    "ejectCbusyDatToDatEject", "ejectCbusyDatToRspInject", "ejectCbusyRspToRspEject",
 };
 
 void applySection(PortParams &p, const std::map<std::string, std::string> &sec,

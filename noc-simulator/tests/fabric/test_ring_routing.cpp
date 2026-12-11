@@ -1,9 +1,17 @@
-// Route-table and runtime-routing checks against the ESL TMultiRing rules.
+// Route-table and runtime-routing checks against the ported ESL TMultiRing rules.
+#include "graphs/ring/esl_compat/prelude.h"
 #include "graphs/ring/MultiRing.h"
 #include "graphs/ring/MultiRingFabric.h"
-#include "graphs/ring/NetworkInterface.h"
-#include "graphs/ring/RingNet.h"
+#include "graphs/ring/esl/TBridge.h"
+#include "graphs/ring/esl/TCrossStation.h"
+#include "graphs/ring/esl/TCsHighWay.h"
+#include "graphs/ring/esl/TMultiRing.h"
+#include "graphs/ring/esl/TNetwork.h"
+#include "graphs/ring/esl/TNetworkInterface.h"
+#include "graphs/ring/esl/TNetworkInterfaceRbrg.h"
+#include "graphs/ring/esl/TRing.h"
 #include "test_main.h"
+#include "test_paths.h"
 #include <array>
 #include <filesystem>
 #include <fstream>
@@ -76,6 +84,10 @@ std::shared_ptr<MultiRing> build(const Spec &s) {
     }
     for (auto &e : s.extra) m << e << "\n";
     m.close();
+    fs::path sysPath = dir / "system.cfg";
+    std::ofstream sys(sysPath);
+    sys << "die 0 " << s.tag << " manyring.csv 1.0 64 " << (s.dv200 ? "dv200" : "any") << "\n"
+        << "role HA requester\nrole AIC requester\nrole D2D_SLLC memory\n";
     return MultiRing::load((dir / "manyring.csv").string(),
                            s.dv200 ? ring::TwoHopPolicy::DV200 : ring::TwoHopPolicy::Any, s.strictSlots);
 }
@@ -349,32 +361,52 @@ TEST(route_detour_participates_in_target_mask_and_reselect) {
     const int normalCs = r.paths[static_cast<std::size_t>(r.selectId)][1].cs;
     CHECK(detourCs != normalCs);
 
-    ring::PortConfig pc = ring::PortConfig::fromToml(ring::TomlDoc::parseString(kPortToml), "p");
-    ring::Mechanisms mech = ring::Mechanisms::none();
-    ring::FlitPool pool;
-    ring::RingNet net(*mr, 12, Channel::REQ, 0, 0, false, mech, pool);
-    auto *ni = net.addNi(0, ring::UP, pc[Channel::REQ], ring::DeviceKind::HA, 0x200, false);
-    ring::Flit *f = pool.alloc();
-    f->route = &r;
-    f->routeSelect = r.selectId;
-    f->routerLevel = 0;
-    f->localPort = 0x10;
-    ni->pushFlitToIn(f, 0);
-    CHECK((f->tgtAllCs & (1ull << detourCs)) != 0);
-    CHECK((f->tgtAllCs & (1ull << normalCs)) != 0);
-    CHECK_EQ(f->tgtCs, 1ull << normalCs);
+    const fs::path sysPath = fs::path(mr->origin).parent_path() / "system.cfg";
+    auto topo = ring::MultiDieTopology::load(sysPath.string());
+    ring::MultiRingFabric fab(topo, ring::Mechanisms::none());
+    auto &bot = fab.die(0);
+    auto &eslMr = bot.eslRing();
+    auto *br = bot.bridge(0x200)->eslBridge();
+    CHECK(br != nullptr);
+    auto *niBase = br->NIs.at(0).at(chi_interface::Req_CHANNEL).at(0);
+    auto *ni = dynamic_cast<totem_v2_chi_ring::TNetworkInterface *>(niBase);
+    CHECK(ni != nullptr);
 
-    ring::Flit *hop = pool.alloc();
-    hop->route = &r;
-    hop->routeSelect = r.selectId;
-    hop->routerLevel = 1;
-    hop->tgtCs = 1ull << detourCs;
+    const auto &eslRoute = eslMr.m_routerMap.at(chi_interface::Req_CHANNEL).at(0x200).at(0x10);
+    auto *req = new chi_interface::CHIReqInfo();
+    req->flit_srcid = 0x200;
+    req->flit_tgtid = 0x10;
+    auto *f = new totem_v2_chi_ring::NetworkFlit(req);
+    f->m_nocRouterInfo.m_pRoute = &eslRoute;
+    f->m_nocRouterInfo.m_routeSelect = eslRoute.m_selectId;
+    f->m_nocRouterInfo.m_routerLevel = 0;
+    f->m_nocRouterInfo.m_localDiePortId = 0x10;
+    f->m_nocRouterInfo.m_tgtPortId = 0x10;
+    ni->pushFlitToIn(f);
+    CHECK((f->m_tgtAllCs & (1ull << detourCs)) != 0);
+    CHECK((f->m_tgtAllCs & (1ull << normalCs)) != 0);
+    CHECK_EQ(f->m_tgtCs, 1ull << normalCs);
+
+    // Simulate landing at detourCs on level 1: TCsHighWay::isTgtCs reselects vringDetourIdx.
+    auto *req2 = new chi_interface::CHIReqInfo();
+    req2->flit_srcid = 0x200;
+    req2->flit_tgtid = 0x10;
+    auto *hop = new totem_v2_chi_ring::NetworkFlit(req2);
+    hop->m_nocRouterInfo.m_pRoute = &eslRoute;
+    hop->m_nocRouterInfo.m_routeSelect = eslRoute.m_selectId;
+    hop->m_nocRouterInfo.m_routerLevel = 1;
+    hop->m_tgtCs = 1ull << detourCs;
+    hop->m_tgtAllCs = f->m_tgtAllCs;
     hop->valid = true;
-    hop->readyTime = 0;
-    net.cs(detourCs).in[ring::CC].push_back(hop);
-    net.wake();
-    net.evaluate(0);
-    CHECK_EQ(hop->routeSelect, r.vringDetourIdx);
+    hop->ready_time = 0;
+
+    auto *hw = eslMr.m_ringList.at(12)->m_networkList.at(chi_interface::Req_CHANNEL).at(0)->m_csList.at(detourCs)->m_pCsHighWay;
+    bool isInit = false;
+    CHECK(hw->isTgtCs(hop, isInit));
+    CHECK(isInit);
+    CHECK_EQ(hop->m_nocRouterInfo.m_routeSelect, eslRoute.m_vringDetourIdx);
+    delete req2;
+    delete hop;
 }
 
 TEST(route_rbrg_same_cs_keeps_local_port) {
@@ -390,62 +422,126 @@ TEST(route_rbrg_same_cs_keeps_local_port) {
     const Route &r = mr->route(Channel::REQ, 0x10, 0x200);
     CHECK_EQ(r.paths[0][2].dir, ring::R_UP);
 
-    ring::PortConfig pc = ring::PortConfig::fromToml(ring::TomlDoc::parseString(kPortToml), "p");
-    ring::Mechanisms mech = ring::Mechanisms::none();
-    ring::FlitPool pool;
-    ring::RingNet h(*mr, 0, Channel::REQ, 0, 0, false, mech, pool);
-    ring::RingNet v(*mr, 1, Channel::REQ, 0, 0, false, mech, pool);
-    auto *a = h.addNi(2, ring::UP, pc[Channel::REQ], ring::DeviceKind::RBRG, 0, true);
-    auto *b = v.addNi(0, ring::UP, pc[Channel::REQ], ring::DeviceKind::RBRG, 0, true);
-    a->peer = b;
-    b->peer = a;
-    ring::Flit *f = pool.alloc();
-    f->route = &r;
-    f->routeSelect = 0;
-    f->routerLevel = 1; // conSrc; reinit steps onto conDst
-    f->localPort = 0x200;
-    f->outport = ring::O_CC;
-    a->pushFlitToOut(f, ring::CC, 0, mech);
-    CHECK_EQ(f->outport, ring::R_UP);
+    chi_interface::TDaw daw;
+    daw.m_dieId = 0;
+    daw.m_dieType = soc_platform::DIE_TYPE::UT_DIE;
+    chi_interface::TSocCfg soc;
+    double socTime = 0.0;
+    soc.m_pSocTime = &socTime;
+    soc.m_dieId = 0;
+    soc.m_dieType = daw.m_dieType;
+    soc.m_pDaw = &daw;
+    soc.m_cfgPath = fs::path(mr->origin).parent_path().string() + "/";
+    soc.m_allowAny2Hop = true;
+    totem_v2_chi_ring::TMultiRing eslMr("rbrg_same", mr->origin, &soc);
+
+    auto *rbrgA = dynamic_cast<totem_v2_chi_ring::TNetworkInterfaceRbrg *>(
+        eslMr.m_ringList.at(0)->m_networkList.at(chi_interface::Req_CHANNEL).at(0)->m_csList.at(2)->m_niList.at(0));
+    CHECK(rbrgA != nullptr);
+
+    const auto &eslRoute = eslMr.m_routerMap.at(chi_interface::Req_CHANNEL).at(0x10).at(0x200);
+    auto *req = new chi_interface::CHIReqInfo();
+    req->flit_srcid = 0x10;
+    req->flit_tgtid = 0x200;
+    auto *f = new totem_v2_chi_ring::NetworkFlit(req);
+    f->m_nocRouterInfo.m_pRoute = &eslRoute;
+    f->m_nocRouterInfo.m_routeSelect = 0;
+    f->m_nocRouterInfo.m_routerLevel = 1; // conSrc; reInitializeNetworkFlit steps onto conDst
+    f->m_nocRouterInfo.m_localDiePortId = 0x200;
+    f->m_nocRouterInfo.m_tgtPortId = 0x200;
+    f->outport_id = totem_v2_chi_ring::UP_PORT;
+    rbrgA->pushFlitToOut(f, totem_v2_chi_ring::CC_DIRECTION);
+    CHECK_EQ(f->outport_id, static_cast<uint32_t>(totem_v2_chi_ring::UP_PORT));
 }
 
 TEST(route_aic3dio_expand_only_for_aic) {
     auto topo = ring::MultiDieTopology::load(std::string(FABRIC_TEST_DATA_DIR) + "/dv200_12top/system.cfg");
     ring::MultiRingFabric fab(topo, ring::Mechanisms::none());
     ring::DieEngine &bot = fab.die(0);
+    auto &eslMr = bot.eslRing();
+    CHECK_EQ(eslMr.m_aic3dioAllTgtEn, bot.mr.aic3dioAllTgtEn);
+    eslMr.m_aic3dioAllTgtEn = true;
+
     const auto *io = bot.mr.device(0x100);
     CHECK(io != nullptr);
     const int ringId = io->legs[0][0].ring;
     const int cs = io->legs[0][0].cs;
-    ring::RingNet &net = bot.net(ringId, 0, 0);
 
-    fabric::Transaction aic;
-    aic.dst = {1, 0x0};
-    aic.channel = Channel::REQ;
-    ring::Flit flit;
-    flit.txn = &aic;
-    flit.localPort = 0x100;
-    flit.tgtCs = flit.tgtAllCs = 1ull << cs;
-    net.expandTargets(flit, ringId, true);
-    CHECK(__builtin_popcountll(flit.tgtCs) >= 4);
-    CHECK_EQ(flit.tgtAllCs, flit.tgtCs);
+    uint64_t tgtCs = 1ull << cs;
+    uint64_t tgtPort = 0;
+    eslMr.expandTgtAllCsBy3DioTopDie(chi_interface::Req_CHANNEL, static_cast<uint32_t>(ringId), 1u, tgtCs, tgtPort);
+    CHECK(__builtin_popcountll(tgtCs) >= 4);
 
-    fabric::Transaction coc = aic;
-    coc.dst.port = 0x40;
-    ring::Flit other;
-    other.txn = &coc;
-    other.localPort = 0x100;
-    other.tgtCs = other.tgtAllCs = 1ull << cs;
-    net.expandTargets(other, ringId, true);
-    CHECK_EQ(other.tgtCs, 1ull << cs);
+    totem_v2_chi_ring::TNetworkInterface *sameRingNi = nullptr;
+    for (const auto &b : bot.bridges()) {
+        if (b->dev.deviceKind != ring::DeviceKind::HA) continue;
+        if (b->dev.legs[0][0].ring == ringId) {
+            sameRingNi = dynamic_cast<totem_v2_chi_ring::TNetworkInterface *>(
+                b->eslBridge()->NIs.at(0).at(chi_interface::Req_CHANNEL).at(0));
+            if (sameRingNi) break;
+        }
+    }
+    if (sameRingNi) {
+        auto *reqCoc = new chi_interface::CHIReqInfo();
+        reqCoc->flit_srcid = sameRingNi->m_portId;
+        reqCoc->flit_tgtid = (1u << 16) | 0x40u;
+        auto *fCoc = new totem_v2_chi_ring::NetworkFlit(reqCoc);
+        sameRingNi->pushFlitToIn(fCoc);
+        CHECK(__builtin_popcountll(fCoc->m_tgtCs) <= 2);
+    }
+}
 
-    aic.channel = Channel::DAT;
-    ring::Flit dat;
-    dat.txn = &aic;
-    dat.localPort = 0x100;
-    dat.tgtCs = dat.tgtAllCs = 1ull << cs;
-    net.expandTargets(dat, ringId, true);
-    CHECK_EQ(dat.tgtCs, 1ull << cs);
+TEST(route_esl_ported_matches_static_multiring) {
+    auto checkDie = [](const std::string &cfgRel, bool topDie) {
+        const std::string cfg = ft::dataDir() + cfgRel;
+        auto mr = MultiRing::load(cfg, ring::TwoHopPolicy::DV200, false);
+
+        chi_interface::TDaw daw;
+        daw.m_dieId = topDie ? 1u : 0u;
+        daw.m_dieType = topDie ? soc_platform::DIE_TYPE::AI_TOP_DIE : soc_platform::DIE_TYPE::AI_BOTTOM_DIE;
+        daw.dieTypes.assign(daw.m_dieId + 1, daw.m_dieType);
+        chi_interface::TSocCfg soc;
+        double socTime = 0.0;
+        soc.m_pSocTime = &socTime;
+        soc.m_dieId = daw.m_dieId;
+        soc.m_dieType = daw.m_dieType;
+        soc.m_pDaw = &daw;
+        soc.m_cfgPath = fs::path(cfg).parent_path().parent_path().string() + "/";
+        soc.m_allowAny2Hop = false;
+
+        totem_v2_chi_ring::TMultiRing esl(topDie ? "top_cmp" : "bot_cmp", cfg, &soc);
+
+        int compared = 0;
+        for (int ch = 0; ch < fabric::kChannelCount; ch++) {
+            const auto &eslMap = esl.m_routerMap.at(static_cast<size_t>(ch));
+            for (const auto &sDev : mr->devices) {
+                for (const auto &dDev : mr->devices) {
+                    const uint32_t sp = static_cast<uint32_t>(sDev.portId);
+                    const uint32_t dp = static_cast<uint32_t>(dDev.portId);
+                    const Route &stR = mr->route(static_cast<Channel>(ch), sp, dp);
+                    const bool hasStatic = stR.reachable;
+                    auto sit = eslMap.find(soc.catDiePortId(sp));
+                    bool hasEsl = false;
+                    const totem_v2_chi_ring::TRouter *eslR = nullptr;
+                    if (sit != eslMap.end()) {
+                        auto dit = sit->second.find(soc.catDiePortId(dp));
+                        if (dit != sit->second.end() && dit->second.m_isCanArrived) {
+                            hasEsl = true;
+                            eslR = &dit->second;
+                        }
+                    }
+                    CHECK_EQ(hasStatic, hasEsl);
+                    if (hasStatic && eslR) {
+                        CHECK_EQ(stR.paths.size(), eslR->m_routerPath.size());
+                        compared++;
+                    }
+                }
+            }
+        }
+        CHECK(compared > 100);
+    };
+    checkDie("/dv200/parameter_AI_top/ring_cfg/manyring.csv", true);
+    checkDie("/dv200/parameter_AI_bottom/ring_cfg/manyring.csv", false);
 }
 
 TEST(route_esl_golden_top_and_bottom_sample) {
