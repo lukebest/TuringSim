@@ -128,7 +128,7 @@ std::uint64_t Biu::emitRead(const MemOp &op, int units, Tick now) {
     const std::uint64_t tag = (op.owner != 0xffffffffu) ? op.owner : nextTag_++;
     Inflight f;
     f.op = op;
-    f.chan = selectChannel(op.addr);
+    f.chan = op.chan >= 0 ? static_cast<std::size_t>(op.chan) : selectChannel(op.addr);
     f.target = amap_.target(op.addr);
     f.created = now;
     f.units = units;
@@ -155,7 +155,7 @@ std::uint64_t Biu::emitWrite(const MemOp &op, Tick now, bool countStb) {
     const std::uint64_t tag = (op.owner != 0xffffffffu) ? op.owner : nextTag_++;
     Inflight f;
     f.op = op;
-    f.chan = selectChannel(op.addr);
+    f.chan = op.chan >= 0 ? static_cast<std::size_t>(op.chan) : selectChannel(op.addr);
     f.target = amap_.target(op.addr);
     f.created = now;
     f.units = 0;

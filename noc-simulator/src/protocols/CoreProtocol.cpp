@@ -450,17 +450,20 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
     if (stimMode) {
         const std::vector<StimEntry> entries = loadStimulus(spec.str("stim", ""));
         const auto nodePorts = buildNodePortMap(mrf->topology());
-        std::map<std::uint32_t, std::size_t> portToCore;
+        // Key by (die, port): top dies reuse the same local port ids, so a map on the
+        // port alone silently sends every request to whichever die was inserted last.
+        std::map<std::pair<int, std::uint32_t>, std::size_t> portToCore;
         for (std::size_t k = 0; k < cores.size(); ++k) {
-            portToCore[cores[k][0]->info().id.port] = k;
-            portToCore[cores[k][1]->info().id.port] = k;
+            portToCore[{cores[k][0]->info().id.die, cores[k][0]->info().id.port}] = k;
+            portToCore[{cores[k][1]->info().id.die, cores[k][1]->info().id.port}] = k;
         }
         stimRows.resize(cores.size());
+        int stimDbg = 0;
         std::size_t unmatched = 0;
         for (const StimEntry &e : entries) {
             auto np = nodePorts.find({e.die, e.ring, e.cs});
             if (np == nodePorts.end()) { ++unmatched; continue; }
-            auto pc = portToCore.find(np->second);
+            auto pc = portToCore.find({e.die, np->second});
             if (pc == portToCore.end()) { ++unmatched; continue; }
             const double ghz = mrf->topology().dies.at(static_cast<std::size_t>(e.die)).nocGHz;
             coresim::MemOp op;
@@ -469,6 +472,13 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
             op.size = e.size;
             op.partial = false;
             op.owner = e.seq;
+            op.chan = static_cast<int>(np->second & 1u);
+            if (stimDbg < 3) {
+                std::cerr << "[stim-dbg] axiid=" << e.seq << " node=d" << e.die << " r" << e.ring << " c" << e.cs
+                          << " -> port 0x" << std::hex << np->second << std::dec << " core " << pc->second
+                          << " cycle=" << e.cycle << std::endl;
+                ++stimDbg;
+            }
             stimRows[pc->second].push_back({fabric::nsToTicks(static_cast<double>(e.cycle) / ghz), op});
         }
         if (unmatched)

@@ -15,6 +15,7 @@ struct MemOp {
     std::uint64_t addr = 0;
     std::uint32_t size = 0;
     bool partial = false;
+    int chan = -1;          // -1: pick by address; 0/1: force the core's lo/hi port
     std::uint32_t owner = 0; // k-step index (reads) or output-tile index (writes)
 };
 
