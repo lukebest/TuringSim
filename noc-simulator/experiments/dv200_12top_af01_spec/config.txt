@@ -1,8 +1,0 @@
-# DV200 12top_2bot spec baseline af01 run (docs/external_impl/01-10)
-# 120 AICs, 96 COCs, 96 3DIO, 28 D2D SLLC (19 PHY cycles), 188 active HAs (376 DMCs),
-# 64 B bottom/top DAT flit width, haProxy=off, V-detour & U-turn enabled via system.cfg.
-numRepeats 1
-
-MultiRing ../../data/dv200_12top/system.cfg
-
-CoreProtocol workload=../../../core-simulator/data/workloads/microbench/af01.cfg corecfg=../../../core-simulator/data/dv200_12top_aicore.cfg cores=120 mem=ha haExclude=0x254,0x255 haProxy=off hacfg=../../../memory-simulator/data/dv200_12top_hha.cfg l2cfg=../../../memory-simulator/data/dv200_12top_l2buffer.cfg hbmcfg=../../../memory-simulator/data/dv200_12top_hbm.cfg coc=on coccfg=../../../memory-simulator/data/dv200_12top_coc.cfg intlv=daw dawcfg=../../../memory-simulator/data/dv200_12top_daw.cfg maxNs=50000
