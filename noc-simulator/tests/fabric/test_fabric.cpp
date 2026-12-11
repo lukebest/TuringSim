@@ -90,14 +90,13 @@ TEST(dv200_zero_load_latency_same_ring) {
     (void)aic;
     const double period = 1.0 / 2.5; // ns
     double ns = oneShotNs(fab, k, *src, *dst, Channel::REQ, 0, 0);
-    // send -> bridge consumes on the next edge (1) -> share buffer inLatency ->
-    // input head + injection (1) -> links -> eject; the ejected flit is ready
-    // outLatency - 1 cycles later (reference tryWayToLocal) and the bridge
-    // drains it in the same cycle.
-    double expectCycles = 1 + ps.inLatency + 1 + linkSum + (pd.outLatency - 1);
+    // send -> bridge consumes on the next edge (1) -> ESL TBridge ingress (1) ->
+    // share buffer inLatency -> input head + injection (1) -> links -> eject
+    // (outLatency - 1) -> ESL TBridge egress (1) -> bridge drains.
+    double expectCycles = 1 + 1 + ps.inLatency + 1 + linkSum + (pd.outLatency - 1) + 1;
     double gotCycles = ns / period;
+    std::cout << "   same-ring REQ: " << gotCycles << " cycles (links " << linkSum << ", expect " << expectCycles << ")" << std::endl;
     CHECK(std::abs(gotCycles - expectCycles) < 0.01);
-    std::cout << "   same-ring REQ: " << gotCycles << " cycles (links " << linkSum << ")" << std::endl;
 }
 
 TEST(dv200_zero_load_cross_ring_and_cross_die) {

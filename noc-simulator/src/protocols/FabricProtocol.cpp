@@ -3,6 +3,7 @@
 #include "Utils.h"
 #include "endpoints/Endpoints.h"
 #include "graphs/ring/MultiRingFabric.h"
+#include <algorithm>
 #include <filesystem>
 #include <iostream>
 #include <sstream>

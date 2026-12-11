@@ -18,10 +18,8 @@ namespace ring {
 enum class GatewaySelect { Interleave, Nearest };
 
 // fabric::Fabric implementation for multi-die multi-ring chips (DV200 and any
-// other chip described by a MultiDieTopology). Contains no chip-specific
-// code: everything comes from the system / manyring / port / 3Dio files.
-// Every system link is one fabric::DieLink (dio3d::Dio3d or sllc::SllcLink)
-// whose ports are bound to LinkGateways on the two dies.
+// other chip described by a MultiDieTopology). Drives the ported ESL
+// totem_v2_chi_ring::TMultiRing engine per die across fabric::DieLink links.
 class MultiRingFabric : public fabric::Fabric {
   public:
     MultiRingFabric(std::shared_ptr<const MultiDieTopology> topo, Mechanisms mech,
@@ -40,27 +38,21 @@ class MultiRingFabric : public fabric::Fabric {
     const MultiDieTopology &topology() const { return *topo_; }
     const Mechanisms &mechanisms() const { return mech_; }
     GatewaySelect gatewaySelect() const { return gw_; }
-    // Top-die request -> local 3DIO. Returns false to keep the port hash.
-    // `link` is the index in link-definition order (local 3DIO 0..7);
-    // `member` is the port bit (0 = 0x40+2k, 1 = 0x41+2k).
     using TopLinkSelect = std::function<bool(int topDie, std::uint64_t addr, int &link, int &member)>;
     void setTopLinkSelect(TopLinkSelect fn) { topLinkSelect_ = std::move(fn); }
     const TopLinkSelect &topLinkSelect() const { return topLinkSelect_; }
     DieEngine &die(int id);
     fabric::SimKernel &kernel() const { return *kernel_; }
-    // Gateway bridges of die `d` whose link leads to die `next`.
     const std::vector<Bridge *> &gateways(int d, int next) const;
     const std::vector<std::unique_ptr<fabric::DieLink>> &links() const { return links_; }
-    // TOP gateway owning the IO port `id` (link `io=`), nullptr otherwise.
     const LinkGateway *ioGateway(const fabric::GlobalPortId &id) const;
-    // Static penalty added to costs that cross a link (fabric cycles).
     double linkCostHint() const { return linkCostHint_; }
 
     InFlight &inflight(const fabric::Transaction *t) { return inflight_[t]; }
     void retire(const fabric::Transaction *t) { inflight_.erase(t); }
     void onAccepted(const fabric::Transaction &) { inFlight_++; }
     void onDelivered(const fabric::Transaction &) { inFlight_--; }
-    std::int64_t liveFlits() const { return pool_.live(); }
+    std::int64_t liveFlits() const;
     void setFlitTrace(fabric::FlitTrace *t);
     fabric::FlitTrace *flitTrace() const { return flitTrace_; }
 
@@ -69,7 +61,6 @@ class MultiRingFabric : public fabric::Fabric {
     Mechanisms mech_;
     GatewaySelect gw_;
     TopLinkSelect topLinkSelect_;
-    FlitPool pool_;
     fabric::FlitTrace *flitTrace_ = nullptr;
     std::vector<std::unique_ptr<DieEngine>> dies_;
     std::vector<std::unique_ptr<fabric::DieLink>> links_;

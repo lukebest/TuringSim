@@ -1,8 +1,0 @@
-# DV200 12top_2bot af01 ESL trace alignment run
-# 120 AICs, 188 active HAs (excluding 0x254, 0x255 per bottom die), 32 SLLC links.
-# Trace window [24.64, 10499.64] ns matches trace/log/trace_af01/report.json.gz.
-numRepeats 1
-
-MultiRing ../../data/dv200_2bot/system_188ha.cfg
-
-CoreProtocol workload=../../../core-simulator/data/workloads/microbench/af01.cfg corecfg=../../../core-simulator/data/dv200_aicore.cfg cores=120 mem=ha haExclude=0x254,0x255 hacfg=../../../memory-simulator/data/dv200_hha.cfg ha.p_strict_order_en=1 l2cfg=../../../memory-simulator/data/dv200_l2buffer.cfg hbmcfg=../../../memory-simulator/data/dv200_hbm.cfg coc=on coccfg=../../../memory-simulator/data/dv200_coc.cfg coc.p_top_use_snp_channel_for_req=1 coc.p_strict_order_en=1 coc.p_tx_req_buffer_size=28 intlv=daw dawcfg=../../../memory-simulator/data/dv200_2bot_188ha_daw.cfg waveStartNs=752:3600 trace=on traceDir=out/trace traceWindowNs=24.64:10499.64 maxNs=11000
