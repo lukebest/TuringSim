@@ -123,7 +123,9 @@ DfwCoreStats Biu::dfwStats() const {
 }
 
 std::uint64_t Biu::emitRead(const MemOp &op, int units, Tick now) {
-    const std::uint64_t tag = nextTag_++;
+    // A stimulus row can pin the tag (op.owner) so both simulators carry the same
+    // transaction id in their flit logs; 0xffffffff means "allocate one".
+    const std::uint64_t tag = (op.owner != 0xffffffffu) ? op.owner : nextTag_++;
     Inflight f;
     f.op = op;
     f.chan = selectChannel(op.addr);
@@ -150,7 +152,7 @@ std::uint64_t Biu::emitRead(const MemOp &op, int units, Tick now) {
 }
 
 std::uint64_t Biu::emitWrite(const MemOp &op, Tick now, bool countStb) {
-    const std::uint64_t tag = nextTag_++;
+    const std::uint64_t tag = (op.owner != 0xffffffffu) ? op.owner : nextTag_++;
     Inflight f;
     f.op = op;
     f.chan = selectChannel(op.addr);

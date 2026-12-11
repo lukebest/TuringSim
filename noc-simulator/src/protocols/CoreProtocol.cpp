@@ -248,6 +248,7 @@ struct StimEntry {
     std::uint64_t addr = 0;
     std::uint32_t size = 0;
     long long cycle = 0;
+    std::uint32_t seq = 0xffffffffu;   // optional 6th column: the internal transaction id
 };
 
 std::vector<StimEntry> loadStimulus(const std::string &path) {
@@ -273,6 +274,7 @@ std::vector<StimEntry> loadStimulus(const std::string &path) {
         e.type = std::stoi(c[2]);
         e.addr = std::stoull(c[3], nullptr, 0);
         e.size = static_cast<std::uint32_t>(std::stoul(c[4]));
+        if (c.size() > 5 && !c[5].empty()) e.seq = static_cast<std::uint32_t>(std::stoul(c[5], nullptr, 0));
         out.push_back(e);
     }
     return out;
@@ -457,7 +459,7 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
             op.addr = e.addr;
             op.size = e.size;
             op.partial = false;
-            op.owner = 0xffffffffu;
+            op.owner = e.seq;
             stimRows[pc->second].push_back({fabric::nsToTicks(static_cast<double>(e.cycle) / ghz), op});
         }
         if (unmatched)
