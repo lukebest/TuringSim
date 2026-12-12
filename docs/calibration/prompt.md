@@ -14,52 +14,129 @@
 
 【执行步骤（按顺序逐条执行，不要跳步）】
 
-Step 1：环境与目录检查
+Step 1：环境、bl00 用例与 run_bl00.sh 检查
 执行：
   cd "$MOONSIM_ROOT"
-  chmod +x esl_run.sh scripts/calibration/run_both.sh
-  ls -la "$ESL_DIR/sim" "$ESL_DIR/case/bl00"
+  test -x "$ESL_DIR/sim"
+  CASE_DIR="$(ls -d "$ESL_DIR"/microbench_all/mbtest_bl00_* 2>/dev/null | head -1)"
+  test -n "$CASE_DIR" && test -f "$CASE_DIR/sq_top.toml"
+  test -f "$ESL_DIR/case/top.toml"
+  test -f "$ESL_DIR/parameter_base/log_config.toml"
+  test -f "$ESL_DIR/parameter_AI_top/coalesce_buffer.cfg"
+  test -f "$ESL_DIR/soc_mp.cfg"
+  if [ ! -f "$ESL_DIR/run_bl00.sh" ]; then
+    cp "$MOONSIM_ROOT/scripts/calibration/run_bl00.sh" "$ESL_DIR/run_bl00.sh"
+  fi
+  chmod +x "$ESL_DIR/run_bl00.sh"
+  python3 - "$ESL_DIR/parameter_base/log_config.toml" <<'PY'
+import re, sys
+txt = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+print("logger_name | log_enable")
+for blk in re.split(r"(?=\[\[Config\]\])", txt):
+    if "[[Config]]" not in blk:
+        continue
+    nm = re.search(r"name\s*=\s*['\"]([^'\"]+)['\"]", blk)
+    en = re.search(r"log_enable\s*=\s*(true|false)", blk, re.I)
+    if nm:
+        print(f"{nm.group(1)} | {en.group(1) if en else 'unknown'}")
+PY
 要求：
-- 确认 `$ESL_DIR/sim` 可执行且 `$ESL_DIR/case/bl00` 存在；同时检查 `$ESL_DIR/case/bl00` 下是否存在 `sq_top.toml`（若文件名不同，记录文件名并暂停，不要改代码）。
-- 先备份原配置：`cp "$ESL_DIR/case/top.toml" "$ESL_DIR/case/top.toml.bak_calib"`（仅备份，结束后恢复）。
+- 上述所有 `test` 全部通过（退出码 0）。
+- 记录输出的 `logger_name | log_enable` 清单（纯名称与布尔值，不带路径或注释）。
+- 说明：`run_bl00.sh` 使用自身所在目录作为 `EXP`，因此必须从 `$ESL_DIR/run_bl00.sh` 启动，且它会自动备份并恢复 `top.toml`、`log_config.toml`、`coalesce_buffer.cfg`、`soc_mp.cfg`。
 
-Step 2：编译 MoonSim simulator（若尚未编译）
+Step 2：编译 MoonSim simulator 并产出 MoonSim 侧 bl00 基线
 执行：
   cd "$MOONSIM_ROOT"
   if [ ! -x noc-simulator/build/simulator ]; then
     cmake -S noc-simulator -B noc-simulator/build -DCMAKE_BUILD_TYPE=Release
     cmake --build noc-simulator/build -j --target simulator
   fi
-要求：确认 `noc-simulator/build/simulator` 存在且可执行。
+  mkdir -p "$OUT_DIR/moon"
+  ( cd "$MOONSIM_ROOT/noc-simulator/experiments/calibration_stim_bl00" && \
+    "$MOONSIM_ROOT/noc-simulator/build/simulator" \
+      --config "$MOONSIM_ROOT/noc-simulator/experiments/calibration_stim_bl00/config.txt" \
+      --data "$MOONSIM_ROOT/noc-simulator/experiments/calibration_stim_bl00" \
+      --results-dir "$OUT_DIR/moon" )
+  python3 noc-simulator/tools/soc_calib_diff.py \
+    --case calibration_stim_bl00 \
+    --moon-only "$OUT_DIR/moon" \
+    --out-dir "$OUT_DIR"
+要求：确认生成 `$OUT_DIR/MOON_BASELINE.md` 和 `$OUT_DIR/MOON_BASELINE.json`。
 
-Step 3：静态配置参数审计（不跑仿真，最先产出）
+Step 3：静态配置参数审计（先于 ESL 仿真执行）
 执行：
   cd "$MOONSIM_ROOT"
-  mkdir -p "$OUT_DIR"
   python3 noc-simulator/tools/cfg_audit.py \
     --esl-dir "$ESL_DIR" \
     --moon-repo "$MOONSIM_ROOT" \
     --out-dir "$OUT_DIR"
 要求：
 - 确认生成 `$OUT_DIR/CONFIG_DIFF.md` 和 `$OUT_DIR/CONFIG_DIFF.json`。
-- 如果某个模块的 `ESL Found` 为 `NO`，只记下该模块名，不要手动粘贴配置文件内容。
+- 如果某个模块的 `ESL Found` 为 `NO`，只记录该模块名，不要手动粘贴配置文件内容。
 
-Step 4：运行 bl00 双侧仿真与 7 段差异分析
+Step 4：用 run_bl00.sh 运行内部 ESL bl00 并收集多模块日志
+说明：MoonSim 侧 `AicReqStimulus_bl00.csv` 覆盖 Ring 周期 `1898..7759`。为了同时采集多模块日志又避免全量运行（~38918 拍）产生数十 GB 日志，先用 `QUIET_LOGS=0 CYCLES=12000` 试跑。
+执行：
+  mkdir -p "$OUT_DIR/esl/logs"
+  CYCLES=12000 QUIET_LOGS=0 TIMEOUT_SEC=1800 OUT="$OUT_DIR/esl_AicReqStimulus_bl00.csv" \
+    "$ESL_DIR/run_bl00.sh"
+检查终端输出的 `[bl00] CSV rows=... bad=... cycles=lo..hi ...` 这一行：
+- 如果 `hi` 小于 `8000`（说明本次 `CYCLES=12000` 尚未覆盖完 `7759` 拍），则把 `CYCLES` 提到 `25000` 重跑一次：
+    CYCLES=25000 QUIET_LOGS=0 TIMEOUT_SEC=1800 OUT="$OUT_DIR/esl_AicReqStimulus_bl00.csv" \
+      "$ESL_DIR/run_bl00.sh"
+- 记下最终一轮的 `[bl00] CSV ...` 与 `[bl00] finished in ...` 两行中的纯数字统计（不要记录绝对路径）。
+
+紧接着收集本次运行在 `$ESL_DIR/log/` 下产出的非空模块日志（`run_bl00.sh` 跑前已清空 `log/`，跳过 `ub_log` 与 `AicReqStimulus.csv*`）：
+  rm -rf "$OUT_DIR/esl/logs" && mkdir -p "$OUT_DIR/esl/logs"
+  if [ -d "$ESL_DIR/log/RingLog" ]; then
+    find "$ESL_DIR/log/RingLog" -maxdepth 1 -type f -name '*_Debug.txt' -size +0 -print0 | \
+      while IFS= read -r -d '' f; do
+        base="$(basename "$f")"
+        cp -f "$f" "$OUT_DIR/esl/logs/${base%_Debug.txt}_debug.txt"
+      done
+  fi
+  for sub in HALog CoalesceLog 3DioLog L2Log HBMCLog SllcLog RingLog/perf; do
+    [ -d "$ESL_DIR/log/$sub" ] || continue
+    dest="$OUT_DIR/esl/logs/${sub//\//_}"
+    mkdir -p "$dest"
+    find "$ESL_DIR/log/$sub" -maxdepth 2 -type f -size +0 ! -name 'AicReqStimulus.csv*' -print0 | \
+      while IFS= read -r -d '' f; do
+        cp -f "$f" "$dest/$(basename "$f")"
+      done
+  done
+  du -sh "$OUT_DIR/esl/logs"
+
+Step 5：运行多层 SoC 对比（及可选 Ring 级对比）
 执行：
   cd "$MOONSIM_ROOT"
-  MOON_BIN="$MOONSIM_ROOT/noc-simulator/build/simulator" \
-  ESL_DIR="$ESL_DIR" \
-  scripts/calibration/run_both.sh calibration_stim_bl00 "$OUT_DIR"
-重要说明：
-- `run_both.sh` 会依次执行：[1/4] MoonSim、`[2b/4]` MoonSim 基线、`[2/4]` ESL 运行、`[3b/4]` 多层 SoC 对比与脱敏检查、`[3/4]` Ring flit 对齐、`[4/4]` event_diff。
-- 即使在 `[3/4]` 或 `[4/4]` 退出（例如返回码 4，常见原因是 ESL 默认未打开逐 flit debug 日志导致 Ring 事件数为 0），只要 `[3b/4]` 已完成，`$OUT_DIR/REPORT_calibration_stim_bl00.md`、`$OUT_DIR/DIFF_calibration_stim_bl00.json`、`$OUT_DIR/MOON_BASELINE.md`、`$OUT_DIR/MOON_BASELINE.json` 就已经产出，仍属有效结果，不要删除它们。
-- 跑完后恢复原 `top.toml`：`mv -f "$ESL_DIR/case/top.toml.bak_calib" "$ESL_DIR/case/top.toml"`。
+  python3 noc-simulator/tools/soc_calib_diff.py \
+    --case calibration_stim_bl00 \
+    --moon "$OUT_DIR/moon" \
+    --esl-logs "$OUT_DIR/esl/logs" \
+    --out-dir "$OUT_DIR"
+可选 Ring 逐 flit 对比（仅当 `$OUT_DIR/esl/logs` 下存在非空 `*_debug.txt` 时执行；若任一步失败直接跳过并继续 Step 6，不要删除上面的报告）：
+  if ls "$OUT_DIR/esl/logs"/*_debug.txt >/dev/null 2>&1; then
+    TRACE_DIR="$OUT_DIR/moon/trace"
+    [ -d "$TRACE_DIR" ] || TRACE_DIR="$OUT_DIR/moon"
+    python3 noc-simulator/tools/flit_to_canonical.py \
+      --trace-dir "$TRACE_DIR" --scope ring --out "$OUT_DIR/moon.csv" || true
+    python3 noc-simulator/tools/esl_shim.py \
+      --in "$OUT_DIR/esl/logs" --map docs/calibration/esl_flit_map.json --out "$OUT_DIR/esl.csv" || true
+    if [ -s "$OUT_DIR/moon.csv" ] && [ -s "$OUT_DIR/esl.csv" ]; then
+      python3 noc-simulator/tools/event_diff.py \
+        --probe calibration_stim_bl00 --ref "$OUT_DIR/esl.csv" --ext "$OUT_DIR/moon.csv" \
+        --key addr --align first --tol 0 \
+        --only-tx-file docs/calibration/AicReqStimulus_bl00.csv --tx-col 5 \
+        --out "$OUT_DIR/REPORT.md" || true
+    fi
+  fi
 
-Step 4b（仅当 Step 4 中 ESL 日志覆盖为 0 或报错 "no logs produced" 时执行，否则跳过）：
-- 只统计 `$OUT_DIR/esl/logs` 与 `$ESL_DIR/log` 下本次新生成的非空文件数量（按子目录汇总，仅输出目录名类别和文件数、字节数，禁止输出绝对路径和日志原文）。
-- 查看 `$ESL_DIR` 下是否存在现成的聚合统计脚本输出（如 `perf_summary_report.csv`、`analysis_*_brif.csv`），只汇报“是否存在（是/否）”及列名表头，不要附带源码或完整原始日志。
+Step 5b（仅当 `$OUT_DIR/esl/logs` 为空，或 `REPORT_calibration_stim_bl00.md` 中 ESL 侧各项计数全为 0 时执行，否则跳过）：
+- 只按 `$ESL_DIR/log` 下的一级子目录名统计非空文件数量与总字节数（禁止输出绝对路径、文件名列表细节和日志原文）。
+- 检查 `$ESL_DIR` 下是否生成聚合统计 CSV（如 `perf_summary_report.csv`、`analysis_*_brif.csv`），只汇报“是否存在（是/否）”及列名表头。
 
-Step 5：整理待带出目录并强制执行出网脱敏门禁
+Step 6：整理待带出目录并强制执行出网脱敏门禁
 执行：
   cd "$MOONSIM_ROOT"
   EXPORT_DIR="$OUT_DIR/export_ready"
@@ -77,13 +154,16 @@ Step 5：整理待带出目录并强制执行出网脱敏门禁
   python3 noc-simulator/tools/sanitize_check.py "$EXPORT_DIR"/*
   du -sb "$EXPORT_DIR"/*
 要求：
+- 严禁把 `esl_AicReqStimulus_bl00.csv`、`moon.csv`、`esl.csv` 或任何原始日志放进 `$EXPORT_DIR`。
 - 必须看到 `[SAFE TO EXPORT]` 且退出码为 0。
-- 若任意文件未通过 `sanitize_check.py`，立即从 `$EXPORT_DIR` 删除该失败文件并报告失败原因，绝不允许未通过校验的文件留在 `$EXPORT_DIR`。
+- 若任意文件未通过 `sanitize_check.py`，立即从 `$EXPORT_DIR` 删除该失败文件并报告失败原因。
 - 确认 `$EXPORT_DIR` 总大小严格小于 900 KB（若超过，只保留 `CONFIG_DIFF.md`、`CONFIG_DIFF.json`、`REPORT_calibration_stim_bl00.md`、`DIFF_calibration_stim_bl00.json` 并重新跑 `sanitize_check.py`）。
 
-【最终汇报模板（只输出以下结构，不要包含任何代码、路径或额外自由发挥）】
-1. 执行状态：Step 1 / Step 2 / Step 3 / Step 4 / Step 5 各自成功或失败及退出码
-2. 静态配置审计摘要：7 个模块（3dio, sllc, coc, hha, l2buffer, daw, hbm）各自的 ESL Found（是/否）与 Diffs 数量
-3. bl00 双侧摘要：直接转抄 `REPORT_calibration_stim_bl00.md` 中的 ESL Log Coverage 表格与 Cross-Simulator Counters 数值
-4. 若触发 Step 4b：仅按“模块日志类别 | 非空文件数 | 是否存在聚合 CSV”填表
-5. 待带出文件清单：文件名、字节数、`sanitize_check.py` 校验结果
+【最终汇报模板（只输出以下结构，禁止包含任何代码、路径或自由发挥）】
+1. 执行状态：Step 1 / Step 2 / Step 3 / Step 4 / Step 5 / Step 6 各自成功或失败及退出码
+2. log_config.toml 开关表：仅输出 `logger_name | log_enable`
+3. 静态配置审计摘要：7 个模块（3dio, sllc, coc, hha, l2buffer, daw, hbm）各自的 ESL Found（是/否）与 Diffs 数量
+4. ESL bl00 运行摘要：CYCLES、rows、bad、cycles 范围（lo..hi）、ncols、types、耗时秒数、sim rc、exit-message（yes/no）
+5. bl00 双侧摘要：直接转抄 `REPORT_calibration_stim_bl00.md` 中的 ESL Log Coverage 表格与 Cross-Simulator Counters 数值
+6. 若触发 Step 5b：仅按“日志子目录类别 | 非空文件数 | 总字节数 | 是否存在聚合 CSV”填表
+7. 待带出文件清单：文件名、字节数、`sanitize_check.py` 校验结果
