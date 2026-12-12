@@ -16,6 +16,7 @@ Stdlib only (Python 3.8+).
 import argparse
 import collections
 import csv
+import heapq
 import json
 import math
 import re
@@ -112,6 +113,37 @@ def _trace_root(results_dir: Path) -> Path:
     return results_dir
 
 
+def _min_pair_update(d: Dict[str, List[Optional[float]]], key: str, t: float, is_pref: bool) -> None:
+    cur = d.get(key)
+    if cur is None:
+        d[key] = [t if is_pref else None, t]
+        return
+    if is_pref and (cur[0] is None or t < cur[0]):
+        cur[0] = t
+    if cur[1] is None or t < cur[1]:
+        cur[1] = t
+
+
+def _max_pair_update(d: Dict[str, List[Optional[float]]], key: str, t: float, is_pref: bool) -> None:
+    cur = d.get(key)
+    if cur is None:
+        d[key] = [t if is_pref else None, t]
+        return
+    if is_pref and (cur[0] is None or t > cur[0]):
+        cur[0] = t
+    if cur[1] is None or t > cur[1]:
+        cur[1] = t
+
+
+def _pick_pair(d: Dict[str, List[Optional[float]]], key: Optional[str]) -> Optional[float]:
+    if not key:
+        return None
+    cur = d.get(key)
+    if not cur:
+        return None
+    return cur[0] if cur[0] is not None else cur[1]
+
+
 def summarize_moon(results_dir: Path, top_n_divs: int = 30) -> dict:
     stats = load_moon_stats(results_dir)
     tdir = _trace_root(results_dir)
@@ -120,131 +152,151 @@ def summarize_moon(results_dir: Path, top_n_divs: int = 30) -> dict:
     flit_path = tdir / "flit.csv"
     hop_path = tdir / "hop.csv"
 
-    up_events: Dict[str, Dict[str, List[dict]]] = collections.defaultdict(lambda: collections.defaultdict(list))
-    io_events: Dict[str, Dict[str, List[dict]]] = collections.defaultdict(lambda: collections.defaultdict(list))
-    net_events: Dict[str, Dict[str, List[dict]]] = collections.defaultdict(lambda: collections.defaultdict(list))
+    stim_inj: Dict[str, Tuple[float, str]] = {}
+    stim_done: Dict[str, float] = {}
+    coc_rx_min: Dict[str, float] = {}
+    coc_tx_up_max: Dict[str, float] = {}
+    coc_tx_io: Dict[str, List[Optional[float]]] = {}
+    coc_rx_io: Dict[str, List[Optional[float]]] = {}
+    dio_rx: Dict[str, List[Optional[float]]] = {}
+    dio_tx: Dict[str, List[Optional[float]]] = {}
+    ha_rx: Dict[str, List[Optional[float]]] = {}
+    ha_tx: Dict[str, List[Optional[float]]] = {}
     up_to_down: Dict[str, str] = {}
     stage_counts: collections.Counter = collections.Counter()
     l2_tags = collections.Counter()
-    addrs_seen: set = set()
-
-    up_stages = {"STIM_INJ", "STIM_DONE", "COC_RX", "COC_TX_UP", "COC_MERGE"}
-    io_stages = {"COC_TX_IO", "COC_RX_IO"}
 
     if calib_path.is_file():
         with calib_path.open("r", encoding="utf-8", newline="") as f:
-            for r in csv.DictReader(f):
-                st = r["stage"]
-                stage_counts[st] += 1
-                addr = r["addr"].lower()
-                if addr not in ("", "0", "0x0"):
-                    addrs_seen.add(addr)
-                tx = r["tx_id"]
-                dn = r["down_id"]
-                ev = {
-                    "t": float(r["time_ns"]),
-                    "stage": st,
-                    "die": int(r["die"]),
-                    "mod": int(r["mod_id"]),
-                    "tx": tx,
-                    "down": dn,
-                    "ch": r["ch"],
-                    "addr": addr,
-                    "bytes": int(r["bytes"]),
-                    "aux": int(r["aux"]),
-                }
-                if st in up_stages:
-                    if tx != "0":
-                        up_events[tx][st].append(ev)
-                    if st == "COC_MERGE" and tx != "0" and dn != "0":
-                        up_to_down[tx] = dn
-                elif st in io_stages:
-                    if dn != "0":
-                        io_events[dn][st].append(ev)
-                else:
-                    if tx != "0":
-                        net_events[tx][st].append(ev)
-                if st == "HA_TAG":
-                    l2_tags["hit" if ev["aux"] == 1 else "miss"] += 1
+            rdr = csv.reader(f)
+            hdr = next(rdr, None)
+            if hdr:
+                idx = {c.strip(): i for i, c in enumerate(hdr)}
+                i_t = idx["time_ns"]
+                i_st = idx["stage"]
+                i_tx = idx["tx_id"]
+                i_dn = idx["down_id"]
+                i_ch = idx["ch"]
+                i_ad = idx["addr"]
+                i_aux = idx["aux"]
+                for r in rdr:
+                    if not r:
+                        continue
+                    st = r[i_st]
+                    stage_counts[st] += 1
+                    tx = r[i_tx]
+                    dn = r[i_dn]
+                    t = float(r[i_t])
+                    ch = r[i_ch]
+                    if st == "STIM_INJ":
+                        if tx != "0" and tx not in stim_inj:
+                            stim_inj[tx] = (t, r[i_ad].lower())
+                    elif st == "STIM_DONE":
+                        if tx != "0":
+                            stim_done[tx] = t
+                    elif st == "COC_RX":
+                        if tx != "0" and (tx not in coc_rx_min or t < coc_rx_min[tx]):
+                            coc_rx_min[tx] = t
+                    elif st == "COC_TX_UP":
+                        if tx != "0" and (tx not in coc_tx_up_max or t > coc_tx_up_max[tx]):
+                            coc_tx_up_max[tx] = t
+                    elif st == "COC_MERGE":
+                        if tx != "0" and dn != "0":
+                            up_to_down[tx] = dn
+                    elif st == "COC_TX_IO":
+                        if dn != "0":
+                            _min_pair_update(coc_tx_io, dn, t, ch in ("req", "snp"))
+                    elif st == "COC_RX_IO":
+                        if dn != "0":
+                            _max_pair_update(coc_rx_io, dn, t, ch in ("dat", "rsp"))
+                    elif st == "DIO3D_RX":
+                        if tx != "0":
+                            _min_pair_update(dio_rx, tx, t, ch in ("req", "snp"))
+                    elif st == "DIO3D_TX":
+                        if tx != "0":
+                            _min_pair_update(dio_tx, tx, t, ch in ("req", "snp"))
+                    elif st == "HA_RX":
+                        if tx != "0":
+                            _min_pair_update(ha_rx, tx, t, ch in ("req", "snp"))
+                    elif st == "HA_TX":
+                        if tx != "0":
+                            _max_pair_update(ha_tx, tx, t, ch in ("dat", "rsp"))
+                    elif st == "HA_TAG":
+                        l2_tags["hit" if int(r[i_aux]) == 1 else "miss"] += 1
 
     # Stage breakdown per upstream tx_id (bridged via up_to_down -> down_id when COC is on).
     tx_stage_durs: Dict[str, List[float]] = collections.defaultdict(list)
-    tx_rows: List[dict] = []
-    for tx, by_st in up_events.items():
-        inj = by_st.get("STIM_INJ")
-        done = by_st.get("STIM_DONE")
-        if not inj or not done:
+    slow_heap: List[Tuple[float, float, int, dict]] = []
+    heap_seq = 0
+    for tx, (t0, addr) in stim_inj.items():
+        t7 = stim_done.get(tx)
+        if t7 is None:
             continue
-        t0 = inj[0]["t"]
-        t7 = done[-1]["t"]
         e2e = round(t7 - t0, 3)
-        addr = inj[0]["addr"]
 
         dn_key = up_to_down.get(tx)
         net_key = dn_key if dn_key else tx
 
-        def first_ev(stage: str, side: str = "req") -> Optional[dict]:
-            if stage in io_stages:
-                evs = list(io_events.get(dn_key, {}).get(stage, [])) if dn_key else []
-            elif stage in up_stages:
-                evs = list(by_st.get(stage, []))
-            else:
-                evs = list(net_events.get(net_key, {}).get(stage, []))
-            if not evs:
-                return None
-            if side == "req":
-                req_evs = [x for x in evs if x["ch"] in ("req", "snp")]
-                return min(req_evs or evs, key=lambda x: x["t"])
-            rsp_evs = [x for x in evs if x["ch"] in ("dat", "rsp")]
-            return max(rsp_evs or evs, key=lambda x: x["t"])
-
-        coc_rx = by_st.get("COC_RX", [])
-        ev_coc_rx = min(coc_rx, key=lambda x: x["t"]) if coc_rx else None
-        ev_coc_tx = first_ev("COC_TX_IO", "req")
-        ev_dio_rx_f = first_ev("DIO3D_RX", "req")
-        ev_dio_tx_f = first_ev("DIO3D_TX", "req")
-        ev_ha_rx = first_ev("HA_RX", "req")
-        ev_ha_tx = first_ev("HA_TX", "rsp")
-        ev_coc_rx_b = first_ev("COC_RX_IO", "rsp")
-        ev_coc_up = max(by_st.get("COC_TX_UP", []), key=lambda x: x["t"]) if by_st.get("COC_TX_UP") else None
+        t_coc_rx = coc_rx_min.get(tx)
+        t_coc_tx = _pick_pair(coc_tx_io, dn_key)
+        t_dio_rx_f = _pick_pair(dio_rx, net_key)
+        t_dio_tx_f = _pick_pair(dio_tx, net_key)
+        t_ha_rx = _pick_pair(ha_rx, net_key)
+        t_ha_tx = _pick_pair(ha_tx, net_key)
+        t_coc_rx_b = _pick_pair(coc_rx_io, dn_key)
+        t_coc_up = coc_tx_up_max.get(tx)
 
         segs: Dict[str, Optional[float]] = {
             "e2e_ns": e2e,
-            "s1_top_fwd_ns": round(ev_coc_rx["t"] - t0, 3) if ev_coc_rx else None,
-            "s2_coc_fwd_ns": round(ev_coc_tx["t"] - ev_coc_rx["t"], 3) if (ev_coc_rx and ev_coc_tx) else None,
-            "s3_3dio_fwd_ns": round(ev_dio_tx_f["t"] - ev_dio_rx_f["t"], 3) if (ev_dio_rx_f and ev_dio_tx_f) else None,
-            "s4_bot_fwd_ns": round(ev_ha_rx["t"] - ev_dio_tx_f["t"], 3) if (ev_dio_tx_f and ev_ha_rx) else None,
-            "s5_ha_mem_ns": round(ev_ha_tx["t"] - ev_ha_rx["t"], 3) if (ev_ha_rx and ev_ha_tx) else None,
-            "s6_bot_3dio_coc_ret_ns": round(ev_coc_up["t"] - ev_ha_tx["t"], 3) if (ev_ha_tx and ev_coc_up) else (
-                round(ev_coc_rx_b["t"] - ev_ha_tx["t"], 3) if (ev_ha_tx and ev_coc_rx_b) else None
+            "s1_top_fwd_ns": round(t_coc_rx - t0, 3) if t_coc_rx is not None else None,
+            "s2_coc_fwd_ns": round(t_coc_tx - t_coc_rx, 3) if (t_coc_rx is not None and t_coc_tx is not None) else None,
+            "s3_3dio_fwd_ns": round(t_dio_tx_f - t_dio_rx_f, 3) if (t_dio_rx_f is not None and t_dio_tx_f is not None) else None,
+            "s4_bot_fwd_ns": round(t_ha_rx - t_dio_tx_f, 3) if (t_dio_tx_f is not None and t_ha_rx is not None) else None,
+            "s5_ha_mem_ns": round(t_ha_tx - t_ha_rx, 3) if (t_ha_rx is not None and t_ha_tx is not None) else None,
+            "s6_bot_3dio_coc_ret_ns": round(t_coc_up - t_ha_tx, 3) if (t_ha_tx is not None and t_coc_up is not None) else (
+                round(t_coc_rx_b - t_ha_tx, 3) if (t_ha_tx is not None and t_coc_rx_b is not None) else None
             ),
-            "s7_top_ret_ns": round(t7 - ev_coc_up["t"], 3) if ev_coc_up else None,
+            "s7_top_ret_ns": round(t7 - t_coc_up, 3) if t_coc_up is not None else None,
         }
         for k, v in segs.items():
             if v is not None and v >= 0.0:
                 tx_stage_durs[k].append(v)
-        tx_rows.append({"tx": tx, "addr": addr, "t0": round(t0, 2), "t7": round(t7, 2), **segs})
+        if top_n_divs > 0:
+            row_d = {"tx": tx, "addr": addr, "t0": round(t0, 2), "t7": round(t7, 2), **segs}
+            item = (e2e, -t0, heap_seq, row_d)
+            heap_seq += 1
+            if len(slow_heap) < top_n_divs:
+                heapq.heappush(slow_heap, item)
+            elif item > slow_heap[0]:
+                heapq.heapreplace(slow_heap, item)
 
     stages_summary = {k: dist_stats(v) for k, v in sorted(tx_stage_durs.items())}
 
-    # Routing consistency table from flit.csv
+    # Routing consistency table from flit.csv (streaming)
     routing_by_addr: Dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
-    dev_in_cnt = 0
     if flit_path.is_file():
         with flit_path.open("r", encoding="utf-8", newline="") as f:
-            for r in csv.DictReader(f):
-                if r.get("kind") != "DEV_IN":
-                    continue
-                dev_in_cnt += 1
-                addr = (r.get("addr") or "").lower()
-                if not addr or addr == "0x0":
-                    continue
-                ch = (r.get("channel") or "").upper()
-                ha_id = r.get("ha_id", "")
-                part_id = r.get("partition_id", "")
-                die = r.get("die", "")
-                if ch in ("REQ", "SNP") and ha_id:
-                    routing_by_addr[addr][(int(die), ch, ha_id, part_id)] += 1
+            rdr = csv.reader(f)
+            hdr = next(rdr, None)
+            if hdr:
+                idx = {c.strip(): i for i, c in enumerate(hdr)}
+                i_k = idx.get("kind")
+                i_ad = idx.get("addr")
+                i_ch = idx.get("channel")
+                i_ha = idx.get("ha_id")
+                i_pa = idx.get("partition_id")
+                i_di = idx.get("die")
+                if None not in (i_k, i_ad, i_ch, i_ha, i_pa, i_di):
+                    for r in rdr:
+                        if not r or r[i_k] != "DEV_IN":
+                            continue
+                        addr = r[i_ad].lower()
+                        if not addr or addr == "0x0":
+                            continue
+                        ch = r[i_ch].upper()
+                        ha_id = r[i_ha]
+                        if ch in ("REQ", "SNP") and ha_id:
+                            routing_by_addr[addr][(int(r[i_di]), ch, ha_id, r[i_pa])] += 1
 
     routing_summary = {}
     for addr, cnt in sorted(routing_by_addr.items()):
@@ -257,15 +309,23 @@ def summarize_moon(results_dir: Path, top_n_divs: int = 30) -> dict:
     hop_by_tier = collections.Counter()
     if hop_path.is_file():
         with hop_path.open("r", encoding="utf-8", newline="") as f:
-            for r in csv.DictReader(f):
-                hop_count += 1
-                die = int(r.get("die", "0"))
-                tier = "bot" if die in (0, 7) else "top"
-                hop_by_tier[f"{tier}/{(r.get('channel') or '').lower()}"] += 1
+            rdr = csv.reader(f)
+            hdr = next(rdr, None)
+            if hdr:
+                idx = {c.strip(): i for i, c in enumerate(hdr)}
+                i_di = idx.get("die")
+                i_ch = idx.get("channel")
+                for r in rdr:
+                    if not r:
+                        continue
+                    hop_count += 1
+                    die = int(r[i_di] or "0") if i_di is not None and i_di < len(r) else 0
+                    ch = r[i_ch].lower() if i_ch is not None and i_ch < len(r) else ""
+                    tier = "bot" if die in (0, 7) else "top"
+                    hop_by_tier[f"{tier}/{ch}"] += 1
 
     # Highlight slowest / earliest sample transactions for visibility
-    tx_rows.sort(key=lambda x: (-x["e2e_ns"], x["t0"]))
-    sample_slow = tx_rows[:min(top_n_divs, len(tx_rows))]
+    sample_slow = [x[3] for x in sorted(slow_heap, key=lambda it: (-it[0], -it[1]))]
 
     counters = {
         "simulatedNs": stats.get("simulatedNs", 0.0),

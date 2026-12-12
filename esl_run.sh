@@ -25,7 +25,7 @@ case "$case_name" in
     calibration_min)      esl_case="mbtest_calib_min_core1_addr8880";     default_cycles=5000 ;;
     calibration_min_req)  esl_case="mbtest_calib_min_req_core1_addr8020"; default_cycles=5000 ;;
     calibration_n2one)    esl_case="mbtest_calib_n2one_core8_addr8020";   default_cycles=20000 ;;
-    calibration_stim_bl00|bl00) esl_case="mbtest_bl00";                   default_cycles=12000 ;;
+    calibration_stim_bl00|bl00) esl_case="mbtest_bl00";                   default_cycles=0 ;;
     *) echo "[ERR] no internal case for $case_name" >&2; exit 2 ;;
 esac
 cycles="${ESL_CYCLES:-$default_cycles}"
