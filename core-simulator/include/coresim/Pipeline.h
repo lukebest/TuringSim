@@ -17,6 +17,7 @@ struct MemOp {
     bool partial = false;
     int chan = -1;          // -1: pick by address; 0/1: force the core's lo/hi port
     std::uint32_t owner = 0; // k-step index (reads) or output-tile index (writes)
+    std::uint32_t stimTag = 0xffffffffu; // pinned stimulus transaction id (0xffffffff = auto)
 };
 
 // Splits [addr, addr+len) into bus requests. At each position the largest

@@ -108,6 +108,16 @@ void onEslRbrgTransfer(void *ctx, uint32_t srcRing, uint32_t dstRing, uint32_t c
     tr->recordExc(now, fabric::exc_dev::RBRG, de->def.id, (srcRing << 8) | (csId & 0xFFu), *txn, 0u);
 }
 
+void onEslFlitHop(void *ctx, uint32_t ringId, uint32_t csId, uint32_t dir, const void *flitPtr) {
+    auto *de = static_cast<DieEngine *>(ctx);
+    fabric::FlitTrace *tr = de->flitTrace();
+    if (!tr) return;
+    std::uint64_t fid = 0;
+    const auto *txn = extractTxn(static_cast<const totem_v2_chi_ring::NetworkFlit *>(flitPtr), fid);
+    if (txn) tr->recordHop(de->now(), de->def.id, static_cast<int>(ringId), static_cast<int>(csId),
+                           static_cast<int>(dir), *txn, fid);
+}
+
 constexpr uint32_t kDevPortRxCap = 8;
 
 void validateMrConstraints(const MultiRing &mr) {
@@ -499,11 +509,13 @@ void DieEngine::setFlitTrace(fabric::FlitTrace *t) {
         esl_->socCfg.m_onFlitIn = onEslFlitIn;
         esl_->socCfg.m_onFlitEject = onEslFlitEject;
         esl_->socCfg.m_onRbrgTransfer = onEslRbrgTransfer;
+        esl_->socCfg.m_onFlitHop = onEslFlitHop;
     } else {
         esl_->socCfg.m_traceCtx = nullptr;
         esl_->socCfg.m_onFlitIn = nullptr;
         esl_->socCfg.m_onFlitEject = nullptr;
         esl_->socCfg.m_onRbrgTransfer = nullptr;
+        esl_->socCfg.m_onFlitHop = nullptr;
     }
 }
 

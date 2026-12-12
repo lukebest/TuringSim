@@ -9,6 +9,7 @@
 #include "fabric/Endpoint.h"
 #include <cstdint>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace coresim {
@@ -33,7 +34,7 @@ class StimCore : public fabric::TlmEndpoint, public ICoreNode {
     };
 
     StimCore(std::string name, std::uint32_t coreId, CoreConfig cfg, const AddressMap &amap,
-             std::vector<Row> rows);
+             std::vector<Row> rows, bool bypassBiu = false);
 
     // fabric::Endpoint
     void start() override;
@@ -56,7 +57,15 @@ class StimCore : public fabric::TlmEndpoint, public ICoreNode {
     const std::vector<Resp> &responses() const { return responses_; }
 
   private:
+    struct DirectInflight {
+        MemOp op;
+        std::size_t portIdx = 0;
+        std::size_t busChan = 0;
+        fabric::Tick issued = 0;
+        std::shared_ptr<void> info;
+    };
     void pump(fabric::Tick now);
+    void submitDirect(const MemOp &op, fabric::Tick now);
 
     CoreConfig cfg_;
     const AddressMap &amap_;
@@ -69,6 +78,11 @@ class StimCore : public fabric::TlmEndpoint, public ICoreNode {
     std::uint32_t id_ = 0;
     std::vector<Resp> responses_;
     bool scheduled_ = false;
+    bool bypassBiu_ = false;
+    std::array<std::size_t, 2> portByChan_{0, 1};
+    std::unordered_map<std::uint64_t, DirectInflight> directInflight_;
+    std::uint64_t nextDirectTag_ = 1;
+    std::size_t rrChan_ = 0;
 };
 
 } // namespace coresim

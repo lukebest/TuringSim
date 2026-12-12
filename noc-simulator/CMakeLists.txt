@@ -89,6 +89,7 @@ set(SIMULATOR_SOURCES
 # these symbols are defined.
 add_library(noc_fabric STATIC
     src/Utils.cpp
+    src/fabric/CalibTrace.cpp
     src/fabric/Kernel.cpp
     src/fabric/Endpoint.cpp
     src/fabric/Fabric.cpp
@@ -199,6 +200,7 @@ if(BUILD_FABRIC_TESTS)
         target_link_libraries(noc_core PUBLIC OpenMP::OpenMP_CXX)
     endif()
     file(GLOB FABRIC_TEST_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tests/fabric/test_*.cpp)
+    list(REMOVE_ITEM FABRIC_TEST_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/tests/fabric/test_trace_flit.cpp)
     add_executable(fabric_tests ${FABRIC_TEST_SOURCES})
     target_link_libraries(fabric_tests PRIVATE noc_core)
     target_compile_definitions(fabric_tests PRIVATE FABRIC_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"

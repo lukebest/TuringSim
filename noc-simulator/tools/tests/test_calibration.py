@@ -595,5 +595,80 @@ class TestEndToEnd(unittest.TestCase):
         self.assertEqual(event_diff.find_divergences(a, b), [])
 
 
+class TestSocCalibToolchain(unittest.TestCase):
+    def test_sanitize_check_blocks_code_paths_and_oversize(self):
+        import sanitize_check
+        with tempfile.TemporaryDirectory() as d:
+            dp = Path(d)
+            clean = write(dp, "ok.md", "# Report\n| Stage | Mean |\n| --- | ---: |\n| s1 | 4.2 |\n")
+            errs, _ = sanitize_check.audit_file(clean)
+            self.assertEqual(errs, [])
+
+            bad_code = write(dp, "bad1.md", "if (x > 0) { foo->bar(); }\n")
+            errs, _ = sanitize_check.audit_file(bad_code)
+            self.assertTrue(len(errs) > 0)
+
+            bad_path = write(dp, "bad2.md", "see /home/user/esl/MODEL/foo.cpp\n")
+            errs, _ = sanitize_check.audit_file(bad_path)
+            self.assertTrue(len(errs) > 0)
+
+            big = write(dp, "big.md", "x" * 1000000)
+            errs, _ = sanitize_check.audit_file(big, max_bytes=900 * 1024)
+            self.assertTrue(any("exceeds" in e for e in errs))
+
+    def test_cfg_audit_detects_value_mismatch_negative_test(self):
+        import cfg_audit
+        with tempfile.TemporaryDirectory() as d:
+            dp = Path(d)
+            (dp / "parameter_base").mkdir(parents=True)
+            (dp / "parameter_AI_top").mkdir(parents=True)
+            (dp / "parameter_AI_bottom").mkdir(parents=True)
+            (dp / "parameter_base/3Dio.cfg").write_text("p_frequency 2.5\np_req_trans_latency 6\n", encoding="utf-8")
+            (dp / "parameter_AI_top/coalesce_buffer.cfg").write_text("p_lock_table_capacity=384\n", encoding="utf-8")
+            (dp / "parameter_AI_bottom/L2Buf.csv").write_text("bank_cnt 8\n", encoding="utf-8")
+            repo = Path(__file__).resolve().parents[3]
+            out = dp / "out"
+            rep = cfg_audit.run_audit(dp, repo, out)
+            by_mod = {m["module"]: m for m in rep["modules"]}
+            self.assertTrue(by_mod["3dio"]["esl_found"])
+            diffs = {x["key"]: (x["moon"], x["esl"]) for x in by_mod["3dio"]["diffs"]}
+            self.assertIn("p_req_trans_latency", diffs)
+            self.assertEqual(diffs["p_req_trans_latency"], ("4", "6"))
+
+    def test_soc_calib_diff_baseline_and_negative_stage_shift(self):
+        import soc_calib_diff
+        with tempfile.TemporaryDirectory() as d:
+            dp = Path(d)
+            rdir = dp / "moon"
+            tdir = rdir / "trace"
+            tdir.mkdir(parents=True)
+            (rdir / "statistics_test").write_text("drained 1\nleakedFlits 0\nstimInjected 1\nstimResponses 1\n",
+                                                 encoding="utf-8")
+            (tdir / "calib_events.csv").write_text(
+                "time_ns,stage,die,mod_id,tx_id,down_id,ch,op,addr,bytes,aux\n"
+                "10.00,STIM_INJ,1,0,1,0,req,4,0x9040000000,128,0\n"
+                "14.00,COC_RX,1,0,1,0,req,4,0x9040000000,128,0\n"
+                "14.00,COC_MERGE,1,0,1,10,req,4,0x9040000000,128,1\n"
+                "16.00,COC_TX_IO,1,0,0,10,snp,0,0x9040000000,128,1\n"
+                "16.40,DIO3D_RX,1,0,10,100,snp,0,0x9040000000,128,0\n"
+                "20.40,DIO3D_TX,0,2,10,100,snp,0,0x9040000000,128,10\n"
+                "26.00,HA_RX,0,5,10,1,snp,0,0x9040000000,128,0\n"
+                "52.00,HA_TX,0,5,10,1,dat,1028,0x9040000000,128,0\n"
+                "62.00,COC_TX_UP,1,0,1,10,dat,1028,0x9040000000,128,0\n"
+                "66.00,STIM_DONE,1,0,1,0,dat,1028,0x9040000000,128,0\n",
+                encoding="utf-8",
+            )
+            s_ref = soc_calib_diff.summarize_moon(rdir)
+            self.assertAlmostEqual(s_ref["stages"]["s2_coc_fwd_ns"]["mean"], 2.0, places=3)
+            self.assertAlmostEqual(s_ref["stages"]["s5_ha_mem_ns"]["mean"], 26.0, places=3)
+
+            # Inject a +10 ns HHA latency fault and verify negative test catches exact stage.
+            s_bad = json.loads(json.dumps(s_ref))
+            s_bad["stages"]["s5_ha_mem_ns"]["mean"] = 36.0
+            cmp_res = soc_calib_diff.compare_moon_vs_stages(s_ref, s_bad, tol_pct=5.0)
+            self.assertFalse(cmp_res["passed"])
+            self.assertEqual(cmp_res["first_divergent_stage"], "s5_ha_mem_ns")
+
+
 if __name__ == "__main__":
     unittest.main()

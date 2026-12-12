@@ -69,6 +69,12 @@ trace_dir="$data_dir/trace"
 python3 "$ROOT/noc-simulator/tools/flit_to_canonical.py" \
     --trace-dir "$trace_dir" --scope ring ${tgt:+--only-tgt "$tgt"} --out "$workdir/moon.csv"
 
+if [ -f "$trace_dir/calib_events.csv" ]; then
+    echo "[2b/4] MoonSim SoC 7-stage baseline"
+    python3 "$ROOT/noc-simulator/tools/soc_calib_diff.py" \
+        --case "$case_name" --moon-only "$workdir/moon" --out-dir "$workdir"
+fi
+
 if [ ! -x "$ROOT/esl_run.sh" ]; then
     echo "[STOP] esl_run.sh not found: MoonSim side is ready at $workdir/moon.csv" >&2
     echo "       write esl_run.sh (case_name, outdir) and re-run" >&2
@@ -77,6 +83,17 @@ fi
 
 echo "[2/4] ESL run"
 "$ROOT/esl_run.sh" "$case_name" "$workdir/esl"
+
+if [ -f "$trace_dir/calib_events.csv" ]; then
+    echo "[3b/4] Multi-layer SoC paired diff & config audit"
+    python3 "$ROOT/noc-simulator/tools/soc_calib_diff.py" \
+        --case "$case_name" --moon "$workdir/moon" --esl-logs "$workdir/esl/logs" --out-dir "$workdir"
+    if [ -n "${ESL_DIR:-}" ] && [ -d "$ESL_DIR" ] && [ -f "$ROOT/noc-simulator/tools/cfg_audit.py" ]; then
+        python3 "$ROOT/noc-simulator/tools/cfg_audit.py" \
+            --esl-dir "$ESL_DIR" --moon-repo "$ROOT" --out-dir "$workdir"
+    fi
+    python3 "$ROOT/noc-simulator/tools/sanitize_check.py" "$workdir"/REPORT_"$case_name".md "$workdir"/DIFF_"$case_name".json
+fi
 
 echo "[3/4] Normalise ESL log"
 # This round compares the NoC layer: ESL per-flit log vs MoonSim flit.csv.

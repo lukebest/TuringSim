@@ -136,6 +136,7 @@ class TSocCfg {
     void (*m_onFlitIn)(void* ctx, uint32_t ring, const void* flit) = nullptr;
     void (*m_onFlitEject)(void* ctx, uint32_t ring, const void* flit) = nullptr;
     void (*m_onRbrgTransfer)(void* ctx, uint32_t srcRing, uint32_t dstRing, uint32_t csId, const void* flit) = nullptr;
+    void (*m_onFlitHop)(void* ctx, uint32_t ring, uint32_t csId, uint32_t dir, const void* flit) = nullptr;
 
     TSocCfg() = default;
     TSocCfg(const TSocCfg&) = delete;

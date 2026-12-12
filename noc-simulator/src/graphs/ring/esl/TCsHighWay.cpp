@@ -877,6 +877,11 @@ void TCsHighWay::xfer_phase() {
 
     for (unsigned i = CC_DIRECTION; i < HIGHWAY_DIRECTION_NUM; i++) {
         if (m_sendFlit.at(i) != nullptr) {
+            if (m_sendFlit.at(i)->valid) {
+                if (auto* sc = m_pBelongCS->m_pBelongRing->m_pSocCfg; sc && sc->m_onFlitHop) {
+                    sc->m_onFlitHop(sc->m_traceCtx, m_pBelongCS->m_pBelongRing->m_id, m_pBelongCS->m_csId, i, m_sendFlit.at(i));
+                }
+            }
             if (m_neighbourHighWay.at(i) == this) {
                 //send it to yourself
                 storeFlit((i + 1) % HIGHWAY_DIRECTION_NUM, m_sendFlit.at(i));

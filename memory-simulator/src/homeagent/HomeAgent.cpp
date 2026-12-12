@@ -2,6 +2,7 @@
 // Nothing ticks while idle: every state change schedules the next cycle in
 // which something can make progress (same scheme as the COC buffer).
 #include "memsim/homeagent/HomeAgent.h"
+#include "fabric/CalibTrace.h"
 #include "Utils.h"
 #include "memsim/l2buffer/L2Buffer.h"
 #include <algorithm>
@@ -183,6 +184,14 @@ void HomeAgent::requestIn(const TxnPtr &t, Tick now) {
     r.lineE = (r.addr + std::max<std::uint32_t>(r.size, 1) + lineBytes() - 1) / lineBytes();
     r.arrived = now;
     r.rxReady = cfg_.reqLatRingToRx > 1 ? now + static_cast<Tick>(cfg_.reqLatRingToRx - 1) * period_ : now;
+    if (auto *ct = fabric::CalibTrace::active()) {
+        const std::uint64_t globTx =
+            (static_cast<std::uint64_t>(r.src.die) << 48) |
+            (static_cast<std::uint64_t>(r.src.port & 0xFFFFu) << 32) |
+            static_cast<std::uint32_t>(r.tag);
+        ct->record(now, "HA_RX", ports_[0]->info().id.die, id_, globTx, r.id, t->channel, t->opcode, r.addr, r.size,
+                   r.pipe);
+    }
     switch (r.kind) {
     case Kind::Read:
         ctr_.readsIn++;
@@ -383,7 +392,14 @@ void HomeAgent::grantMerge(Req &r, Tick when) {
     Tick rspAt = when;
     if (cfg_.strictOrderEn && r.kind == Kind::Write && (cfg_.txLatDirectL2 > 0 || cfg_.datLatRingToRx > 0))
         rspAt += static_cast<Tick>(cfg_.txLatDirectL2 + 1 + cfg_.datLatRingToRx) * period_;
-    sendRsp(r, op, rspAt);
+    const Tick rspSent = sendRsp(r, op, rspAt);
+    if (auto *ct = fabric::CalibTrace::active()) {
+        const std::uint64_t globTx =
+            (static_cast<std::uint64_t>(r.src.die) << 48) |
+            (static_cast<std::uint64_t>(r.src.port & 0xFFFFu) << 32) |
+            static_cast<std::uint32_t>(r.tag);
+        ct->record(rspSent, "HA_TX", ports_[0]->info().id.die, id_, globTx, r.id, Channel::RSP, op, r.addr, r.size, 0);
+    }
 }
 
 void HomeAgent::fetch(std::uint64_t id, Tick when, bool fill, bool readHits, Next next) {
@@ -400,8 +416,25 @@ void HomeAgent::fetch(std::uint64_t id, Tick when, bool fill, bool readHits, Nex
         anyMiss = true;
         r.pending++;
         const std::uint32_t bytes = static_cast<std::uint32_t>(popcount(miss)) * cfg_.sectorBytes();
+        if (auto *ct = fabric::CalibTrace::active()) {
+            const std::uint64_t globTx =
+                (static_cast<std::uint64_t>(r.src.die) << 48) |
+                (static_cast<std::uint64_t>(r.src.port & 0xFFFFu) << 32) |
+                static_cast<std::uint32_t>(r.tag);
+            ct->record(when, "HA_DMC_ISSUE", ports_[0]->info().id.die, id_, globTx, id, Channel::REQ,
+                       endpoints::ReadNoSnp, line * lineBytes(), bytes, r.pipe);
+        }
         dmcIssue(IDmc::Op::Read, line * lineBytes(), bytes, when,
                           [this, id, line, miss, bytes, fill, next](Tick at) {
+                              if (auto *ct = fabric::CalibTrace::active()) {
+                                  const Req &rq = reqs_.at(id);
+                                  const std::uint64_t globTx =
+                                      (static_cast<std::uint64_t>(rq.src.die) << 48) |
+                                      (static_cast<std::uint64_t>(rq.src.port & 0xFFFFu) << 32) |
+                                      static_cast<std::uint32_t>(rq.tag);
+                                  ct->record(at, "HA_DMC_DONE", ports_[0]->info().id.die, id_, globTx, id,
+                                             Channel::DAT, endpoints::CompData, line * lineBytes(), bytes, rq.pipe);
+                              }
                               if (fill) {
                                   // Refill through the HHA into its L2Buffer (doc 07 2.2),
                                   // off the critical path of the response.
@@ -412,13 +445,32 @@ void HomeAgent::fetch(std::uint64_t id, Tick when, bool fill, bool readHits, Nex
                           });
     }
     (anyMiss ? ctr_.tagMiss : ctr_.tagHit)++;
+    if (auto *ct = fabric::CalibTrace::active()) {
+        const std::uint64_t globTx =
+            (static_cast<std::uint64_t>(r.src.die) << 48) |
+            (static_cast<std::uint64_t>(r.src.port & 0xFFFFu) << 32) |
+            static_cast<std::uint32_t>(r.tag);
+        ct->record(when, "HA_TAG", ports_[0]->info().id.die, id_, globTx, id, Channel::REQ, endpoints::ReadNoSnp,
+                   r.addr, r.size, anyMiss ? 0 : 1);
+    }
     if (anyMiss && !r.holdsMissBuf) {
         r.holdsMissBuf = true;
         missInFlight_++;
     }
     if (readHits && hitBytes) {
         r.pending++;
-        l2Read(r.addr, hitBytes, when, [this, id, next](Tick at) { accessDone(id, at, next); });
+        l2Read(r.addr, hitBytes, when, [this, id, hitBytes, next](Tick at) {
+            if (auto *ct = fabric::CalibTrace::active()) {
+                const Req &rq = reqs_.at(id);
+                const std::uint64_t globTx =
+                    (static_cast<std::uint64_t>(rq.src.die) << 48) |
+                    (static_cast<std::uint64_t>(rq.src.port & 0xFFFFu) << 32) |
+                    static_cast<std::uint32_t>(rq.tag);
+                ct->record(at, "HA_L2_DONE", ports_[0]->info().id.die, id_, globTx, id, Channel::DAT,
+                           endpoints::CompData, rq.addr, hitBytes, rq.pipe);
+            }
+            accessDone(id, at, next);
+        });
     }
     kernel_->scheduleAt(std::max(when, kernel_->now()), [this, id, when, next] { accessDone(id, when, next); });
 }
@@ -465,6 +517,14 @@ void HomeAgent::readReady(std::uint64_t id) {
     Req &r = reqs_.at(id);
     const Tick base = r.ready + cfg_.dataDelay * period_;
     const Tick sent = sendData(r, base);
+    if (auto *ct = fabric::CalibTrace::active()) {
+        const std::uint64_t globTx =
+            (static_cast<std::uint64_t>(r.src.die) << 48) |
+            (static_cast<std::uint64_t>(r.src.port & 0xFFFFu) << 32) |
+            static_cast<std::uint32_t>(r.tag);
+        ct->record(sent, "HA_TX", ports_[0]->info().id.die, id_, globTx, r.id, Channel::DAT, endpoints::CompData,
+                   r.addr, r.size, r.pipe);
+    }
     if (r.isD2d) sendRsp(r, endpoints::RespSepData, base);
     ctr_.readLatencyNs.add(fabric::ticksToNs(sent - r.arrived));
     finish(id);
@@ -490,10 +550,34 @@ void HomeAgent::writeDone(std::uint64_t id) {
     Tick sent = r.ready;
     if (r.kind == Kind::AtomicLoad) {
         sent = sendData(r, r.ready + cfg_.dataDelay * period_);
+        if (auto *ct = fabric::CalibTrace::active()) {
+            const std::uint64_t globTx =
+                (static_cast<std::uint64_t>(r.src.die) << 48) |
+                (static_cast<std::uint64_t>(r.src.port & 0xFFFFu) << 32) |
+                static_cast<std::uint32_t>(r.tag);
+            ct->record(sent, "HA_TX", ports_[0]->info().id.die, id_, globTx, r.id, Channel::DAT, endpoints::CompData,
+                       r.addr, r.size, r.pipe);
+        }
     } else if (r.isD2d) {
         sent = sendRsp(r, endpoints::Comp, r.ready);
+        if (auto *ct = fabric::CalibTrace::active()) {
+            const std::uint64_t globTx =
+                (static_cast<std::uint64_t>(r.src.die) << 48) |
+                (static_cast<std::uint64_t>(r.src.port & 0xFFFFu) << 32) |
+                static_cast<std::uint32_t>(r.tag);
+            ct->record(sent, "HA_TX", ports_[0]->info().id.die, id_, globTx, r.id, Channel::RSP, endpoints::Comp,
+                       r.addr, r.size, r.pipe);
+        }
     } else if (!(cfg_.strictOrderEn && r.kind == Kind::Write)) {
         sent = sendRsp(r, endpoints::Comp, r.ready);
+        if (auto *ct = fabric::CalibTrace::active()) {
+            const std::uint64_t globTx =
+                (static_cast<std::uint64_t>(r.src.die) << 48) |
+                (static_cast<std::uint64_t>(r.src.port & 0xFFFFu) << 32) |
+                static_cast<std::uint32_t>(r.tag);
+            ct->record(sent, "HA_TX", ports_[0]->info().id.die, id_, globTx, r.id, Channel::RSP, endpoints::Comp,
+                       r.addr, r.size, r.pipe);
+        }
     }
     ctr_.writeLatencyNs.add(fabric::ticksToNs(sent - r.arrived));
     // A merge entry is free: grant the oldest waiting write.

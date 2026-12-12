@@ -206,3 +206,22 @@
 - **B1**：能力侦察问卷未回填 → Phase 2 的探针形态无法定。
 - **B2**：拓扑规模（一.5）未定 → 之后所有探针的数字都可能作废。
 - **B3**：ESL 侧能否按拍导出事件未确认 → 若不能，0 拍目标退化为分布级对齐。
+
+---
+
+## Phase 0 (ESL Ring 对齐后) · bl00 外部基线
+
+NoC Ring 已替换对齐内部 `bufferless-ring-noc`（commit `7d7f386`）与 Dec 11 DV200 参数，并完成 Phase 0 外部基础设施与 `AicReqStimulus_bl00.csv` 首轮基线运行：
+
+1. **配置与追踪基础设施**：
+   - 恢复 `noc-simulator/data/dv200_12top/{system.cfg,sllc_d2d_12top.cfg,detour.cfg}`（12-top / 2-bot，120 AI Core，96 3DIO + 28 D2D SLLC）。
+   - 在移植后的 ESL Ring (`TCsHighWay.cpp` / `DieEngine.cpp`) 接回 `FlitTrace::recordHop()`（`hop.csv`）。
+   - 新增默认关闭的 7 阶段边界日志 `CalibTrace`（`calib_events.csv`）、`StimCore` 的 `stimBypassBiu=on|off` 与 `stimIncludeSys=on|off` 选项。
+   - 新增零依赖校准与脱敏工具链：`noc-simulator/tools/soc_calib_diff.py`、`cfg_audit.py`、`sanitize_check.py`，接入 `esl_run.sh`（支持 `bl00`）、`scripts/calibration/run_both.sh` 与 `make_bundle.py`。
+2. **`bl00`（`AicReqStimulus_bl00.csv`）外部基线实测（`stimBypassBiu=on, stimIncludeSys=off`）**：
+   - 规模与守恒：`1,320` 笔 BIU 读请求（跳过 `960` 条 `axiid=0xffffffff`）全部排空，`drained=1`，`inFlightAtEnd=0`，`leakedFlits=0`，`ringHops=34,095`。
+   - 模块计数：`cocReadsIn=1320`、`cocReadsOut=180`、`cocCoalesceSucc=1140`、`cocCoalesceFail=799`、`haReadsIn=180`、`haTagHit=169`、`haTagMiss=11`、`haHbmRdReqs=11`、`haHbmRowHit=38`、`dio3dTransactions=540`、`sllcTransactions=261`。
+   - 7 阶段延迟均值 / P95 / Max（ns）：`e2e_ns = 549.213 / 1240.8 / 1400.8`、`s1_top_fwd = 9.725`、`s2_coc_fwd = 262.019 (n=947)`、`s3_3dio_fwd = 3.6`、`s4_bot_fwd = 42.722`、`s5_ha_mem = 241.917`、`s6_bot_3dio_coc_ret = 55.263`、`s7_top_ret = 9.235`。
+3. **对照敏感度（外部已测量）**：
+   - `stimBypassBiu=off`：`e2e_mean = 542.634 ns`（`cocReadsOut=178`，与 `on` 差 `-1.2%`）。
+   - `stimIncludeSys=on`：`2,280` 笔全部排空（`e2e_mean = 416.146 ns`，`cocReadsOut=276`，`dio3dFlitsIn_SNP=60`，`haTagHit=258`，`haTagMiss=18`）。

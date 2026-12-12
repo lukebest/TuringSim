@@ -1,4 +1,5 @@
 #include "memsim/coc/Coc.h"
+#include "fabric/CalibTrace.h"
 #include "memsim/api/Interleave.h"
 #include "Utils.h"
 #include <algorithm>
@@ -152,6 +153,9 @@ void Coc::requestIn(const TxnPtr &t, Tick now) {
         ctr_.readResidencyNs.add(fabric::ticksToNs(at - r->arrived));
         return;
     }
+    if (auto *ct = fabric::CalibTrace::active()) {
+        ct->record(now, "COC_RX", die_, id_, r->upTag, 0, t->channel, t->opcode, r->addr, r->size, r->ringPort);
+    }
     if (!isRead(r->kind)) {
         const bool fresh = upWrites_.emplace(std::make_pair(r->requester, r->upTag), r).second;
         ASSERT(fresh, name() << ": duplicate write tag " << r->upTag << " from " << r->requester.str());
@@ -198,6 +202,14 @@ Tick Coc::respond(const CocReq &m, Opcode op, Tick base, std::uint8_t cbusy, std
     r->dfwLevel = dfwLevel;
     r->dfwSrc = dfwSrc;
     ctr_.ringTx[fabric::idx(r->channel)]++;
+    if (auto *ct = fabric::CalibTrace::active()) {
+        const auto &ioId = ports_[io_]->info().id;
+        const std::uint64_t globDown =
+            (static_cast<std::uint64_t>(ioId.die) << 48) |
+            (static_cast<std::uint64_t>(ioId.port & 0xFFFFu) << 32) |
+            m.downId;
+        ct->record(at, "COC_TX_UP", die_, id_, m.upTag, globDown, r->channel, op, m.addr, m.size, cbusy);
+    }
     submit(std::move(r), at, p);
     return at;
 }
@@ -213,6 +225,16 @@ void Coc::onGrant(const CocReq &req, const DownReqPtr &down, Tick when) {
         st.info->size = down->size;
         st.info->kind = reqKind(down->kind);
         st.info->addr = down->addr;
+    }
+    if (auto *ct = fabric::CalibTrace::active()) {
+        const auto &ioId = ports_[io_]->info().id;
+        const std::uint64_t globDown =
+            (static_cast<std::uint64_t>(ioId.die) << 48) |
+            (static_cast<std::uint64_t>(ioId.port & 0xFFFFu) << 32) |
+            down->id;
+        ct->record(when, "COC_MERGE", die_, id_, req.upTag, globDown, Channel::REQ,
+                   requestOpcode(down->kind, cfg_.strictOrderEn), req.addr, req.size,
+                   static_cast<std::int64_t>(down->members.size()));
     }
     if (!isRead(req.kind)) {
         const Opcode rspOp = (cfg_.strictOrderEn && req.kind == CocKind::Write) ? endpoints::CompDBIDResp
@@ -264,6 +286,15 @@ void Coc::onIssue(const DownReqPtr &down, Tick when) {
     default: ctr_.atomicsOut++; break;
     }
     ctr_.ioTx[fabric::idx(ch)]++;
+    if (auto *ct = fabric::CalibTrace::active()) {
+        const auto &ioId = ports_[io_]->info().id;
+        const std::uint64_t globDown =
+            (static_cast<std::uint64_t>(ioId.die) << 48) |
+            (static_cast<std::uint64_t>(ioId.port & 0xFFFFu) << 32) |
+            down->id;
+        ct->record(when + lat(cfg_.txReqLat), "COC_TX_IO", die_, id_, 0, globDown, ch, t->opcode,
+                   down->addr, down->size, static_cast<std::int64_t>(down->members.size()));
+    }
     submit(std::move(t), when + lat(cfg_.txReqLat), io_);
 }
 
@@ -302,6 +333,14 @@ void Coc::fromHome(const TxnPtr &t, Tick now) {
     ASSERT(it != down_.end(), name() << ": response for unknown downstream request " << t->tag);
     DownState &st = it->second;
     const DownReq &d = *st.down;
+    if (auto *ct = fabric::CalibTrace::active()) {
+        const auto &ioId = ports_[io_]->info().id;
+        const std::uint64_t globDown =
+            (static_cast<std::uint64_t>(ioId.die) << 48) |
+            (static_cast<std::uint64_t>(ioId.port & 0xFFFFu) << 32) |
+            d.id;
+        ct->record(now, "COC_RX_IO", die_, id_, 0, globDown, t->channel, t->opcode, d.addr, t->sizeBytes, t->cbusy);
+    }
     const int rx = t->channel == Channel::DAT ? cfg_.rxDatLat : cfg_.rxRspLat;
     const Tick base = edge(now) + lat(rx);
     if (t->opcode == endpoints::DBIDResp || t->opcode == endpoints::CompDBIDResp) {

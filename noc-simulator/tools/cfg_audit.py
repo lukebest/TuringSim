@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+"""Compare MoonSim dv200_12top static parameters against an ESL export directory.
+
+Extracts numeric/boolean config values only (no source code, comments, or paths)
+and writes a sanitized CONFIG_DIFF.json + CONFIG_DIFF.md (< 50 KiB).
+
+Stdlib only (Python 3.8+).
+"""
+
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+from typing import Dict, List, Optional, Sequence, Tuple
+
+from sanitize_check import audit_file
+
+KV_EQ_RE = re.compile(r"^\s*([A-Za-z0-9_.]+)\s*=\s*([^#\n]+?)\s*$")
+KV_WS_RE = re.compile(r"^\s*([A-Za-z0-9_.]+)\s+([^#\n]+?)\s*$")
+
+
+def _norm_val(v: str) -> str:
+    s = v.strip().strip('"').strip("'")
+    low = s.lower()
+    if low == "true":
+        return "1"
+    if low == "false":
+        return "0"
+    try:
+        if low.startswith("0x"):
+            return str(int(low, 16))
+        iv = int(s)
+        return str(iv)
+    except ValueError:
+        pass
+    try:
+        fv = float(s)
+        if fv.is_integer():
+            return str(int(fv))
+        return f"{fv:.6g}"
+    except ValueError:
+        return s
+
+
+def parse_kv_file(path: Path) -> Dict[str, str]:
+    out: Dict[str, str] = {}
+    if not path.is_file():
+        return out
+    section = ""
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        for c in ("#", "//"):
+            pos = line.find(c)
+            if pos >= 0:
+                line = line[:pos]
+        line = line.strip()
+        if not line:
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            section = line[1:-1].strip()
+            continue
+        m = KV_EQ_RE.match(line) or KV_WS_RE.match(line)
+        if not m:
+            continue
+        k, v = m.group(1).strip(), _norm_val(m.group(2))
+        full = f"{section}.{k}" if section and "." not in k else k
+        out[k] = v
+        if full != k:
+            out[full] = v
+    return out
+
+
+def find_first(base: Path, patterns: Sequence[str]) -> Optional[Path]:
+    if not base.exists():
+        return None
+    for pat in patterns:
+        hits = sorted(base.glob(pat))
+        for h in hits:
+            if h.is_file():
+                return h
+    return None
+
+
+def compare_maps(module: str, moon: Dict[str, str], esl: Dict[str, str]) -> dict:
+    diffs = []
+    moon_only = []
+    matched = 0
+    for k in sorted(moon):
+        if k in esl:
+            if moon[k] == esl[k]:
+                matched += 1
+            else:
+                diffs.append({"key": k, "moon": moon[k], "esl": esl[k]})
+        else:
+            moon_only.append({"key": k, "moon": moon[k]})
+    esl_only = [{"key": k, "esl": esl[k]} for k in sorted(esl) if k not in moon][:80]
+    return {
+        "module": module,
+        "matched_count": matched,
+        "diff_count": len(diffs),
+        "diffs": diffs,
+        "moon_only_count": len(moon_only),
+        "moon_only": moon_only[:80],
+        "esl_only_count": len(esl_only),
+        "esl_only": esl_only,
+    }
+
+
+def run_audit(esl_dir: Path, moon_repo: Path, out_dir: Path) -> dict:
+    groups: List[Tuple[str, Path, Optional[Path]]] = [
+        ("3dio", moon_repo / "noc-simulator/data/dv200/parameter_base/3Dio.cfg",
+         find_first(esl_dir, ("parameter_base/3Dio.cfg", "**/3Dio.cfg"))),
+        ("sllc", moon_repo / "noc-simulator/data/dv200_12top/sllc_d2d_12top.cfg",
+         find_first(esl_dir, ("parameter_base/sllc_d2d*.toml", "parameter_base/sllc_d2d*.cfg", "**/sllc_d2d*.toml"))),
+        ("coc", moon_repo / "memory-simulator/data/dv200_12top_coc.cfg",
+         find_first(esl_dir, ("parameter_AI_top/coalesce*.cfg", "parameter_base/coalesce*.cfg", "**/coalesce*.cfg"))),
+        ("hha", moon_repo / "memory-simulator/data/dv200_12top_hha.cfg",
+         find_first(esl_dir, ("parameter_AI_bottom/hha*.conf", "parameter_AI_bottom/hha*.cfg",
+                              "parameter_base/hha*.conf", "**/hha*.conf", "**/hha*.cfg"))),
+        ("l2buffer", moon_repo / "memory-simulator/data/dv200_12top_l2buffer.cfg",
+         find_first(esl_dir, ("parameter_AI_bottom/L2Buf*", "**/L2Buf*"))),
+        ("daw", moon_repo / "memory-simulator/data/dv200_12top_daw.cfg",
+         find_first(esl_dir, ("parameter_AI_bottom/*daw*.cfg", "parameter_base/*daw*.cfg", "**/*daw*.cfg"))),
+    ]
+
+    # HBM merges four ini files on the ESL side.
+    moon_hbm = parse_kv_file(moon_repo / "memory-simulator/data/dv200_12top_hbm.cfg")
+    esl_hbm: Dict[str, str] = {}
+    for pat in ("**/public.ini", "**/pi_tdm.ini", "**/hbmsystem.ini", "**/48BA_*.ini"):
+        f = find_first(esl_dir, (pat,))
+        if f:
+            esl_hbm.update(parse_kv_file(f))
+
+    modules = []
+    for name, mpath, epath in groups:
+        m_kv = parse_kv_file(mpath)
+        e_kv = parse_kv_file(epath) if epath else {}
+        entry = compare_maps(name, m_kv, e_kv)
+        entry["esl_found"] = epath is not None
+        modules.append(entry)
+    hbm_entry = compare_maps("hbm", moon_hbm, esl_hbm)
+    hbm_entry["esl_found"] = bool(esl_hbm)
+    modules.append(hbm_entry)
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    report = {"modules": modules}
+    json_p = out_dir / "CONFIG_DIFF.json"
+    md_p = out_dir / "CONFIG_DIFF.md"
+    json_p.write_text(json.dumps(report, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+
+    lines = ["# Static Parameter Config Diff (MoonSim vs Internal)", ""]
+    lines.append("| Module | ESL Found | Matched | Diffs | Moon-only | ESL-only |")
+    lines.append("| --- | --- | ---: | ---: | ---: | ---: |")
+    for m in modules:
+        lines.append(
+            f"| {m['module']} | {'YES' if m['esl_found'] else 'NO'} | "
+            f"{m['matched_count']} | {m['diff_count']} | {m['moon_only_count']} | {m['esl_only_count']} |"
+        )
+    lines.append("")
+    for m in modules:
+        if not m["diffs"]:
+            continue
+        lines.append(f"## Diffs: {m['module']}")
+        lines.append("")
+        lines.append("| Key | MoonSim | Internal |")
+        lines.append("| --- | --- | --- |")
+        for d in m["diffs"]:
+            lines.append(f"| {d['key']} | {d['moon']} | {d['esl']} |")
+        lines.append("")
+
+    md_p.write_text("\n".join(lines), encoding="utf-8")
+    for p in (json_p, md_p):
+        errs, _ = audit_file(p)
+        if errs:
+            raise RuntimeError(f"sanitization failed for {p.name}: {errs}")
+    return report
+
+
+def main(argv: Sequence[str] = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--esl-dir", type=Path, required=True, help="ESL export directory (e.g. export_dv200_12top_2bot)")
+    ap.add_argument("--moon-repo", type=Path, default=Path(__file__).resolve().parents[2],
+                    help="MoonSim repository root")
+    ap.add_argument("--out-dir", type=Path, required=True, help="directory to write CONFIG_DIFF.json/.md")
+    args = ap.parse_args(argv)
+    rep = run_audit(args.esl_dir, args.moon_repo, args.out_dir)
+    diffs = sum(m["diff_count"] for m in rep["modules"])
+    print(f"[OK] config audit complete: {diffs} value mismatch(es) across {len(rep['modules'])} modules -> {args.out_dir}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

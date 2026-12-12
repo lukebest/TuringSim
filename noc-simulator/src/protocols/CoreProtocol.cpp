@@ -5,6 +5,7 @@
 #include "coresim/api/Dispatcher.h"
 #include "dio3d/Dio3d.h"
 #include "endpoints/Endpoints.h"
+#include "fabric/CalibTrace.h"
 #include "fabric/FlitTrace.h"
 #include "graphs/ring/MultiRingFabric.h"
 #include "memsim/api/CocNodeIf.h"
@@ -26,7 +27,8 @@ namespace {
 const std::vector<std::string> kKeys = {"workload", "stim",     "corecfg", "cores",  "mem",     "memNs",  "maxNs",  "mechanisms",
                                         "gateway",  "detail",  "percore", "coc",    "coccfg", "percoc", "hacfg",
                                         "perha",    "l2cfg",   "hbmcfg",  "intlv",  "dawcfg", "dfw",    "bwSampleNs",
-                                        "haExclude", "haProxy", "trace",  "traceDir", "traceWindowNs", "waveStartNs"};
+                                        "haExclude", "haProxy", "trace",  "traceDir", "traceWindowNs", "waveStartNs",
+                                        "stimBypassBiu", "stimIncludeSys", "calibTrace"};
 const std::string kCorePrefix = "core.";
 const std::string kCocPrefix = "coc.";
 const std::string kHaPrefix = "ha.";
@@ -50,6 +52,12 @@ CoreWorkloadSpec CoreWorkloadSpec::parse(const std::string &text) {
     if (coc != "on" && coc != "off") throw std::runtime_error("CoreProtocol: coc must be on or off");
     const std::string tr = s.str("trace", s.kv.count("stim") ? "on" : "off");
     if (tr != "on" && tr != "off") throw std::runtime_error("CoreProtocol: trace must be on or off");
+    const std::string bypass = s.str("stimBypassBiu", "off");
+    if (bypass != "on" && bypass != "off") throw std::runtime_error("CoreProtocol: stimBypassBiu must be on or off");
+    const std::string incSys = s.str("stimIncludeSys", "off");
+    if (incSys != "on" && incSys != "off") throw std::runtime_error("CoreProtocol: stimIncludeSys must be on or off");
+    const std::string calTr = s.str("calibTrace", "off");
+    if (calTr != "on" && calTr != "off") throw std::runtime_error("CoreProtocol: calibTrace must be on or off");
     const std::string haProxy = s.str("haProxy", "auto");
     if (haProxy != "auto" && haProxy != "off") throw std::runtime_error("CoreProtocol: haProxy must be auto or off");
     const std::string dfw = s.str("dfw", "off");
@@ -251,11 +259,12 @@ struct StimEntry {
     std::uint32_t seq = 0xffffffffu;   // optional 6th column: the internal transaction id
 };
 
-std::vector<StimEntry> loadStimulus(const std::string &path) {
+std::vector<StimEntry> loadStimulus(const std::string &path, bool includeSys) {
     std::ifstream in(path);
     if (!in) throw std::runtime_error("CoreProtocol: cannot open stim file " + path);
     std::vector<StimEntry> out;
     std::size_t nonBiu = 0;
+    std::uint32_t nextSysTag = 0x80000000u;
     std::string line;
     while (std::getline(in, line)) {
         if (line.empty() || line[0] == '#') continue;
@@ -277,15 +286,21 @@ std::vector<StimEntry> loadStimulus(const std::string &path) {
         e.size = static_cast<std::uint32_t>(std::stoul(c[4]));
         if (c.size() > 5 && !c[5].empty()) e.seq = static_cast<std::uint32_t>(std::stoul(c[5], nullptr, 0));
         // axiid 0xffffffff marks a non-BIU access (system / page-table path, SMMU/PTW).
-        // Those are not AICore BIU requests, so they are not part of the replayed stream.
+        // Skip unless stimIncludeSys=on, in which case assign unique non-colliding tags.
         if (c.size() > 5 && e.seq == 0xffffffffu) {
+            if (!includeSys) {
+                ++nonBiu;
+                continue;
+            }
+            e.seq = nextSysTag++;
             ++nonBiu;
-            continue;
         }
         out.push_back(e);
     }
-    if (nonBiu)
-        std::cerr << "[stim] skipped " << nonBiu << " non-BIU row(s) (axiid 0xffffffff)" << std::endl;
+    if (nonBiu) {
+        std::cerr << "[stim] " << (includeSys ? "included " : "skipped ") << nonBiu
+                  << " non-BIU row(s) (axiid 0xffffffff)" << std::endl;
+    }
     return out;
 }
 
@@ -445,10 +460,12 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
     // stim=<csv>: replay a recorded BIU-output request stream instead of running a
     // workload. Rows are grouped by the core that owns the port they name.
     const bool stimMode = spec.kv.count("stim") != 0;
+    const bool stimBypassBiu = spec.str("stimBypassBiu", "off") == "on";
+    const bool stimIncludeSys = spec.str("stimIncludeSys", "off") == "on";
     std::vector<std::vector<coresim::StimCore::Row>> stimRows;
     std::vector<coresim::StimCore *> stimCores;
     if (stimMode) {
-        const std::vector<StimEntry> entries = loadStimulus(spec.str("stim", ""));
+        const std::vector<StimEntry> entries = loadStimulus(spec.str("stim", ""), stimIncludeSys);
         const auto nodePorts = buildNodePortMap(mrf->topology());
         // Key by (die, port): top dies reuse the same local port ids, so a map on the
         // port alone silently sends every request to whichever die was inserted last.
@@ -471,7 +488,7 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
             op.addr = e.addr;
             op.size = e.size;
             op.partial = false;
-            op.owner = e.seq;
+            op.stimTag = e.seq;
             op.chan = static_cast<int>(np->second & 1u);
             if (stimDbg < 3) {
                 std::cerr << "[stim-dbg] axiid=" << e.seq << " node=d" << e.die << " r" << e.ring << " c" << e.cs
@@ -489,7 +506,7 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
         if (stimMode) {
             auto &e = nodes.adopt(std::make_unique<coresim::StimCore>(
                 "stim" + std::to_string(i), static_cast<std::uint32_t>(i), coresim::CoreConfig::from(params), amap,
-                std::move(stimRows[i])));
+                std::move(stimRows[i]), stimBypassBiu));
             nodes.bind(e, *cores[i][0]);
             nodes.bind(e, *cores[i][1]);
             stimCores.push_back(static_cast<coresim::StimCore *>(&e));
@@ -631,6 +648,22 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
         mrf->setFlitTrace(flitTrace.get());
     }
 
+    std::unique_ptr<fabric::CalibTrace> calibTrace;
+    if (spec.str("calibTrace", "off") == "on") {
+        std::string dir = spec.str("traceDir", "");
+        if (dir.empty()) dir = (std::filesystem::path(resultsDir.empty() ? "." : resultsDir) / "trace").string();
+        double w0 = -1.0, w1 = -1.0;
+        const std::string win = spec.str("traceWindowNs", "");
+        if (!win.empty()) {
+            const auto pos = win.find(':');
+            if (pos == std::string::npos)
+                throw std::runtime_error("CoreProtocol: traceWindowNs must be '<start>:<end>', got: " + win);
+            w0 = std::stod(win.substr(0, pos));
+            w1 = std::stod(win.substr(pos + 1));
+        }
+        calibTrace = std::make_unique<fabric::CalibTrace>(dir, w0, w1);
+    }
+
     // Optional measured-window trace: completion bytes per top die (sorted die id).
     // Reading counters does not change scheduling, so statistics stay bit-identical.
     struct BwSnap {
@@ -761,6 +794,9 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
     s.set("memoryBandwidthModelled", haNodes.empty() ? 0 : 1);
     coresim::CoreCounters total;
     for (auto *c : coreNodes) total.merge(c->counters());
+    if (stimMode) {
+        for (auto *sc : stimCores) total.merge(sc->counters());
+    }
     total.write(s, "");
     const double coreCycles = ns * params.num("core_ghz", 1.5);
     s.set("cubeUtilization",
@@ -818,6 +854,9 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
     if (flitTrace) {
         mrf->setFlitTrace(nullptr);
         flitTrace->flush();
+    }
+    if (calibTrace) {
+        calibTrace->flush();
     }
     return res;
 }

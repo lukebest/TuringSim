@@ -22,9 +22,10 @@ esl_dir="${ESL_DIR:-$HOME/NPU_model/esl/TOP/top_Davinci/export_dv200_12top_2bot}
 [ -x "$esl_dir/sim" ] || { echo "[ERR] simulator not found: $esl_dir/sim" >&2; exit 2; }
 
 case "$case_name" in
-    calibration_min)     esl_case="mbtest_calib_min_core1_addr8880";     default_cycles=5000 ;;
-    calibration_min_req) esl_case="mbtest_calib_min_req_core1_addr8020"; default_cycles=5000 ;;
-    calibration_n2one)   esl_case="mbtest_calib_n2one_core8_addr8020";   default_cycles=20000 ;;
+    calibration_min)      esl_case="mbtest_calib_min_core1_addr8880";     default_cycles=5000 ;;
+    calibration_min_req)  esl_case="mbtest_calib_min_req_core1_addr8020"; default_cycles=5000 ;;
+    calibration_n2one)    esl_case="mbtest_calib_n2one_core8_addr8020";   default_cycles=20000 ;;
+    calibration_stim_bl00|bl00) esl_case="bl00";                          default_cycles=20000 ;;
     *) echo "[ERR] no internal case for $case_name" >&2; exit 2 ;;
 esac
 cycles="${ESL_CYCLES:-$default_cycles}"
@@ -60,9 +61,22 @@ while IFS= read -r -d '' f; do
 done < <(find log/RingLog -maxdepth 1 -type f -name '*_Debug.txt' \
               -newer "$marker" -size +0 -print0)
 
-if [ "$copied" -eq 0 ]; then
-    echo "[ERR] no per-flit logs produced under $esl_dir/log/RingLog" >&2
+# Collect any newer non-empty module logs (HA, Coalesce, 3DIO, L2, HBM, SLLC, RingPerf)
+# for multi-layer SoC differential analysis (soc_calib_diff.py).
+extra_copied=0
+for sub in HALog CoalesceLog 3DioLog L2Log HBMCLog SllcLog RingLog/perf; do
+    [ -d "log/$sub" ] || continue
+    dest="$outdir/logs/${sub//\//_}"
+    mkdir -p "$dest"
+    while IFS= read -r -d '' f; do
+        cp -f "$f" "$dest/$(basename "$f")"
+        extra_copied=$((extra_copied + 1))
+    done < <(find "log/$sub" -maxdepth 2 -type f -newer "$marker" -size +0 -print0)
+done
+
+if [ "$copied" -eq 0 ] && [ "$extra_copied" -eq 0 ]; then
+    echo "[ERR] no logs produced under $esl_dir/log" >&2
     exit 2
 fi
 
-echo "[OK] $copied per-flit log(s) -> $outdir/logs"
+echo "[OK] $copied per-flit log(s) + $extra_copied module log(s) -> $outdir/logs"
