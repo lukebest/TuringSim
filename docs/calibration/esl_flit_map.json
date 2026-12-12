@@ -10,6 +10,7 @@
   ],
   "format": "text",
   "record_split": "\\[\\d+(?:\\.\\d+)?\\s*ns\\]\\s*\\[DEBUG\\s*\\]",
+  "require": ["cycle", "tx_id"],
   "fields": {
     "cycle": {
       "regex": "\\bTime\\s*:\\s*(\\d+)"

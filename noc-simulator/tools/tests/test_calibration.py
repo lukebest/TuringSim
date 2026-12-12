@@ -669,6 +669,116 @@ class TestSocCalibToolchain(unittest.TestCase):
             self.assertFalse(cmp_res["passed"])
             self.assertEqual(cmp_res["first_divergent_stage"], "s5_ha_mem_ns")
 
+    def test_cfg_audit_strips_semicolons_brackets_csv_and_passes_sanitize(self):
+        import cfg_audit
+        import sanitize_check
+        with tempfile.TemporaryDirectory() as d:
+            dp = Path(d)
+            (dp / "parameter_base").mkdir(parents=True)
+            (dp / "parameter_AI_top").mkdir(parents=True)
+            (dp / "parameter_AI_bottom/HBM").mkdir(parents=True)
+            (dp / "parameter_base/3Dio.cfg").write_text(
+                "p_frequency = 2.5;\np_perf_log_enable = true;\np_sub_channel_cnt = [1, 2, 1, 2];\n"
+                "p_req_trans_latency = 4;\n",
+                encoding="utf-8",
+            )
+            (dp / "parameter_AI_top/coalesce_buffer.cfg").write_text(
+                "p_tag_enable = false;\np_lock_table_capacity = 384;\n",
+                encoding="utf-8",
+            )
+            (dp / "parameter_AI_bottom/L2Buf.csv").write_text(
+                "bank_cnt,bank_group_cnt,l2b_clk_frequency\n8,2,1.8\n",
+                encoding="utf-8",
+            )
+            (dp / "parameter_AI_bottom/HBM/hbmsystem.ini").write_text(
+                'DDR_TYPE = "hbm3";\nTDM_BYP = 1;\nRL = 99;\n',
+                encoding="utf-8",
+            )
+            repo = Path(__file__).resolve().parents[3]
+            out = dp / "out"
+            rep = cfg_audit.run_audit(dp, repo, out)
+            by_mod = {m["module"]: m for m in rep["modules"]}
+            self.assertEqual(by_mod["3dio"]["diff_count"], 0)
+            self.assertEqual(by_mod["coc"]["diff_count"], 0)
+            self.assertEqual(by_mod["l2buffer"]["diff_count"], 0)
+            hbm_diffs = {x["key"]: (x["moon"], x["esl"]) for x in by_mod["hbm"]["diffs"]}
+            self.assertIn("RL", hbm_diffs)
+            self.assertEqual(hbm_diffs["RL"], ("51", "99"))
+            self.assertNotIn("DDR_TYPE", hbm_diffs)
+            for fname in ("CONFIG_DIFF.json", "CONFIG_DIFF.md"):
+                errs, _ = sanitize_check.audit_file(out / fname)
+                self.assertEqual(errs, [], f"{fname} failed sanitize: {errs}")
+
+    def test_flit_map_skips_records_missing_tx_id(self):
+        import esl_shim
+        map_path = Path(__file__).resolve().parents[3] / "docs/calibration/esl_flit_map.json"
+        m = esl_shim.load_map(map_path)
+        raw_log = (
+            '[10.0 ns][DEBUG] ManyRing_D1_0 pushFlitToIn Time : 25 {"channel":"REQ","tgtid":"0x1004a"} flitID : 42 '
+            '[12.0 ns][DEBUG] ManyRing_D1_0 pushFlitToIn Time : 30 {"channel":"REQ"} '
+        )
+        evs, _ = esl_shim.convert_rows(esl_shim.parse_raw(raw_log, m, "D1"), m)
+        self.assertEqual(len(evs), 1)
+        self.assertEqual(evs[0]["tx_id"], "42")
+        self.assertEqual(evs[0]["cycle"], 25)
+
+    def test_soc_calib_diff_subdir_sniffing_and_sanitized_schemas(self):
+        import soc_calib_diff
+        import sanitize_check
+        with tempfile.TemporaryDirectory() as d:
+            dp = Path(d)
+            moon = dp / "moon"
+            (moon / "trace").mkdir(parents=True)
+            (moon / "statistics_t").write_text(
+                "drained 1\nleakedFlits 0\nstimInjected 1\nstimResponses 1\n"
+                "haReadsIn 1\nhaTagHit 1\nhaTagMiss 0\nhaHbmRdReqs 0\n",
+                encoding="utf-8",
+            )
+            (moon / "trace/calib_events.csv").write_text(
+                "time_ns,stage,die,mod_id,tx_id,down_id,ch,op,addr,bytes,aux\n"
+                "10.00,STIM_INJ,1,0,1,0,req,4,0x9040000000,64,0\n"
+                "20.00,STIM_DONE,1,0,1,0,dat,1028,0x9040000000,64,0\n",
+                encoding="utf-8",
+            )
+            esl = dp / "esl"
+            for sub in ("HALog", "L2Log", "HBMCLog", "CoalesceLog", "3DioLog", "SllcLog", "RingLog_perf"):
+                (esl / sub).mkdir(parents=True)
+            (esl / "D1_debug.txt").write_text(
+                '[10.0 ns][DEBUG] ManyRing_D1_0 pushFlitToIn Time : 25 flitID : 1 '
+                '[10.4 ns][DEBUG] ManyRing_D1_0 sendFlit to direction 1 Time : 26 flitID : 1 '
+                '[10.8 ns][DEBUG] ManyRing_D1_0 pushFlitToOutputBuffer Time : 27 flitID : 1',
+                encoding="utf-8",
+            )
+            (esl / "HALog/ha0.log").write_text(
+                "TOP RXREQ addr=0x9040000000 <REQ,0> tgtid=0x1; // if (a) { b->c(); } /home/u/esl/MODEL/x.cpp\n"
+                "DDR_INTF TX CMD SUCC RD\n",
+                encoding="utf-8",
+            )
+            (esl / "L2Log/l2.log").write_text("set = 0x10 hit ai TAG = 1\nset = 0x20 hit ai TAG = 0\n", encoding="utf-8")
+            (esl / "HBMCLog/hbm.csv").write_text("cycle,ch_num,rd_cnt,wr_cnt\n100,0,5,2\n200,0,3,1\n", encoding="utf-8")
+            (esl / "CoalesceLog/coc.csv").write_text("Cycle,Channel,MergeSucc\n100,REQ,4\n200,REQ,6\n", encoding="utf-8")
+            (esl / "3DioLog/dio.log").write_text("cbusy_level=2;\n", encoding="utf-8")
+            (esl / "SllcLog/sllc.csv").write_text("cycle,tx_flits\n100,12\n", encoding="utf-8")
+            (esl / "RingLog_perf/ring.csv").write_text("Cycle,Channel,UPOutFail,DNOutFail\n100,REQ,2,1\n", encoding="utf-8")
+            out = dp / "out"
+            rc = soc_calib_diff.main(["--case", "t", "--moon", str(moon), "--esl-logs", str(esl), "--out-dir", str(out)])
+            self.assertEqual(rc, 0)
+            diff_json = json.loads((out / "DIFF_t.json").read_text(encoding="utf-8"))
+            esum = diff_json["esl_summary"]
+            self.assertNotIn("other", esum["file_kinds"])
+            self.assertEqual(esum["l2_hit"], 1)
+            self.assertEqual(esum["l2_miss"], 1)
+            self.assertEqual(esum["ring_hops"], 1)
+            self.assertEqual(esum["ring_inject"], 1)
+            self.assertEqual(esum["ring_eject"], 1)
+            self.assertEqual(esum["ring_ejt_fail"], 3)
+            self.assertEqual(esum["perf_csv_sums"]["coc"]["MergeSucc"], 10)
+            self.assertEqual(esum["perf_csv_sums"]["hbmc"]["rd_cnt"], 8)
+            self.assertIn("ha", esum["log_schemas"])
+            for fname in ("DIFF_t.json", "REPORT_t.md"):
+                errs, _ = sanitize_check.audit_file(out / fname)
+                self.assertEqual(errs, [], f"{fname} failed sanitize: {errs}")
+
 
 if __name__ == "__main__":
     unittest.main()

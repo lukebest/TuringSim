@@ -14,14 +14,34 @@ import sys
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
-from sanitize_check import audit_file
+from sanitize_check import CODE_PATTERNS, PATH_PATTERNS, audit_file
 
 KV_EQ_RE = re.compile(r"^\s*([A-Za-z0-9_.]+)\s*=\s*([^#\n]+?)\s*$")
 KV_WS_RE = re.compile(r"^\s*([A-Za-z0-9_.]+)\s+([^#\n]+?)\s*$")
+_BRACKET_RE = re.compile(r"^[\[\{](.*)[\]\}]$")
+
+
+def _scrub_cfg_str(s: str) -> str:
+    """Redact punctuation/paths forbidden by sanitize_check while preserving parameter meaning."""
+    t = str(s).strip()
+    t = re.sub(r"[;{}]+", "", t).strip()
+    t = t.replace("::", "_").replace("->", "_")
+    for _, pat in PATH_PATTERNS:
+        t = pat.sub("<PATH>", t)
+    for name, pat in CODE_PATTERNS:
+        if name in ("semicolon", "open_brace", "close_brace", "scope_op", "arrow_op"):
+            continue
+        t = pat.sub("<TOK> ", t)
+    return re.sub(r"\s+", " ", t).strip()[:120]
 
 
 def _norm_val(v: str) -> str:
-    s = v.strip().strip('"').strip("'")
+    s = v.strip().rstrip(";").strip().strip('"').strip("'").strip().rstrip(";").strip()
+    m_br = _BRACKET_RE.match(s)
+    if m_br:
+        s = m_br.group(1).strip()
+    if "," in s:
+        s = ",".join(part.strip() for part in s.split(","))
     low = s.lower()
     if low == "true":
         return "1"
@@ -40,29 +60,65 @@ def _norm_val(v: str) -> str:
             return str(int(fv))
         return f"{fv:.6g}"
     except ValueError:
-        return s
+        return _scrub_cfg_str(s)
 
 
 def parse_kv_file(path: Path) -> Dict[str, str]:
     out: Dict[str, str] = {}
     if not path.is_file():
         return out
+    raw_lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    if path.suffix.lower() == ".csv":
+        import csv
+
+        clean_rows = [
+            ln.strip() for ln in raw_lines
+            if ln.strip() and not ln.strip().startswith(("#", "//"))
+        ]
+        parsed_rows = list(csv.reader(clean_rows))
+        if parsed_rows:
+            if all(len(r) == 2 for r in parsed_rows) and not any(
+                parsed_rows[0][0].strip().lower() in ("key", "name", "param", "parameter")
+                for _ in [0]
+            ):
+                for r in parsed_rows:
+                    k = _scrub_cfg_str(r[0])
+                    if k:
+                        out[k] = _norm_val(r[1])
+            elif len(parsed_rows) >= 2 and all(len(r) == 2 for r in parsed_rows[1:]):
+                for r in parsed_rows[1:]:
+                    k = _scrub_cfg_str(r[0])
+                    if k:
+                        out[k] = _norm_val(r[1])
+            elif len(parsed_rows) >= 2 and len(parsed_rows[0]) > 2:
+                hdr, row0 = parsed_rows[0], parsed_rows[1]
+                for i, h in enumerate(hdr):
+                    if i < len(row0):
+                        k = _scrub_cfg_str(h)
+                        if k:
+                            out[k] = _norm_val(row0[i])
+        if out:
+            return out
+
     section = ""
-    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+    for line in raw_lines:
         for c in ("#", "//"):
             pos = line.find(c)
             if pos >= 0:
                 line = line[:pos]
-        line = line.strip()
+        line = line.strip().rstrip(";").strip()
         if not line:
             continue
         if line.startswith("[") and line.endswith("]"):
-            section = line[1:-1].strip()
+            section = _scrub_cfg_str(line[1:-1])
             continue
         m = KV_EQ_RE.match(line) or KV_WS_RE.match(line)
         if not m:
             continue
-        k, v = m.group(1).strip(), _norm_val(m.group(2))
+        k = _scrub_cfg_str(m.group(1))
+        v = _norm_val(m.group(2))
+        if not k:
+            continue
         full = f"{section}.{k}" if section and "." not in k else k
         out[k] = v
         if full != k:
@@ -86,14 +142,20 @@ def compare_maps(module: str, moon: Dict[str, str], esl: Dict[str, str]) -> dict
     moon_only = []
     matched = 0
     for k in sorted(moon):
+        sk = _scrub_cfg_str(k)
+        mv = _scrub_cfg_str(moon[k])
         if k in esl:
-            if moon[k] == esl[k]:
+            ev = _scrub_cfg_str(esl[k])
+            if mv == ev:
                 matched += 1
             else:
-                diffs.append({"key": k, "moon": moon[k], "esl": esl[k]})
+                diffs.append({"key": sk, "moon": mv, "esl": ev})
         else:
-            moon_only.append({"key": k, "moon": moon[k]})
-    esl_only = [{"key": k, "esl": esl[k]} for k in sorted(esl) if k not in moon][:80]
+            moon_only.append({"key": sk, "moon": mv})
+    esl_only = [
+        {"key": _scrub_cfg_str(k), "esl": _scrub_cfg_str(esl[k])}
+        for k in sorted(esl) if k not in moon
+    ][:80]
     return {
         "module": module,
         "matched_count": matched,
