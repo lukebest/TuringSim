@@ -1,15 +1,15 @@
 # 同机差分诊断报告：bl00_full_win
 
-- 验收状态：FAIL (2514 处事件偏差)
+- 验收状态：FAIL (2512 处事件偏差)
 - 事件规模：内部 708 条 / 外部 2000 条
-- 偏差特征：第 0 拍之前已有 0 条事务完全对齐；首条偏差在第 0 拍的事务 0x70208/REQ（事件 ARRIVE）：外部第 0 拍多出 ARRIVE（第 1 次），内部未触发。
+- 偏差特征：第 0 拍之前已有 0 条事务完全对齐；首条偏差在第 0 拍的事务 0x70208/SNP（事件 ARRIVE）：外部第 0 拍多出 ARRIVE（第 1 次），内部未触发。
 
 ## 一、故障摘要（可直接粘贴给内部弱 agent）
 
 ```text
 探针编号：bl00_full_win
-偏差现象：第 0 拍之前已有 0 条事务完全对齐；首条偏差在第 0 拍的事务 0x70208/REQ（事件 ARRIVE）：外部第 0 拍多出 ARRIVE（第 1 次），内部未触发。
-首条偏差事务：0x70208/REQ / 事件 ARRIVE
+偏差现象：第 0 拍之前已有 0 条事务完全对齐；首条偏差在第 0 拍的事务 0x70208/SNP（事件 ARRIVE）：外部第 0 拍多出 ARRIVE（第 1 次），内部未触发。
+首条偏差事务：0x70208/SNP / 事件 ARRIVE
 涉及节点：内部 NONE / 外部 d7_r5_cs17
 ```
 
@@ -17,18 +17,18 @@
 
 | 序号 | 周期(内/外) | 事务 | 事件 | 节点(内/外) | 类型 | eject(内/外) |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | - / 0 | 0x70208/REQ | ARRIVE | NONE / d7_r5_cs17 | EXTRA_IN_EXT | - / 0 |
+| 1 | - / 0 | 0x70208/SNP | ARRIVE | NONE / d7_r5_cs17 | EXTRA_IN_EXT | - / 0 |
 | 2 | 2 / - | 0x70206/RSP | ARRIVE | ManyRing_0_0_7_12Rsp_sub0CS33_highWay / NONE | MISSING_IN_EXT | 0 / - |
-| 3 | - / 2 | 0x70208/REQ | ARRIVE | NONE / d7_r5_cs18 | EXTRA_IN_EXT | - / 0 |
+| 3 | - / 2 | 0x70208/SNP | ARRIVE | NONE / d7_r5_cs18 | EXTRA_IN_EXT | - / 0 |
 | 4 | 4 / - | 0x70206/RSP | ARRIVE | ManyRing_0_0_7_12Rsp_sub0CS34_highWay / NONE | MISSING_IN_EXT | 0 / - |
-| 5 | - / 6 | 0x70208/REQ | ARRIVE | NONE / d7_r5_cs19 | EXTRA_IN_EXT | - / 0 |
-| 6 | - / 10 | 0x70208/REQ | ARRIVE | NONE / d7_r5_cs20 | EXTRA_IN_EXT | - / 0 |
-| 7 | - / 14 | 0x70208/REQ | ARRIVE | NONE / d7_r5_cs21 | EXTRA_IN_EXT | - / 0 |
-| 8 | - / 16 | 0x70208/REQ | ARRIVE | NONE / d7_r5_cs22 | EXTRA_IN_EXT | - / 0 |
-| 9 | - / 21 | 0x70208/REQ | ARRIVE | NONE / d7_r5_cs23 | EXTRA_IN_EXT | - / 0 |
-| 10 | - / 30 | 0x70208/REQ | ARRIVE | NONE / d7_r13_cs27 | EXTRA_IN_EXT | - / 0 |
+| 5 | - / 6 | 0x70208/SNP | ARRIVE | NONE / d7_r5_cs19 | EXTRA_IN_EXT | - / 0 |
+| 6 | - / 10 | 0x70208/SNP | ARRIVE | NONE / d7_r5_cs20 | EXTRA_IN_EXT | - / 0 |
+| 7 | - / 14 | 0x70208/SNP | ARRIVE | NONE / d7_r5_cs21 | EXTRA_IN_EXT | - / 0 |
+| 8 | - / 16 | 0x70208/SNP | ARRIVE | NONE / d7_r5_cs22 | EXTRA_IN_EXT | - / 0 |
+| 9 | - / 21 | 0x70208/SNP | ARRIVE | NONE / d7_r5_cs23 | EXTRA_IN_EXT | - / 0 |
+| 10 | - / 30 | 0x70208/SNP | ARRIVE | NONE / d7_r13_cs27 | EXTRA_IN_EXT | - / 0 |
 
-### 首条偏差事务 0x70208/REQ 的里程碑对比
+### 首条偏差事务 0x70208/SNP 的里程碑对比
 
 | 事件 | 内部周期 | 外部周期 | 差(外-内) |
 | --- | --- | --- | --- |
@@ -47,7 +47,7 @@
 | NA | 平均延迟 | 0.0 | 0.0 | +0.0 |
 | NA | P99 延迟 | 0.0 | 0.0 | +0.0 |
 | NA | 最大 eject 次数 | 0.0 | 0.0 | +0.0 |
-| REQ | 事务数 | 38.0 | 221.0 | +183.0 |
+| REQ | 事务数 | 38.0 | 219.0 | +181.0 |
 | REQ | 完成数 | 0.0 | 0.0 | +0.0 |
 | REQ | 平均延迟 | 0.0 | 0.0 | +0.0 |
 | REQ | P99 延迟 | 0.0 | 0.0 | +0.0 |
@@ -57,7 +57,7 @@
 | RSP | 平均延迟 | 0.0 | 0.0 | +0.0 |
 | RSP | P99 延迟 | 0.0 | 0.0 | +0.0 |
 | RSP | 最大 eject 次数 | 0.0 | 0.0 | +0.0 |
-| SNP | 事务数 | 37.0 | 0.0 | -37.0 |
+| SNP | 事务数 | 37.0 | 2.0 | -35.0 |
 | SNP | 完成数 | 0.0 | 0.0 | +0.0 |
 | SNP | 平均延迟 | 0.0 | 0.0 | +0.0 |
 | SNP | P99 延迟 | 0.0 | 0.0 | +0.0 |

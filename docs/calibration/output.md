@@ -1,16 +1,10 @@
-Step 5 主对比成功（REPORT 13,889 B，DIFF 30,669 B ≤ 262,144 B）。可选 Ring 对比已完成 flit/shim；event_diff 报告有 2,514 处分歧并以退出码 1 结束，但报告已生成。按 `|| true` 规则继续 Step 6，由脱敏门禁决定是否可带出。
-
-
-
-
-
 1. 执行状态
 - Step 1：退出码 0（4 个 grep 均命中；cmake 配置 0；强制重编 0；simulator/ESL sim/用例检查 0；`df` Avail=751G）
-- Step 2：`cfg_audit.py` 退出码 0（7 value mismatch / 7 modules）；`sanitize_check.py` 退出码 0（[SAFE TO EXPORT] 2 file(s), total=39000 B）
+- Step 2：`cfg_audit.py` 退出码 0（1 value mismatch / 7 modules）；`sanitize_check.py` 退出码 0（[SAFE TO EXPORT] 2 file(s), total=37637 B）
 - Step 3：退出码 0；`reuse_full=1`；CSV 行数 1018921
 - Step 4：退出码 0；`stimIncludeSys=on`；已生成 `statistics_*` 与 `trace/calib_events.csv`
-- Step 5：主命令退出码 0（`REPORT_bl00_full.md` 13889 B；`DIFF_bl00_full.json` 30669 B ≤ 262144 B）；可选 Ring：flit 0、shim 0、event_diff 1（2514 处分歧，报告已生成）
-- Step 6：退出码 0（[SAFE TO EXPORT] 5 file(s), total=86724 B）
+- Step 5：主命令退出码 0（`REPORT_bl00_full.md` 13878 B；`DIFF_bl00_full.json` 30734 B ≤ 262144 B）；可选 Ring：flit 0、shim 0、event_diff 1（2512 处分歧，报告已生成）
+- Step 6：退出码 0（[SAFE TO EXPORT] 5 file(s), total=85415 B）
 
 2. `CONFIG_DIFF.md` 完整内容
 
@@ -22,20 +16,9 @@ Step 5 主对比成功（REPORT 13,889 B，DIFF 30,669 B ≤ 262,144 B）。可�
 | sllc | YES | 1 | 0 | 34 | 80 |
 | coc | YES | 28 | 0 | 6 | 80 |
 | hha | YES | 31 | 0 | 11 | 80 |
-| l2buffer | YES | 32 | 6 | 6 | 45 |
+| l2buffer | YES | 38 | 0 | 6 | 45 |
 | daw | YES | 6 | 0 | 22 | 43 |
 | hbm | YES | 46 | 1 | 16 | 80 |
-
-## Diffs: l2buffer
-
-| Key | MoonSim | Internal |
-| --- | --- | --- |
-| bank_schd_strategy | 0 | 0 #0: RR |
-| l2_compression_enable | 0 | false #compression #modify with hha.conf |
-| l2_pgrant_qos_wrr_ratio | 1:1 | 1:1 #wherever sent 3 pgrants to high QoS masters |
-| sub_port_cnt_list | 1,2,1,2 | 1 2 1 2 |
-| tx_dat_buf_capacity | 13 | 13 # 12 + 10 |
-| tx_rsp_buf_capacity | 2 | 2 #for bufferless backpress rsp |
 
 ## Diffs: hbm
 
@@ -61,12 +44,12 @@ Step 5 主对比成功（REPORT 13,889 B，DIFF 30,669 B ≤ 262,144 B）。可�
 
 ## Cross-Simulator Counters
 
-- Moon ring hops: 156799240 vs ESL ring hops (body skipped by flag): 0 (inject=0, eject=0, ejt_fail=0)
-- Moon HA reads: 1008809 vs ESL HA req/rsp seen (cached): 1062069/5404293 (plain=531006, snp=531063, retry=3238092)
-- Moon L2 hit/miss: 917459/92550 vs ESL L2 hit/miss (cached): 10904/0
+- Moon ring hops: 123774329 vs ESL ring hops (body skipped by flag): 0 (inject=0, eject=0, ejt_fail=0)
+- Moon HA reads: 774545 vs ESL HA req/rsp seen (cached): 1062069/5404293 (plain=531006, snp=531063, retry=3238092)
+- Moon L2 hit/miss: 683195/92550 vs ESL L2 hit/miss (cached): 10904/0
 - Moon HBM reads: 92190 vs ESL DRAM cmds: READ=92201
 - Routing channel check [reused_from_cache]: 92790/92790 matched (0 mismatched)
-- Moon E2E mean/p95 (ns): 4139.105 / 11093.6
+- Moon E2E mean/p95 (ns): 2105.428 / 7258.4
 
 ## ESL Text Perf Tail Sums
 
@@ -302,71 +285,71 @@ Step 5 主对比成功（REPORT 13,889 B，DIFF 30,669 B ≤ 262,144 B）。可�
 
 | Metric | Value |
 | --- | ---: |
-| simulatedNs | 27496.8 |
+| simulatedNs | 22386.4 |
 | drained | 1 |
 | inFlightAtEnd | 0 |
 | leakedFlits | 0 |
 | stimInjected | 1018920 |
 | stimResponses | 1018920 |
 | cocReadsIn | 1017720 |
-| cocReadsOut | 1008809 |
-| cocCoalesceSucc | 8911 |
-| cocCoalesceFail | 1569 |
-| cocSchdBufFull | 3705023 |
-| cocLockTableFull | 821066 |
-| cocTxReqBufFull | 357429 |
-| cocIoStallCycles | 9240 |
-| cocRateLimitStallCycles | 2217314 |
-| cocBypassLockFull | 74899 |
-| cocBypassSchdFull | 251590 |
-| cocReschedules | 747736 |
-| haReadsIn | 1008809 |
-| haTagHit | 917459 |
+| cocReadsOut | 774545 |
+| cocCoalesceSucc | 243175 |
+| cocCoalesceFail | 1858 |
+| cocSchdBufFull | 356372 |
+| cocLockTableFull | 850841 |
+| cocTxReqBufFull | 124458 |
+| cocIoStallCycles | 23145 |
+| cocRateLimitStallCycles | 512096 |
+| cocBypassLockFull | 392071 |
+| cocBypassSchdFull | 59725 |
+| cocReschedules | 460628 |
+| haReadsIn | 774545 |
+| haTagHit | 683195 |
 | haTagMiss | 92550 |
 | haHbmRdReqs | 92190 |
-| haHbmRowHit | 697147 |
-| haHbmRowMiss | 21560 |
-| haHbmRowConflict | 18657 |
-| dio3dTransactions | 3030027 |
-| dio3dFlitsIn_REQ | 515094 |
-| dio3dFlitsIn_SNP | 494915 |
-| dio3dFlitsIn_DAT | 4034403 |
-| dio3dCbusyMarks | 3229566 |
-| sllcTransactions | 1510809 |
-| ringHops | 156799240 |
-| topFlitInjections | 5064632 |
+| haHbmRowHit | 697625 |
+| haHbmRowMiss | 20761 |
+| haHbmRowConflict | 18978 |
+| dio3dTransactions | 2327235 |
+| dio3dFlitsIn_REQ | 387349 |
+| dio3dFlitsIn_SNP | 388396 |
+| dio3dFlitsIn_DAT | 3097724 |
+| dio3dCbusyMarks | 2593109 |
+| sllcTransactions | 1144380 |
+| ringHops | 123774329 |
+| topFlitInjections | 5079483 |
 | topFlitEjections | 5081760 |
-| topEjectFailures | 1443340 |
+| topEjectFailures | 184489 |
 | topFlowCtrlBlocks | 0 |
 | topL1SwapEntries | 0 |
 | topL2SwapEntries | 0 |
-| topItagIssued | 9065 |
-| topEtagHits | 32834 |
-| topHighwayValidUtilAvg | 0.1372 |
-| botEjectFailures | 38979 |
+| topItagIssued | 1269 |
+| topEtagHits | 3946 |
+| topHighwayValidUtilAvg | 0.0905 |
+| botEjectFailures | 942851 |
 | botFlowCtrlBlocks | 0 |
-| botHighwayValidUtilAvg | 0.0966 |
+| botHighwayValidUtilAvg | 0.1108 |
 
 ## Seven-Stage Latency Breakdown (ns)
 
 | Stage | Count | Min | P50 | Mean | P95 | P99 | Max |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| e2e_ns | 1018920 | 6.0 | 923.2 | 4139.105 | 11093.6 | 13268.4 | 17430.0 |
-| s1_top_fwd_ns | 1018920 | 2.0 | 601.6 | 3831.839 | 10532.8 | 12441.2 | 14884.0 |
-| s2_coc_fwd_ns | 1012656 | 0.0 | 8.4 | 80.891 | 328.4 | 463.6 | 1934.0 |
+| e2e_ns | 1018920 | 6.8 | 976.0 | 2105.428 | 7258.4 | 9368.4 | 12997.6 |
+| s1_top_fwd_ns | 1018920 | 2.0 | 8.0 | 49.418 | 212.4 | 912.8 | 4227.2 |
+| s2_coc_fwd_ns | 777655 | 0.0 | 3.6 | 25.263 | 162.4 | 263.2 | 3156.8 |
 | s3_3dio_fwd_ns | 1018920 | 3.6 | 3.6 | 3.6 | 3.6 | 3.6 | 3.6 |
-| s4_bot_fwd_ns | 1018920 | 4.45 | 38.91 | 41.414 | 80.34 | 92.75 | 538.61 |
-| s5_ha_mem_ns | 1018920 | 18.9 | 27.25 | 40.093 | 135.67 | 217.95 | 1379.43 |
-| s6_bot_3dio_coc_ret_ns | 1017720 | 11.14 | 61.14 | 76.072 | 181.38 | 361.2 | 2383.84 |
-| s7_top_ret_ns | 1018920 | 2.0 | 13.2 | 66.587 | 224.8 | 1504.4 | 3560.4 |
+| s4_bot_fwd_ns | 1018920 | 4.45 | 39.43 | 44.22 | 83.65 | 160.58 | 711.07 |
+| s5_ha_mem_ns | 1018920 | 18.9 | 30.02 | 71.853 | 365.29 | 666.65 | 2234.56 |
+| s6_bot_3dio_coc_ret_ns | 1017720 | 11.14 | 1077.33 | 2483.69 | 8324.3 | 10154.12 | 12433.68 |
+| s7_top_ret_ns | 1018920 | 2.0 | 11.2 | 24.93 | 107.6 | 311.2 | 1145.6 |
 
 ## Address Routing Sample
 
 | Addr | Die | Sub-Ch | HA ID | Partition | Count |
 | --- | ---: | --- | ---: | ---: | ---: |
-| 0x15000000 | 0 | REQ | 82 | 13 | 12 |
+| 0x15000000 | 1 | REQ | 82 | 13 | 10 |
 | 0x15400000 | 1 | REQ | 135 | 6 | 10 |
-| 0x15800000 | 7 | REQ | 177 | 13 | 12 |
+| 0x15800000 | 1 | REQ | 177 | 13 | 10 |
 | 0x2100000 | 1 | REQ | 42 | 7 | 2 |
 | 0x2103ec0 | 1 | REQ | 183 | 15 | 2 |
 | 0x2103f00 | 1 | REQ | 183 | 15 | 2 |
@@ -391,20 +374,20 @@ Step 5 主对比成功（REPORT 13,889 B，DIFF 30,669 B ≤ 262,144 B）。可�
 | 0x2113ec0 | 1 | REQ | 115 | 3 | 2 |
 
 4. `REPORT_ring_bl00_full.md` 状态
-已生成；event_diff 退出码 1（2514 处分歧），以下为前 40 行。
+已生成；event_diff 退出码 1（2512 处分歧），以下为前 40 行。
 
 # 同机差分诊断报告：bl00_full_win
 
-- 验收状态：FAIL (2514 处事件偏差)
+- 验收状态：FAIL (2512 处事件偏差)
 - 事件规模：内部 708 条 / 外部 2000 条
-- 偏差特征：第 0 拍之前已有 0 条事务完全对齐；首条偏差在第 0 拍的事务 0x70208/REQ（事件 ARRIVE）：外部第 0 拍多出 ARRIVE（第 1 次），内部未触发。
+- 偏差特征：第 0 拍之前已有 0 条事务完全对齐；首条偏差在第 0 拍的事务 0x70208/SNP（事件 ARRIVE）：外部第 0 拍多出 ARRIVE（第 1 次），内部未触发。
 
 ## 一、故障摘要（可直接粘贴给内部弱 agent）
 
 ```text
 探针编号：bl00_full_win
-偏差现象：第 0 拍之前已有 0 条事务完全对齐；首条偏差在第 0 拍的事务 0x70208/REQ（事件 ARRIVE）：外部第 0 拍多出 ARRIVE（第 1 次），内部未触发。
-首条偏差事务：0x70208/REQ / 事件 ARRIVE
+偏差现象：第 0 拍之前已有 0 条事务完全对齐；首条偏差在第 0 拍的事务 0x70208/SNP（事件 ARRIVE）：外部第 0 拍多出 ARRIVE（第 1 次），内部未触发。
+首条偏差事务：0x70208/SNP / 事件 ARRIVE
 涉及节点：内部 NONE / 外部 d7_r5_cs17
 ```
 
@@ -412,18 +395,18 @@ Step 5 主对比成功（REPORT 13,889 B，DIFF 30,669 B ≤ 262,144 B）。可�
 
 | 序号 | 周期(内/外) | 事务 | 事件 | 节点(内/外) | 类型 | eject(内/外) |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | - / 0 | 0x70208/REQ | ARRIVE | NONE / d7_r5_cs17 | EXTRA_IN_EXT | - / 0 |
+| 1 | - / 0 | 0x70208/SNP | ARRIVE | NONE / d7_r5_cs17 | EXTRA_IN_EXT | - / 0 |
 | 2 | 2 / - | 0x70206/RSP | ARRIVE | ManyRing_0_0_7_12Rsp_sub0CS33_highWay / NONE | MISSING_IN_EXT | 0 / - |
-| 3 | - / 2 | 0x70208/REQ | ARRIVE | NONE / d7_r5_cs18 | EXTRA_IN_EXT | - / 0 |
+| 3 | - / 2 | 0x70208/SNP | ARRIVE | NONE / d7_r5_cs18 | EXTRA_IN_EXT | - / 0 |
 | 4 | 4 / - | 0x70206/RSP | ARRIVE | ManyRing_0_0_7_12Rsp_sub0CS34_highWay / NONE | MISSING_IN_EXT | 0 / - |
-| 5 | - / 6 | 0x70208/REQ | ARRIVE | NONE / d7_r5_cs19 | EXTRA_IN_EXT | - / 0 |
-| 6 | - / 10 | 0x70208/REQ | ARRIVE | NONE / d7_r5_cs20 | EXTRA_IN_EXT | - / 0 |
-| 7 | - / 14 | 0x70208/REQ | ARRIVE | NONE / d7_r5_cs21 | EXTRA_IN_EXT | - / 0 |
-| 8 | - / 16 | 0x70208/REQ | ARRIVE | NONE / d7_r5_cs22 | EXTRA_IN_EXT | - / 0 |
-| 9 | - / 21 | 0x70208/REQ | ARRIVE | NONE / d7_r5_cs23 | EXTRA_IN_EXT | - / 0 |
-| 10 | - / 30 | 0x70208/REQ | ARRIVE | NONE / d7_r13_cs27 | EXTRA_IN_EXT | - / 0 |
+| 5 | - / 6 | 0x70208/SNP | ARRIVE | NONE / d7_r5_cs19 | EXTRA_IN_EXT | - / 0 |
+| 6 | - / 10 | 0x70208/SNP | ARRIVE | NONE / d7_r5_cs20 | EXTRA_IN_EXT | - / 0 |
+| 7 | - / 14 | 0x70208/SNP | ARRIVE | NONE / d7_r5_cs21 | EXTRA_IN_EXT | - / 0 |
+| 8 | - / 16 | 0x70208/SNP | ARRIVE | NONE / d7_r5_cs22 | EXTRA_IN_EXT | - / 0 |
+| 9 | - / 21 | 0x70208/SNP | ARRIVE | NONE / d7_r5_cs23 | EXTRA_IN_EXT | - / 0 |
+| 10 | - / 30 | 0x70208/SNP | ARRIVE | NONE / d7_r13_cs27 | EXTRA_IN_EXT | - / 0 |
 
-### 首条偏差事务 0x70208/REQ 的里程碑对比
+### 首条偏差事务 0x70208/SNP 的里程碑对比
 
 | 事件 | 内部周期 | 外部周期 | 差(外-内) |
 | --- | --- | --- | --- |
@@ -437,10 +420,10 @@ Step 5 主对比成功（REPORT 13,889 B，DIFF 30,669 B ≤ 262,144 B）。可�
 5. 待带出文件清单
 | 文件名 | 字节数 | sanitize_check.py 校验结果 |
 | --- | ---: | --- |
-| CONFIG_DIFF.md | 893 | SAFE TO EXPORT |
-| CONFIG_DIFF.json | 38107 | SAFE TO EXPORT |
-| REPORT_bl00_full.md | 13889 | SAFE TO EXPORT |
-| DIFF_bl00_full.json | 30669 | SAFE TO EXPORT |
+| CONFIG_DIFF.md | 479 | SAFE TO EXPORT |
+| CONFIG_DIFF.json | 37158 | SAFE TO EXPORT |
+| REPORT_bl00_full.md | 13878 | SAFE TO EXPORT |
+| DIFF_bl00_full.json | 30734 | SAFE TO EXPORT |
 | REPORT_ring_bl00_full.md | 3166 | SAFE TO EXPORT |
 
-合计 5 个文件，86724 字节，严格小于 900 KB。
+合计 5 个文件，85415 字节，严格小于 900 KB。
