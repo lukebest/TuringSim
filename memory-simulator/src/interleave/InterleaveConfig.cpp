@@ -5,6 +5,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <unordered_map>
 
 namespace memsim {
 
@@ -95,6 +96,65 @@ int msbOf(std::uint64_t v) {
     int b = 0;
     while (v >>= 1) b++;
     return b;
+}
+
+void buildRemotePairedHaIds(InterleaveConfig &c) {
+    if (c.memDieNum != 2 || c.hhaNum <= 0) return;
+    const int perDie = c.hhaNum / 2;
+    if (perDie <= 0) return;
+    static constexpr std::uint32_t kDie7ProxyForDie0Ha[94] = {
+        0x25d, 0x258, 0x257, 0x23c, 0x25b, 0x248, 0x25f, 0x25e, 0x259, 0x25c, 0x256, 0x25a, 0x251, 0x24d,
+        0x252, 0x250, 0x24f, 0x249, 0x253, 0x22b, 0x24c, 0x24a, 0x24e, 0x24b, 0x245, 0x241, 0x244, 0x23e,
+        0x243, 0x230, 0x247, 0x23f, 0x246, 0x23d, 0x240, 0x242, 0x235, 0x234, 0x239, 0x238, 0x236, 0x231,
+        0x23b, 0x23a, 0x233, 0x212, 0x232, 0x237, 0x229, 0x228, 0x227, 0x224, 0x225, 0x22c, 0x22d, 0x22e,
+        0x22f, 0x226, 0x22a, 0x21e, 0x21d, 0x203, 0x21c, 0x219, 0x223, 0x222, 0x21b, 0x221, 0x21a, 0x220,
+        0x218, 0x21f, 0x211, 0x20f, 0x217, 0x20c, 0x214, 0x216, 0x210, 0x215, 0x20e, 0x20d, 0x213, 0x206,
+        0x205, 0x20b, 0x208, 0x200, 0x20a, 0x204, 0x209, 0x201, 0x202, 0x207};
+    const std::vector<std::uint32_t> *proxy = nullptr;
+    std::vector<std::uint32_t> fallbackProxy;
+    if (static_cast<int>(c.die7ProxyForDie0Ha.size()) == perDie) {
+        proxy = &c.die7ProxyForDie0Ha;
+    } else if (c.usePortPartitionMap && c.hhaNum == 188 && c.die7ProxyForDie0Ha.empty()) {
+        fallbackProxy.assign(std::begin(kDie7ProxyForDie0Ha), std::end(kDie7ProxyForDie0Ha));
+        proxy = &fallbackProxy;
+    } else {
+        return;
+    }
+    std::vector<std::uint32_t> ports1;
+    if (static_cast<int>(c.haPortsDie1.size()) == perDie) {
+        ports1 = c.haPortsDie1;
+    } else if (c.usePortPartitionMap && c.hhaNum == 188 && c.haPortsDie1.empty()) {
+        ports1.reserve(94);
+        for (std::uint32_t p = 0x200u; p <= 0x25fu; ++p)
+            if (p != 0x254u && p != 0x255u) ports1.push_back(p);
+    } else {
+        return;
+    }
+    if (c.usePortPartitionMap && c.hhaNum == 188 && c.haToPartition.empty()) {
+        c.haToPartition.resize(188);
+        for (int i = 0; i < 94; ++i) {
+            const int part = static_cast<int>((ports1[static_cast<std::size_t>(i)] - 0x200u) / 6u);
+            c.haToPartition[static_cast<std::size_t>(i)] = part;
+            c.haToPartition[static_cast<std::size_t>(94 + i)] = part;
+        }
+    }
+    std::unordered_map<std::uint32_t, int> portToIdx1;
+    portToIdx1.reserve(static_cast<std::size_t>(perDie));
+    for (int j = 0; j < perDie; ++j) {
+        if (!portToIdx1.emplace(ports1[static_cast<std::size_t>(j)], j).second)
+            throw std::runtime_error("daw table 'ha_ports_die1' has duplicate port");
+    }
+    c.remotePairedHaId.assign(static_cast<std::size_t>(c.hhaNum), -1);
+    for (int i = 0; i < perDie; ++i) {
+        const auto it = portToIdx1.find((*proxy)[static_cast<std::size_t>(i)]);
+        if (it == portToIdx1.end())
+            throw std::runtime_error("daw table 'die7_proxy_for_die0' entry not in ha_ports_die1");
+        const int j = it->second;
+        if (c.remotePairedHaId[static_cast<std::size_t>(perDie + j)] >= 0)
+            throw std::runtime_error("daw table 'die7_proxy_for_die0' is not a bijection");
+        c.remotePairedHaId[static_cast<std::size_t>(i)] = perDie + j;
+        c.remotePairedHaId[static_cast<std::size_t>(perDie + j)] = i;
+    }
 }
 
 void loadHaTables(InterleaveConfig &c, const MemParams &p, const std::string &rawPath) {
@@ -288,6 +348,7 @@ InterleaveConfig InterleaveConfig::from(const MemParams &p, int hhaNum) {
 
     const std::string tblPath = p.str("ha_table_file", "");
     if (!tblPath.empty()) loadHaTables(c, p, tblPath);
+    buildRemotePairedHaIds(c);
     return c;
 }
 

@@ -79,6 +79,7 @@ class DieEngine : public fabric::Clocked {
                ((disabledD2dMask_[ring] >> cs) & 1ull) != 0;
     }
     bool hasPgPartner(std::uint32_t port) const;
+    bool sameVgroupForDetour(std::uint32_t localD2dPort, const fabric::GlobalPortId &dst, int nextDie, int ch) const;
     std::uint32_t detourD2dPort(std::uint32_t srcPort, std::uint32_t origD2dPort, int nextDie, int ch) const;
     std::uint32_t detour3dioPort(std::uint32_t srcPort, std::uint32_t orig3dioPort, const fabric::GlobalPortId &dst,
                                  int nextDie, int ch) const;

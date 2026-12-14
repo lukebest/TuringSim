@@ -163,6 +163,8 @@ def summarize_moon(results_dir: Path, top_n_divs: int = 30) -> dict:
     coc_rx_io: Dict[str, List[Optional[float]]] = {}
     dio_rx: Dict[str, List[Optional[float]]] = {}
     dio_tx: Dict[str, List[Optional[float]]] = {}
+    dio_rx_ret: Dict[str, List[Optional[float]]] = {}
+    dio_tx_ret: Dict[str, List[Optional[float]]] = {}
     ha_rx: Dict[str, List[Optional[float]]] = {}
     ha_tx: Dict[str, List[Optional[float]]] = {}
     up_to_down: Dict[str, str] = {}
@@ -215,9 +217,13 @@ def summarize_moon(results_dir: Path, top_n_divs: int = 30) -> dict:
                     elif st == "DIO3D_RX":
                         if tx != "0":
                             _min_pair_update(dio_rx, tx, t, ch in ("req", "snp"))
+                            if ch in ("dat", "rsp"):
+                                _max_pair_update(dio_rx_ret, tx, t, ch == "dat")
                     elif st == "DIO3D_TX":
                         if tx != "0":
                             _min_pair_update(dio_tx, tx, t, ch in ("req", "snp"))
+                            if ch in ("dat", "rsp"):
+                                _max_pair_update(dio_tx_ret, tx, t, ch == "dat")
                     elif st == "HA_RX":
                         if tx != "0":
                             _min_pair_update(ha_rx, tx, t, ch in ("req", "snp"))
@@ -246,8 +252,11 @@ def summarize_moon(results_dir: Path, top_n_divs: int = 30) -> dict:
         t_dio_tx_f = _pick_pair(dio_tx, net_key)
         t_ha_rx = _pick_pair(ha_rx, net_key)
         t_ha_tx = _pick_pair(ha_tx, net_key)
+        t_dio_rx_b = _pick_pair(dio_rx_ret, net_key)
+        t_dio_tx_b = _pick_pair(dio_tx_ret, net_key)
         t_coc_rx_b = _pick_pair(coc_rx_io, dn_key)
         t_coc_up = coc_tx_up_max.get(tx)
+        t_ret_coc = t_coc_up if t_coc_up is not None else t_coc_rx_b
 
         segs: Dict[str, Optional[float]] = {
             "e2e_ns": e2e,
@@ -256,9 +265,10 @@ def summarize_moon(results_dir: Path, top_n_divs: int = 30) -> dict:
             "s3_3dio_fwd_ns": round(t_dio_tx_f - t_dio_rx_f, 3) if (t_dio_rx_f is not None and t_dio_tx_f is not None) else None,
             "s4_bot_fwd_ns": round(t_ha_rx - t_dio_tx_f, 3) if (t_dio_tx_f is not None and t_ha_rx is not None) else None,
             "s5_ha_mem_ns": round(t_ha_tx - t_ha_rx, 3) if (t_ha_rx is not None and t_ha_tx is not None) else None,
-            "s6_bot_3dio_coc_ret_ns": round(t_coc_up - t_ha_tx, 3) if (t_ha_tx is not None and t_coc_up is not None) else (
-                round(t_coc_rx_b - t_ha_tx, 3) if (t_ha_tx is not None and t_coc_rx_b is not None) else None
-            ),
+            "s6_bot_3dio_coc_ret_ns": round(t_ret_coc - t_ha_tx, 3) if (t_ha_tx is not None and t_ret_coc is not None) else None,
+            "s6a_bot_ret_ns": round(t_dio_rx_b - t_ha_tx, 3) if (t_ha_tx is not None and t_dio_rx_b is not None) else None,
+            "s6b_3dio_ret_ns": round(t_dio_tx_b - t_dio_rx_b, 3) if (t_dio_rx_b is not None and t_dio_tx_b is not None) else None,
+            "s6c_coc_ret_ns": round(t_ret_coc - t_dio_tx_b, 3) if (t_dio_tx_b is not None and t_ret_coc is not None) else None,
             "s7_top_ret_ns": round(t7 - t_coc_up, 3) if t_coc_up is not None else None,
         }
         for k, v in segs.items():
@@ -366,12 +376,21 @@ def summarize_moon(results_dir: Path, top_n_divs: int = 30) -> dict:
         "haHbmRowHit": int(stats.get("haHbmRowHit", 0.0)),
         "haHbmRowMiss": int(stats.get("haHbmRowMiss", 0.0)),
         "haHbmRowConflict": int(stats.get("haHbmRowConflict", 0.0)),
+        "haRxFull": int(stats.get("haRxFull", 0.0)),
+        "haPqFull": int(stats.get("haPqFull", 0.0)),
+        "haTxDatLimitStallCycles": int(stats.get("haTxDatLimitStallCycles", 0.0)),
         "dio3dTransactions": int(stats.get("dio3dTransactions", 0.0)),
         "dio3dFlitsIn_REQ": int(stats.get("dio3dFlitsIn_REQ", 0.0)),
         "dio3dFlitsIn_SNP": int(stats.get("dio3dFlitsIn_SNP", 0.0)),
         "dio3dFlitsIn_DAT": int(stats.get("dio3dFlitsIn_DAT", 0.0)),
         "dio3dCbusyMarks": int(stats.get("dio3dCbusyMarks", 0.0)),
+        "dio3dTxBlockedCycles": int(stats.get("dio3dTxBlockedCycles", 0.0)),
+        "averageDio3dTransitCycles_DAT": round(stats.get("averageDio3dTransitCycles_DAT", 0.0), 3),
+        "maxDio3dTransitCycles_DAT": int(stats.get("maxDio3dTransitCycles_DAT", 0.0)),
         "sllcTransactions": int(stats.get("sllcTransactions", 0.0)),
+        "sllcTxBlockedCycles": int(stats.get("sllcTxBlockedCycles", 0.0)),
+        "averageSllcTransitCycles_DAT": round(stats.get("averageSllcTransitCycles_DAT", 0.0), 3),
+        "maxSllcTransitCycles_DAT": int(stats.get("maxSllcTransitCycles_DAT", 0.0)),
         "ringHops": hop_count,
         "topFlitInjections": _sum_die_stats(top_dies, "FlitInjections"),
         "topFlitEjections": _sum_die_stats(top_dies, "FlitEjections"),
@@ -382,7 +401,13 @@ def summarize_moon(results_dir: Path, top_n_divs: int = 30) -> dict:
         "topItagIssued": _sum_die_stats(top_dies, "ItagIssued"),
         "topEtagHits": _sum_die_stats(top_dies, "EtagHits"),
         "topHighwayValidUtilAvg": _avg_die_stats(top_dies, "HighwayValidUtilization"),
+        "die0_EjectFailures": int(stats.get("die0_EjectFailures", 0.0)),
+        "die7_EjectFailures": int(stats.get("die7_EjectFailures", 0.0)),
         "botEjectFailures": _sum_die_stats(bot_dies, "EjectFailures"),
+        "botDetourFlits": _sum_die_stats(bot_dies, "DetourFlits"),
+        "botL1SwapEntries": _sum_die_stats(bot_dies, "L1SwapEntries"),
+        "botL2SwapEntries": _sum_die_stats(bot_dies, "L2SwapEntries"),
+        "botItagIssued": _sum_die_stats(bot_dies, "ItagIssued"),
         "botFlowCtrlBlocks": _sum_die_stats(bot_dies, "FlowCtrlBlocks"),
         "botHighwayValidUtilAvg": _avg_die_stats(bot_dies, "HighwayValidUtilization"),
     }
@@ -459,7 +484,7 @@ def _extract_tail_metrics(tail: str, out_counter: collections.Counter) -> List[s
     start = 0
     for idx in range(len(lines) - 1, -1, -1):
         low = lines[idx].lower()
-        if low.startswith("current time"):
+        if low.startswith("current time") or "outputpmu" in low:
             start = idx
             break
         if (
@@ -470,7 +495,7 @@ def _extract_tail_metrics(tail: str, out_counter: collections.Counter) -> List[s
         ):
             start = idx
             break
-    block = lines[start:] if (len(lines) - start) <= 200 else lines[-120:]
+    block = lines[start:] if (len(lines) - start) <= 300 else lines[-200:]
     interesting_tokens = (
         "total", "hit", "miss", "coalesce", "bypass", "cbusy", "read", "write",
         "row_hit", "row_miss", "row_conflict", "req", "snp", "rsp", "dat", "flit", "retry", "drop",

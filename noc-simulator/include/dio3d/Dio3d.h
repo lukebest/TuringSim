@@ -7,6 +7,7 @@
 #include "fabric/DieLink.h"
 #include <array>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <unordered_map>
 #include <vector>
@@ -52,6 +53,8 @@ class Dio3d : public fabric::DieLink, public fabric::Clocked {
         dfwLvHist_.fill(0);
         dfwOwedMax_ = 0;
     }
+    using BottomPortSelect = std::function<int(const fabric::Transaction &txn, int numTargets)>;
+    void setBottomPortSelect(BottomPortSelect fn) { bottomPortSelect_ = std::move(fn); }
     std::string detailHeader() const override { return Dio3dPerfCnt::header(); }
     void writeDetail(std::ostream &out) const override;
 
@@ -97,6 +100,7 @@ class Dio3d : public fabric::DieLink, public fabric::Clocked {
     srcfc_dfw::DioMonitor dfwMon_{};
     std::array<std::uint64_t, 4> dfwLvHist_{};
     std::uint32_t dfwOwedMax_ = 0;
+    BottomPortSelect bottomPortSelect_;
 
     void recvChiFlit();
     void sendChiFlit();

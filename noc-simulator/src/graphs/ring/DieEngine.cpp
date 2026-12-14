@@ -270,7 +270,7 @@ fabric::Tick DieEngine::now() const { return fabric.kernel().now(); }
 InFlight &DieEngine::inflight(const fabric::Transaction *t) { return fabric.inflight(t); }
 void DieEngine::retire(const fabric::Transaction *t) { fabric.retire(t); }
 
-std::uint32_t DieEngine::localTarget(std::uint32_t srcPort, const fabric::GlobalPortId &dst, int ch, int &,
+std::uint32_t DieEngine::localTarget(std::uint32_t srcPort, const fabric::GlobalPortId &dst, int ch, int &rrCounter,
                                      std::uint64_t addr) const {
     if (dst.die == def.id) {
         if (!mr.device(dst.port))
@@ -383,10 +383,55 @@ std::uint32_t DieEngine::localTarget(std::uint32_t srcPort, const fabric::Global
             }
         }
         if (!cands.empty()) {
-            const std::uint32_t h = dst.port * 3u + static_cast<std::uint32_t>(dst.die) * 5u +
-                                    srcPort * 7u + static_cast<std::uint32_t>(ch);
-            best = cands[h % cands.size()];
-            bestCost = cost(best);
+            // Composite highway+SLLC weighting across distinct V-rings: when a V-ring pair has
+            // unequal live SLLC counts (e.g. 1:2 on PG pairs), blend 1:1 highway capacity with
+            // w0:w1 SLLC eject capacity -> (w + 1), yielding 2:3 (40%/60%), while keeping
+            // strict 1:1 alternating across 2:2 non-PG pairs and nearest SLLC per ring.
+            struct RingRep {
+                int ring;
+                int cst;
+                std::uint32_t port;
+                const Bridge *br;
+                int weight;
+            };
+            std::vector<RingRep> buckets;
+            for (const Bridge *g : cands) {
+                const int ringId = g->dev.legs.empty() ? -1 : g->dev.legs[0][ch].ring;
+                const int cst = cost(g);
+                auto it = std::find_if(buckets.begin(), buckets.end(),
+                                       [ringId](const RingRep &r) { return r.ring == ringId; });
+                if (it == buckets.end()) {
+                    buckets.push_back({ringId, cst, g->dev.portId, g, 1});
+                } else {
+                    it->weight++;
+                    if (cst < it->cst || (cst == it->cst && g->dev.portId < it->port)) {
+                        it->cst = cst;
+                        it->port = g->dev.portId;
+                        it->br = g;
+                    }
+                }
+            }
+            std::sort(buckets.begin(), buckets.end(),
+                      [](const RingRep &a, const RingRep &b) { return a.ring < b.ring; });
+            int minW = buckets[0].weight, maxW = buckets[0].weight;
+            for (const auto &b : buckets) {
+                minW = std::min(minW, b.weight);
+                maxW = std::max(maxW, b.weight);
+            }
+            if (buckets.size() > 1 && minW != maxW) {
+                for (auto &b : buckets) b.weight++;
+                maxW++;
+            }
+            std::vector<std::size_t> sched;
+            sched.reserve(cands.size() + buckets.size());
+            for (int layer = 0; layer < maxW; layer++)
+                for (std::size_t i = 0; i < buckets.size(); i++)
+                    if (layer < buckets[i].weight) sched.push_back(i);
+            const std::size_t slot = static_cast<std::size_t>(rrCounter) % sched.size();
+            rrCounter = static_cast<int>((slot + 1) % sched.size());
+            const RingRep &chosen = buckets[sched[slot]];
+            best = chosen.br;
+            bestCost = chosen.cst;
         }
     } else if (fabric.gatewaySelect() == GatewaySelect::Interleave) {
         const std::size_t n = linkOrder.size();
@@ -450,6 +495,45 @@ bool DieEngine::hasPgPartner(std::uint32_t port) const {
     for (std::uint32_t member : mr.groups.at(git->second))
         if (member != port && disabledD2dPorts_.count(member)) return true;
     return false;
+}
+
+bool DieEngine::sameVgroupForDetour(std::uint32_t localD2dPort, const fabric::GlobalPortId &dst,
+                                    int nextDie, int ch) const {
+    const Bridge *d2dGw = bridge(localD2dPort);
+    if (!d2dGw || !d2dGw->gateway()) return true;
+    const fabric::DieLink *lnk = &d2dGw->gateway()->link();
+    int peerVring = -1;
+    for (const Bridge *pg : fabric.gateways(nextDie, def.id)) {
+        if (pg->gateway() && &pg->gateway()->link() == lnk && !pg->dev.legs.empty()) {
+            peerVring = pg->dev.legs[0][ch].ring;
+            break;
+        }
+    }
+    if (peerVring < 12 || peerVring >= 28) return true;
+    const bool peerRightHalf = (peerVring >= 20);
+    int dstVring = -1;
+    if (dst.die == nextDie) {
+        if (const DeviceAttach *dstDev = fabric.die(nextDie).mr.device(dst.port))
+            if (!dstDev->legs.empty()) dstVring = dstDev->legs[0][ch].ring;
+    } else if (const LinkGateway *io = fabric.ioGateway(dst)) {
+        for (const Bridge *g : fabric.gateways(nextDie, dst.die)) {
+            if (g->gateway() && &g->gateway()->link() == &io->link() && !g->dev.legs.empty()) {
+                const int r = g->dev.legs[0][ch].ring;
+                if (r >= 12 && r < 28) {
+                    dstVring = r;
+                    break;
+                }
+            }
+        }
+    } else if (fabric.topology().die(dst.die).topDie) {
+        // Direct top-die target without COC IO gateway: Group B (4..6, 11..13) sits on
+        // the right V-ring half (20..27) and Group A (1..3, 8..10) on the left half (12..19).
+        const int pos = dst.die >= 8 ? (dst.die - 8) : (dst.die - 1);
+        const bool rightHalf = pos >= 3;
+        return rightHalf == peerRightHalf;
+    }
+    if (dstVring < 12 || dstVring >= 28) return true;
+    return (dstVring >= 20) == peerRightHalf;
 }
 
 std::uint32_t DieEngine::detourD2dPort(std::uint32_t srcPort, std::uint32_t origD2dPort, int nextDie, int ch) const {

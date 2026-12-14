@@ -52,6 +52,7 @@ class InterleaveConfig {
     std::vector<std::uint32_t> haPortsDie0;
     std::vector<std::uint32_t> haPortsDie1;
     std::vector<std::uint32_t> die7ProxyForDie0Ha;
+    std::vector<int> remotePairedHaId;
 
     // Derived from hhaNum (TDaw.cpp:1764-1780): nWays = odd factor, the rest
     // symmetric bits; window low part sizeLsb = sizeMsb - ceil(log2 nWays) + 1.

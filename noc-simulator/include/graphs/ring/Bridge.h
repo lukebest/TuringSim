@@ -83,6 +83,8 @@ class Bridge : public fabric::NocPort {
     std::array<std::array<int, kMaxSub>, fabric::kChannelCount> pendingRxCredits_{};
     // WRR accumulators for PG D2D SLLC detour (0=ha2ha, 1=ha2top, 2=3dio).
     std::array<std::array<std::array<int, 3>, kMaxSub>, fabric::kChannelCount> detourAcc_{};
+    // Per-(channel, sub) round-robin cursor across V-ring D2D SLLC groups.
+    std::array<std::array<int, kMaxSub>, fabric::kChannelCount> d2dRr_{};
     std::array<std::deque<fabric::TxnPtr>, fabric::kChannelCount> ready_;
     std::array<std::deque<fabric::TxnPtr>, fabric::kChannelCount> toLink_;
     LinkGateway *gateway_ = nullptr;

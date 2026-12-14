@@ -395,6 +395,22 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
                 return false;
             }
         });
+        for (const auto &lnk : mrf->links()) {
+            if (auto *dio = dynamic_cast<dio3d::Dio3d *>(lnk.get())) {
+                dio->setBottomPortSelect([intlv](const fabric::Transaction &txn, int numTargets) -> int {
+                    if (numTargets <= 1) return 0;
+                    if (txn.channel == fabric::Channel::REQ || txn.channel == fabric::Channel::SNP) {
+                        if (txn.addr == 0) return -1;
+                        try {
+                            return intlv->daw(txn.addr, txn.src.die).ioPortId % numTargets;
+                        } catch (const std::out_of_range &) {
+                            return -1;
+                        }
+                    }
+                    return static_cast<int>(txn.subChannel) % numTargets;
+                });
+            }
+        }
     } else {
         mrf->setTopLinkSelect({});
     }

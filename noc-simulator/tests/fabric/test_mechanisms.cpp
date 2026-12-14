@@ -360,14 +360,18 @@ TEST(mech_special_routing_and_special_route) {
 }
 
 TEST(mech_vdetour_pg_partner) {
-    // On dv200_12top/system.cfg, die0 D2D 0x00 is PG, so its partner 0x01 (ring 12)
-    // triggers PG V-detour (~22% ha2ha WRR) onto adjacent ring 14 (0x04/0x05) via H-ring 8/9.
+    // On dv200_12top/system.cfg, die0 D2D 0x00 is PG, so only its partner 0x01 (ring 12)
+    // triggers PG V-detour (`hasPgPartner`) onto adjacent ring 14 via H8/H9, with composite
+    // 2:3 weighted V-ring RR (40% on PG ring 12 0x01, 60% on twin ring 13 0x02/0x03):
+    // - ha2ha (pct=22): no sameVgroup gate -> 40 flits on 0x01 -> floor(40*22/100) = 8 detoured flits.
+    // - ha2top (pct=44): gated on sameVgroup (peer V-ring 26/27 right half matches Group B top11, not Group A top8).
     auto topo = ring::MultiDieTopology::load(ft::dataDir() + "/dv200_12top/system.cfg");
     CHECK(topo->detour.enabled[0]);
     CHECK_EQ(topo->detour.ha2haPct[0], 22);
+    CHECK_EQ(topo->detour.ha2topPct[0], 44);
     CHECK_EQ(topo->detour.vringDetour3dioMap.at(0x101u), 0x103u);
 
-    auto runDetour = [&](bool enableDetour) {
+    auto runDetour = [&](bool enableDetour, int dstDie, std::uint32_t preferDstPort) {
         ring::Mechanisms m = ring::Mechanisms::none();
         m.detour = enableDetour;
         ring::MultiRingFabric fab(topo, m);
@@ -380,30 +384,30 @@ TEST(mech_vdetour_pg_partner) {
             void onReceive(TxnPtr, Tick) override { got++; }
             bool busy() const override { return pendingSends() > 0; }
         };
-        // Find an HA on die0 ring 12 (same ring as PG D2D 0x00 / live partner 0x01)
-        // and an HA on die7 ring 27 (same ring as D2D 0x1f paired with die0 0x01).
         NocPort *srcPort = nullptr;
         NocPort *dstPort = nullptr;
         const ring::MultiRing &bmr = *topo->die(0).mr;
-        std::vector<NocPort *> d0HAs, d7HAs;
         for (NocPort *p : fab.portsWithRole(Role::Memory)) {
+            if (p->info().id.die != 0) continue;
             const auto *d = bmr.device(p->info().id.port);
-            if (!d || d->legs.empty()) continue;
-            const int r = d->legs[0][0].ring;
-            if (p->info().id.die == 0 && r == 12) d0HAs.push_back(p);
-            if (p->info().id.die == 7 && r == 26) d7HAs.push_back(p);
+            if (d && !d->legs.empty() && d->legs[0][0].ring == 12) {
+                srcPort = p;
+                break;
+            }
         }
-        // Pick a (src, dst) pair whose Hash gateway hits cands[0] = D2D 0x01 (PG partner 0x00).
-        for (NocPort *s : d0HAs) {
-            for (NocPort *d : d7HAs) {
-                const std::uint32_t h = d->info().id.port * 3u + 7u * 5u + s->info().id.port * 7u;
-                if (h % 3u == 0u) {
-                    srcPort = s;
-                    dstPort = d;
+        for (NocPort *p : fab.ports()) {
+            if (p->info().id.die != dstDie) continue;
+            if (preferDstPort != 0 && p->info().id.port == preferDstPort) {
+                dstPort = p;
+                break;
+            }
+            if (preferDstPort == 0 && p->info().role == Role::Memory) {
+                const auto *d = topo->die(dstDie).mr->device(p->info().id.port);
+                if (d && !d->legs.empty() && d->legs[0][0].ring == 26) {
+                    dstPort = p;
                     break;
                 }
             }
-            if (srcPort) break;
         }
         CHECK(srcPort && dstPort);
         auto &sender = nodes.add<Probe>("sender");
@@ -426,9 +430,17 @@ TEST(mech_vdetour_pg_partner) {
         return st;
     };
 
-    Stats on = runDetour(true);
-    Stats off = runDetour(false);
-    // 100 ha2ha REQ flits with pct=22 -> exactly 22 detoured flits on die0!
-    CHECK_EQ(on.get("die0_DetourFlits"), 22.0);
+    Stats on = runDetour(true, 7, 0);
+    Stats off = runDetour(false, 7, 0);
+    // 100 ha2ha REQ flits with 2:3 V-ring RR -> 40 on PG partner 0x01 (pct=22) -> 8 detoured flits on die0.
+    CHECK_EQ(on.get("die0_DetourFlits"), 8.0);
     CHECK_EQ(off.get("die0_DetourFlits"), 0.0);
+
+    // ha2top sameVgroup gating: peer V-ring 26/27 is in the right Vgroup (20..27).
+    // top11 COC_IO 0x50 hits peer 3DIO on V-ring 26/27 (same Vgroup) -> 40 on 0x01 * pct=44 -> 17 detoured flits;
+    // top8 COC_IO 0x50 hits peer 3DIO on V-ring 12/13 (opposite Vgroup) -> 0 detoured flits.
+    Stats topSame = runDetour(true, 11, 0x50u);
+    Stats topOpp = runDetour(true, 8, 0x50u);
+    CHECK_EQ(topSame.get("die0_DetourFlits"), 17.0);
+    CHECK_EQ(topOpp.get("die0_DetourFlits"), 0.0);
 }

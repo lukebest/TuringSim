@@ -329,27 +329,40 @@ int Dio3d::portSelect(int in, const LinkFlit &f) {
         if (ports_[o]->peer->costTo(dst, ch) >= 0) cand.push_back(o);
     ASSERT(!cand.empty(), "3DIO " << name_ << ": no port reaches " << dst.str());
     const int n = static_cast<int>(cand.size());
-    int pick;
+    int pick = cand[0];
     if (cfg_.tgtPortSelect == PortSelect::Interleave) {
-        // Prefer the bottom-die port with the fewest ring-bridge hops (cost tier
-        // = floor(cost / 500): 0-hop VRing < 1-hop HRing < 2-hop VRing), falling
-        // back to deterministic interleaving across equal-tier candidates.
-        int bestTier = std::numeric_limits<int>::max();
-        std::vector<int> bestCand;
-        for (int o : cand) {
-            const double cst = ports_[o]->peer->costTo(dst, ch);
-            const int tier = static_cast<int>(cst / 500.0);
-            if (tier < bestTier) {
-                bestTier = tier;
-                bestCand.clear();
-                bestCand.push_back(o);
-            } else if (tier == bestTier) {
-                bestCand.push_back(o);
+        bool selected = false;
+        if (side(in) == Top && bottomPortSelect_) {
+            const int idx = bottomPortSelect_(*f.txn, static_cast<int>(t.size()));
+            if (idx >= 0 && idx < static_cast<int>(t.size())) {
+                const int o = t[static_cast<std::size_t>(idx)];
+                if (ports_[o]->peer->costTo(dst, ch) >= 0) {
+                    pick = o;
+                    selected = true;
+                }
             }
         }
-        const std::vector<int> &pool = bestCand.empty() ? cand : bestCand;
-        pick = pool[(dst.port + 7u * static_cast<std::uint32_t>(dst.die)) %
-                    static_cast<std::uint32_t>(pool.size())];
+        if (!selected) {
+            // Prefer the bottom-die port with the fewest ring-bridge hops (cost tier
+            // = floor(cost / 500): 0-hop VRing < 1-hop HRing < 2-hop VRing), falling
+            // back to deterministic interleaving across equal-tier candidates.
+            int bestTier = std::numeric_limits<int>::max();
+            std::vector<int> bestCand;
+            for (int o : cand) {
+                const double cst = ports_[o]->peer->costTo(dst, ch);
+                const int tier = static_cast<int>(cst / 500.0);
+                if (tier < bestTier) {
+                    bestTier = tier;
+                    bestCand.clear();
+                    bestCand.push_back(o);
+                } else if (tier == bestTier) {
+                    bestCand.push_back(o);
+                }
+            }
+            const std::vector<int> &pool = bestCand.empty() ? cand : bestCand;
+            pick = pool[(dst.port + 7u * static_cast<std::uint32_t>(dst.die)) %
+                        static_cast<std::uint32_t>(pool.size())];
+        }
     } else {
         int &rr = p.rrSel[fabric::idx(ch)];
         int best = -1, bestK = 0;

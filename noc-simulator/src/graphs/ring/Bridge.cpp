@@ -126,24 +126,26 @@ bool Bridge::startNext(int ch, int sub, std::int64_t) {
     }
     Active &a = active_[ch][sub];
     a.useDetour = false;
-    int rr = 0;
-    a.localPort = die_.localTarget(dev.portId, t->dst, ch, rr, t->addr);
+    a.localPort = die_.localTarget(dev.portId, t->dst, ch, d2dRr_[ch][sub], t->addr);
     const DetourConfig &dcfg = die_.fabric.topology().detour;
     if (die_.mech.detour && !die_.def.topDie && dcfg.enabled[ch]) {
         const bool crossing = t->dst.die != die_.def.id;
         if (crossing && die_.mr.kindOf(a.localPort) == DeviceKind::D2D && die_.hasPgPartner(a.localPort)) {
+            const int nextDie = die_.fabric.topology().nextHop(die_.def.id, t->dst.die);
             int cat = -1;
             int pct = 0;
+            bool vgroupOk = true;
             if (dev.deviceKind == DeviceKind::HA) {
                 const bool dstTop = die_.fabric.topology().die(t->dst.die).topDie;
                 cat = dstTop ? 1 : 0;
                 pct = dstTop ? dcfg.ha2topPct[ch] : dcfg.ha2haPct[ch];
+                if (dstTop) vgroupOk = die_.sameVgroupForDetour(a.localPort, t->dst, nextDie, ch);
             } else if (dev.deviceKind == DeviceKind::IO3D) {
                 cat = 2;
                 pct = dcfg.io3dPct[ch];
+                vgroupOk = die_.sameVgroupForDetour(a.localPort, t->dst, nextDie, ch);
             }
-            if (cat >= 0 && pct > 0) {
-                const int nextDie = die_.fabric.topology().nextHop(die_.def.id, t->dst.die);
+            if (cat >= 0 && pct > 0 && vgroupOk) {
                 const std::uint32_t dp = die_.detourD2dPort(dev.portId, a.localPort, nextDie, ch);
                 if (dp != a.localPort) {
                     int &acc = detourAcc_[ch][sub][cat];

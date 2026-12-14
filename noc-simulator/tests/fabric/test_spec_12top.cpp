@@ -154,27 +154,29 @@ TEST(spec_12top_partition_selects_3dio) {
         member = d.ioPortId;
         return true;
     });
-    std::uint64_t addr = 0;
-    for (std::uint64_t i = 0; i < 8192; ++i) {
+    std::uint64_t addrD0 = 0, addrD7 = 0, addr25d = 0;
+    for (std::uint64_t i = 0; i < 65536; ++i) {
         const std::uint64_t a = 0x90C0000000ULL + i * 512ULL;
-        if (intlv->daw(a).partitionId == 4) {
-            addr = a;
-            break;
-        }
+        const auto d = intlv->daw(a);
+        if (d.partitionId == 4 && d.haId < 94 && addrD0 == 0) addrD0 = a;
+        if (d.partitionId == 4 && d.haId >= 94 && addrD7 == 0) addrD7 = a;
+        if (d.haId == 185 && addr25d == 0) addr25d = a;
+        if (addrD0 && addrD7 && addr25d) break;
     }
-    CHECK(addr != 0);
+    CHECK(addrD0 != 0 && addrD7 != 0 && addr25d != 0);
     const GlobalPortId ha{0, 0x200};
-    auto chosen = [&](int die) {
+    auto chosen = [&](int die, std::uint64_t a) {
         int rr = 0;
-        const std::uint32_t port = fab.die(die).localTarget(0x0, ha, idx(Channel::REQ), rr, addr);
+        const std::uint32_t port = fab.die(die).localTarget(0x0, ha, idx(Channel::REQ), rr, a);
         const ring::Bridge *b = fab.die(die).bridge(port);
         CHECK(b && b->gateway());
         return std::make_pair(port, b->gateway()->link().name());
     };
-    const auto d1 = chosen(1);
-    const auto d4 = chosen(4);
-    const auto d8 = chosen(8);
-    const auto d11 = chosen(11);
+    const auto d1 = chosen(1, addrD0);
+    const auto d4 = chosen(4, addrD0);
+    const auto d8 = chosen(8, addrD7);
+    const auto d11 = chosen(11, addrD7);
+    const auto d1Rem = chosen(1, addr25d);
     CHECK_EQ(d1.first, 0x45u);
     CHECK_EQ(d1.second, std::string("3dio2"));
     CHECK_EQ(d4.first, 0x42u);
@@ -183,4 +185,6 @@ TEST(spec_12top_partition_selects_3dio) {
     CHECK_EQ(d8.second, std::string("3dio50"));
     CHECK_EQ(d11.first, 0x42u);
     CHECK_EQ(d11.second, std::string("3dio73"));
+    CHECK_EQ(d1Rem.first, 0x41u);
+    CHECK_EQ(d1Rem.second, std::string("3dio0"));
 }

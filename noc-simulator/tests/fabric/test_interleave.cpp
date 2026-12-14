@@ -434,18 +434,21 @@ TEST(intlv_top_die_3dio_group) {
         CHECK_EQ(parts[static_cast<std::size_t>(i)], partOf(die0[static_cast<std::size_t>(i)]));
         CHECK_EQ(parts[static_cast<std::size_t>(94 + i)], partOf(die1[static_cast<std::size_t>(i)]));
     }
-    std::uint64_t a4 = 0, a8 = 0;
-    for (std::uint64_t i = 0; i < 8192 && (a4 == 0 || a8 == 0); ++i) {
+    std::uint64_t a4_d0 = 0, a4_d7 = 0, a8_d0 = 0, a_p15_d7_25d = 0, a_p0_d0_200 = 0;
+    for (std::uint64_t i = 0; i < 65536; ++i) {
         const std::uint64_t a = 0x90C0000000ULL + i * 512ULL;
-        const int p = I.daw(a).partitionId;
-        if (p == 4 && a4 == 0) a4 = a;
-        if (p == 8 && a8 == 0) a8 = a;
+        const DawResult d = I.daw(a);
+        if (d.partitionId == 4 && d.haId < 94 && a4_d0 == 0) a4_d0 = a;
+        if (d.partitionId == 4 && d.haId >= 94 && a4_d7 == 0) a4_d7 = a;
+        if (d.partitionId == 8 && d.haId < 94 && a8_d0 == 0) a8_d0 = a;
+        if (d.haId == 185 && a_p15_d7_25d == 0) a_p15_d7_25d = a; // die7 0x7025d -> paired die0 0x200 (p0)
+        if (d.haId == 0 && a_p0_d0_200 == 0) a_p0_d0_200 = a;    // die0 0x200 -> paired die7 0x7025d (p15)
+        if (a4_d0 && a4_d7 && a8_d0 && a_p15_d7_25d && a_p0_d0_200) break;
     }
-    CHECK(a4 != 0);
-    CHECK(a8 != 0);
-    // Doc example 1: partition 4. Die 1 local 2 / port 1; die 4 local 1 / port 0.
-    const DawResult g1 = I.daw(a4, 1);
-    const DawResult g4 = I.daw(a4, 4);
+    CHECK(a4_d0 != 0 && a4_d7 != 0 && a8_d0 != 0 && a_p15_d7_25d != 0 && a_p0_d0_200 != 0);
+    // Doc example 1: same-domain partition 4. Group A local 2 / port 1; Group B local 1 / port 0.
+    const DawResult g1 = I.daw(a4_d0, 1);
+    const DawResult g4 = I.daw(a4_d0, 4);
     CHECK_EQ(g1.partitionId, 4);
     CHECK_EQ(g1.haId, g4.haId);
     CHECK_EQ(g1.cobSuperPipeId, 2);
@@ -457,13 +460,39 @@ TEST(intlv_top_die_3dio_group) {
     CHECK_EQ((g1.cobLocalPipeId >> 1) & 1, g1.ioPortId);
     CHECK_EQ((g4.cobLocalPipeId >> 1) & 1, g4.ioPortId);
     CHECK_EQ(g1.cobLocalPipeId & 1, g4.cobLocalPipeId & 1);
-    CHECK_EQ(I.daw(a4).cobSuperPipeId, g1.cobSuperPipeId);
-    CHECK_EQ(I.daw(a4, 8).ioPortId, g1.ioPortId);
-    CHECK_EQ(I.daw(a4, 11).cobSuperPipeId, g4.cobSuperPipeId);
-    CHECK_EQ(I.daw(a4, 11).ioPortId, g4.ioPortId);
+    CHECK_EQ(I.daw(a4_d0).cobSuperPipeId, g1.cobSuperPipeId);
+    CHECK_EQ(I.daw(a4_d7, 8).cobSuperPipeId, g1.cobSuperPipeId);
+    CHECK_EQ(I.daw(a4_d7, 8).ioPortId, g1.ioPortId);
+    CHECK_EQ(I.daw(a4_d7, 11).cobSuperPipeId, g4.cobSuperPipeId);
+    CHECK_EQ(I.daw(a4_d7, 11).ioPortId, g4.ioPortId);
+    // Cross-domain hha_home_remote_map_list remapping (doc §2.4): 0x7025d (haId=185) <-> 0x200 (haId=0).
+    const DawResult r1 = I.daw(a_p15_d7_25d, 1);
+    const DawResult r4 = I.daw(a_p15_d7_25d, 4);
+    CHECK_EQ(r1.haId, 185);
+    CHECK_EQ(r1.partitionId, 0);
+    CHECK_EQ(r1.cobSuperPipeId, 0);
+    CHECK_EQ(r1.ioPortId, 1);
+    CHECK_EQ(r1.cobRingPortIdx, 1);
+    CHECK_EQ(r4.haId, 185);
+    CHECK_EQ(r4.partitionId, 0);
+    CHECK_EQ(r4.cobSuperPipeId, 3);
+    CHECK_EQ(r4.ioPortId, 0);
+    CHECK_EQ(r4.cobRingPortIdx, 6);
+    const DawResult r8 = I.daw(a_p0_d0_200, 8);
+    const DawResult r11 = I.daw(a_p0_d0_200, 11);
+    CHECK_EQ(r8.haId, 0);
+    CHECK_EQ(r8.partitionId, 15);
+    CHECK_EQ(r8.cobSuperPipeId, 4);
+    CHECK_EQ(r8.ioPortId, 0);
+    CHECK_EQ(r8.cobRingPortIdx, 8);
+    CHECK_EQ(r11.haId, 0);
+    CHECK_EQ(r11.partitionId, 15);
+    CHECK_EQ(r11.cobSuperPipeId, 7);
+    CHECK_EQ(r11.ioPortId, 1);
+    CHECK_EQ(r11.cobRingPortIdx, 15);
     // Doc example 2: partition 8 reuses local 0 on group A with the port bit flipped.
-    const DawResult h1 = I.daw(a8, 1);
-    const DawResult h4 = I.daw(a8, 4);
+    const DawResult h1 = I.daw(a8_d0, 1);
+    const DawResult h4 = I.daw(a8_d0, 4);
     CHECK_EQ(h1.partitionId, 8);
     CHECK_EQ(h1.cobSuperPipeId, 0);
     CHECK_EQ(h1.ioPortId, 0);
