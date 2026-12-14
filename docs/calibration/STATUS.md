@@ -225,3 +225,60 @@ NoC Ring 已替换对齐内部 `bufferless-ring-noc`（commit `7d7f386`）与 De
 3. **对照敏感度（外部已测量）**：
    - `stimBypassBiu=off`：`e2e_mean = 542.634 ns`（`cocReadsOut=178`，与 `on` 差 `-1.2%`）。
    - `stimIncludeSys=on`：`2,280` 笔全部排空（`e2e_mean = 416.146 ns`，`cocReadsOut=276`，`dio3dFlitsIn_SNP=60`，`haTagHit=258`，`haTagMiss=18`）。
+
+---
+
+## Phase 1 & Phase 2（bl00 全量 SoC 对齐 · Round 1–7 收敛归档）
+
+### Phase 1 · 静态参数对齐（`cfg_audit.py`）
+
+- **状态**：**7/7 模块静态配置已对齐**（证据：`out_calib_bl00/CONFIG_DIFF.md`、`out_calib_bl00/CONFIG_DIFF.json`）。
+- **结论**：DAW、COC、3DIO、SLLC、HHA、L2Buffer、HBM 共 7 个模块功能配置差异数为 **0**（仅非功能日志开关 `hbm.STATE_LOG`: MoonSim `0` vs Internal `1`）。
+
+### Phase 2 · Round 1–7 根因修复记录
+
+1. **Top Ring DAT 饥饿/锁死修复** + **CalibTrace 7 阶段观测与全量 `bl00`（1,018,920 笔请求）闭环**。
+2. **COC 速率限制与通道分流**：对齐每通道 REQ/SNP 速率限制器、`daw(addr, routeDie).ioPortId & 1` 子通道划分、每 pipe 96 项 `LockTable`。
+3. **跨底层 Die 路由重映射与 3DIO 端口选择**：对齐 DAW `remotePairedHaId` 3DIO 重映射及 ESL 精确 `Dio3d::portSelect()`，全量 `92,790/92,790` 地址通道完全一致（0 错配），`dio3dTxBlockedCycles = 0`。
+4. **底层 D2D SLLC 拥塞/重排修复**：对齐底层 D2D SLLC `2:3` 加权 V-ring RR、`hasPgPartner` 与 `sameVgroupForDetour`。
+5. **Round 7（commit `dd10c30`）：无死锁 Local Proxy HA L2 缓存 + `haProxy=auto`**：
+   - 将 Class-1 incoming D2D 请求与 Class-0 本地/proxy 请求队列、锁表及 miss buffer 彻底隔离，消除跨 die 互锁。
+   - Proxy HA 读命中直接从本地 L2 返回（零 SLLC 流量）；Proxy 读 miss 经 SLLC 向远端 Home HA 取回后由远端 DMT 直发 COC（`RespSepData` 回 Proxy 填 L2 并 `CompAck`），自阶段 10x 读全数命中本地 L2，底环回程拥塞降低 **98.6%**。
+
+### Phase 2 · Round 7 全量 `bl00`（1,018,920 笔请求）双侧收敛总表
+
+证据：`out_calib_bl00/REPORT_bl00_full.md`、`out_calib_bl00/DIFF_bl00_full.json`、`docs/calibration/output.md`。
+
+| 维度 / 指标 | Round 6 | Round 7 (MoonSim) | 内部 ESL | 误差 (R7 vs ESL) |
+| --- | ---: | ---: | ---: | ---: |
+| 整例仿真时长 (`simulatedNs`) | `21,662.8 ns` | `15,788.732 ns` | `~15,602–15,800 ns` | `+1.20%` / `-0.07%` |
+| 端到端延迟 (`e2e_ns` mean / p50 / p95) | `2,916 / 1,683 / 9,336 ns` | `209.224 / 159.6 / 606.4 ns` | 稳态 `[8–14 us]` `151.3–153.5 ns` | — |
+| 底环回程 (`s6a_bot_ret_ns` mean / p95) | `2,710.5 / 9,100.4 ns` | `38.072 / 66.45 ns` | `s6a_local=33.57` / `s6a_remote=132.51` | `-98.6%` 消除拥塞 |
+| COC 下发 (`REQ / SNP / total`) | `1,015,826` | `507,775 / 507,614 / 1,015,389` | `507,779 / 507,851 / 1,015,630` | `-0.024%` |
+| COC / 3DIO `DAT` Flits | — | `4,056,813` | `4,057,102` | `-0.007%` |
+| 3DIO 通道检查 / 总 Flits / 阻塞 | `92,790` / `0` | `92,790/92,790` / `~5,998k` / `0` | `92,790` / `5,998,540` / `0` | 100% / `-0.009%` / 0 |
+| HA 总读请求 (`haReadsIn`) | `1,016,541` | `1,060,298` | `1,062,069` | `-0.17%` |
+| L2 填行 (`haL2bWrBytes / 256`) | — | `92,480.8` | `92,482.0` (`739,856 / 8`) | `-0.0014%` |
+| L2 命中读出 (`haL2bRdBytes / 256`) | — | `921,730.5` | `921,733.6` (`7,373,869 / 8`) | `-0.0003%` |
+| HBM 读命令 (`haHbmRdReqs`) | `92,190` | `92,197` | `92,201` (`READ`) | `-0.004%` |
+| SLLC `REQ / SNP / DAT` Flits | `245k+ / 245k+ / 1.96M+` | `23,383 / 23,374 / 185,009` | `23,216 / 23,220 / 184,364` | `+0.35%..+0.72%` |
+| SLLC 阻塞 / 底环 L2 Swap / 弹出失败 | `249,123 / 3,181 / 1,061,153` | `0 / 0 / 22,014` | `~0` / — / — | 阻塞归零 / `-97.9%` |
+
+### Phase 2 遗留观察项（转入 Phase 3 多 workload 验证后针对性校准）
+
+1. **HBM 页策略（Open-Page vs Close-Page）**：ESL `hbmc` 显示 `Active_cnt = Row_miss = Read_with_AP = 92,185`（Close-Page 带 Auto-Precharge），MoonSim 当前为 Open-Page（`RowMiss+RowConflict=39,643`, `RowHit=697,739`）。
+2. **SLLC `RSP` 计数与穿行延迟**：MoonSim `sllcFlitsIn_RSP = 92,866` vs ESL `56,678`；SLLC 穿行周期 MoonSim `19.2 / 24.6` vs ESL `32.7 / 33.9`。
+3. **写路径与驱逐/回写压测**：`bl00` 仅含 `1,200` 笔 64B 写，需通过写密集与 clean-evict / dirty-writeback 用例补齐验证。
+
+## Phase 3 · 跨 Workload 泛化验证矩阵（进行中）
+
+先双跑采集内部 ESL 与当前 MoonSim 基线（不改模拟器/硬件配置），再根据各用例暴露的差异逐项收敛，并补充负向测试验证退化检出能力。
+
+| 用例 | 类别 / 压力焦点 | 优先级 | 状态 | 证据 |
+| --- | --- | --- | --- | --- |
+| `ll17` | HBM 读密集（冷 miss / 页策略 / DMC 带宽） | P0 | 待双跑基线 | — |
+| `d07` | L2 写密集（COC 写合并 / L2 写入 / merge buffer） | P0 | 待双跑基线 | — |
+| `e06` | HBM 写密集（脏行回写 / HBM 写排水 / SLLC 写转发） | P0 | 待双跑基线 | — |
+| `g01` | 混合读写 L2 命中（读写并发 / Proxy 写失效） | P1 | 待双跑基线 | — |
+| `af01` | Miss-alloc with clean-evict（Tag 替换 / L2 容量行为） | P1 | 待双跑基线 | — |
+| `af02` / `af03` | Miss-alloc with clean-evict 补充回归 | P2（可选） | 待双跑基线 | — |

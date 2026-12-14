@@ -1066,6 +1066,136 @@ class TestSocCalibToolchain(unittest.TestCase):
                 errs, _ = sanitize_check.audit_file(out / fname)
                 self.assertEqual(errs, [], f"{fname} failed sanitize: {errs}")
 
+    def test_soc_calib_diff_phase3_writes_exit_cycle_hbmc_rank_and_summary(self):
+        import soc_calib_diff
+        import sanitize_check
+        with tempfile.TemporaryDirectory() as d:
+            dp = Path(d)
+            moon = dp / "moon"
+            esl = dp / "esl_logs"
+            out = dp / "out"
+            (moon / "trace").mkdir(parents=True)
+            (esl / "HBMCLog").mkdir(parents=True)
+            (esl / "L2Log").mkdir(parents=True)
+
+            (moon / "statistics_w").write_text(
+                "simulatedNs 10120.5\ndrained 1\ninFlightAtEnd 0\nleakedFlits 0\n"
+                "stimInjected 4\nstimResponses 4\n"
+                "cocReadsIn 1\ncocReadsOut 1\ncocWritesIn 3\ncocWritesOut 2\n"
+                "haReadsIn 1\nhaWritesIn 2\nhaEvictions 1\nhaDirtyWritebacks 1\n"
+                "haL2bRdBytes 256\nhaL2bWrBytes 512\n"
+                "haHbmRdReqs 1\nhaHbmWrReqs 2\nhaHbmAct 3\nhaHbmPre 3\nhaHbmRd 8\nhaHbmWr 16\n"
+                "haHbmRowHit 18\nhaHbmRowMiss 3\nhaHbmRowConflict 0\n"
+                "sllcFlitsIn_DAT 8\nsllcTxBlockedCycles 0\ndio3dTxBlockedCycles 0\n",
+                encoding="utf-8",
+            )
+            (moon / "trace/calib_events.csv").write_text(
+                "time_ns,stage,die,mod_id,tx_id,down_id,ch,op,addr,bytes,aux\n"
+                "10.00,STIM_INJ,1,0,10,0,req,2,0x90c0000000,256,0\n"
+                "20.00,HA_RX,0,5,10,0,req,2,0x90c0000000,256,0\n"
+                "80.00,HA_TX,0,5,10,0,rsp,1029,0x90c0000000,256,0\n"
+                "95.00,STIM_DONE,1,0,10,0,rsp,1029,0x90c0000000,256,0\n",
+                encoding="utf-8",
+            )
+            stim = dp / "stim_e06.csv"
+            stim.write_text(
+                "#cycle(ring),node(chip.die.ring.cs),type(0=rd;1=wr),addr,size(B),axiid\n"
+                "100,0.1.0.4,0,0x90c0000000,256,1\n"
+                "110,0.1.0.4,1,0x90c0000100,256,2\n"
+                "120,0.1.0.4,1,0x90c0000200,256,3\n"
+                "130,0.1.0.4,1,0x90c0000300,256,4294967295\n",
+                encoding="utf-8",
+            )
+            bank_lines = [f"Bank{i}_FuncPbr : {100 + i}" for i in range(40)]
+            (esl / "HBMCLog/HBMC_0.txt").write_text(
+                "================================================================================\n"
+                "==================== HBMC END ====================\n"
+                + "\n".join(bank_lines) + "\n"
+                + "Active_cnt : 3 | Read_cnt : 8 | Write_cnt : 16 | Read_with_AP : 1\n"
+                + "Row_hit : 18 | Row_miss : 3 | Total_access : 3 | total_ddrc_average_latency : 112.5\n",
+                encoding="utf-8",
+            )
+            (esl / "L2Log/L2_0.txt").write_text(
+                "Current Time: 25000\n"
+                "Total Rx ha dat cnt: 16\n"
+                "Total Tx noc dat cnt: 8\n",
+                encoding="utf-8",
+            )
+
+            rc = soc_calib_diff.main([
+                "--case", "e06",
+                "--skip-ring-debug", "--skip-ha-debug",
+                "--esl-exit-cycle", "25000",
+                "--stim-csv", str(stim),
+                "--moon", str(moon),
+                "--esl-logs", str(esl),
+                "--out-dir", str(out),
+            ])
+            self.assertEqual(rc, 0)
+            diff = json.loads((out / "DIFF_e06.json").read_text(encoding="utf-8"))
+            self.assertEqual(diff["timing_pair"]["esl_exit_cycle"], 25000)
+            self.assertEqual(diff["timing_pair"]["esl_simulated_ns"], 10000.0)
+            self.assertEqual(diff["stim_summary"]["rows"], 4)
+            self.assertEqual(diff["stim_summary"]["rd_rows"], 1)
+            self.assertEqual(diff["stim_summary"]["wr_rows"], 3)
+            self.assertEqual(diff["stim_summary"]["sys_rows"], 1)
+            self.assertEqual(diff["moon"]["counters"]["cocWritesIn"], 3)
+            self.assertEqual(diff["moon"]["counters"]["cocWritesOut"], 2)
+            self.assertEqual(diff["moon"]["counters"]["haDirtyWritebacks"], 1)
+            self.assertEqual(diff["moon"]["counters"]["haHbmWrReqs"], 2)
+            self.assertEqual(diff["moon"]["counters"]["haHbmAct"], 3)
+
+            rep_md = (out / "REPORT_e06.md").read_text(encoding="utf-8")
+            for must_have in ("Active_cnt", "Write_cnt", "Total_access", "total_ddrc_average_latency"):
+                self.assertIn(must_have, rep_md)
+
+            rc_sum = soc_calib_diff.main([
+                "--case", "phase3",
+                "--summarize-dir", str(out),
+                "--out-dir", str(out),
+            ])
+            self.assertEqual(rc_sum, 0)
+            sum_md = (out / "SUMMARY_phase3.md").read_text(encoding="utf-8")
+            self.assertIn("| e06 |", sum_md)
+            self.assertIn("25000 (10000.0)", sum_md)
+            for fname in ("DIFF_e06.json", "REPORT_e06.md", "SUMMARY_phase3.md"):
+                errs, _ = sanitize_check.audit_file(out / fname)
+                self.assertEqual(errs, [], f"{fname} failed sanitize: {errs}")
+
+    def test_phase3_negative_write_and_hbm_latency_regression(self):
+        import soc_calib_diff
+        with tempfile.TemporaryDirectory() as d:
+            dp = Path(d)
+            ref = {
+                "counters": {"haHbmRdReqs": 100, "haHbmWrReqs": 100, "haEvictions": 20},
+                "stages": {
+                    "e2e_ns": {"count": 100, "mean": 200.0, "p95": 350.0},
+                    "s5_ha_mem_ns": {"count": 100, "mean": 120.0, "p95": 240.0},
+                },
+                "routing": {},
+            }
+            ext = {
+                "counters": {"haHbmRdReqs": 100, "haHbmWrReqs": 100, "haEvictions": 20},
+                "stages": {
+                    "e2e_ns": {"count": 100, "mean": 205.0, "p95": 355.0},
+                    "s5_ha_mem_ns": {"count": 100, "mean": 150.0, "p95": 290.0},
+                },
+                "routing": {},
+            }
+            (dp / "ref.json").write_text(json.dumps(ref), encoding="utf-8")
+            (dp / "ext.json").write_text(json.dumps(ext), encoding="utf-8")
+            rc = soc_calib_diff.main([
+                "--case", "neg_p3",
+                "--ref-summary", str(dp / "ref.json"),
+                "--ext-summary", str(dp / "ext.json"),
+                "--tol-pct", "5.0",
+                "--out-dir", str(dp / "out"),
+            ])
+            self.assertEqual(rc, 1)
+            diff = json.loads((dp / "out/DIFF_neg_p3.json").read_text(encoding="utf-8"))
+            self.assertFalse(diff["passed"])
+            self.assertEqual(diff["first_divergent_stage"], "s5_ha_mem_ns")
+
 
 if __name__ == "__main__":
     unittest.main()

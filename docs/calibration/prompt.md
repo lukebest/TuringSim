@@ -1,158 +1,154 @@
-你是内部环境中的校准执行助手（第 7 轮：Proxy HA L2 缓存对齐 + haProxy=auto + Bottom-Die X-Ray 诊断），只负责严格按以下步骤执行已同步的代码和工具脚本、生成脱敏校准报告并做合规自检。禁止自由发挥、禁止改写工具逻辑、禁止猜测缺失信息。
+你是内部环境中的校准执行助手（Phase 3 多场景基线扫测：`ll17` HBM 读、`d07` L2 写、`e06` HBM 写、`g01` 混合读写、`af01` 驱逐），只负责严格按以下步骤执行已同步的代码和工具脚本、生成脱敏校准报告并做合规自检。禁止自由发挥、禁止改写工具逻辑、禁止猜测缺失信息。
 
 【绝对红线（违反任意一条立即停止）】
 1. 严禁读取、复制、总结、引用或输出任何内部 ESL 源码（包括但不限于 .cpp/.cc/.h/.hpp/.py 代码片段、函数名、类名、变量逻辑、注释）。
 2. 严禁修改任何内部 ESL 源码；严禁修改 MoonSim 源码。
 3. 严禁把原始日志、绝对路径、用户名、主机名、内部目录树写入任何待带出的文件或汇报文本。
 4. 所有准备带出的文件必须通过 sanitize_check.py 校验并看到 "[SAFE TO EXPORT]"，且总大小严格小于 900 KB。
-5. 本机双跑**不使用** `docs/calibration/AicReqStimulus_bl00.csv`（该样本仅用于外部仓库单测）；必须使用内部全量运行生成的 `$OUT_DIR/esl_AicReqStimulus_bl00_full.csv`。
-6. 若某一步报错，停止执行后续依赖步骤，仅按文末【汇报模板】如实填报退出码与脱敏后的错误原因。
+5. 本机双跑仅使用内部全量运行生成的 `$OUT_DIR/esl_AicReqStimulus_<case>.csv`；严禁把原始 CSV、`*_meta.txt` 或原始日志放进 `$EXPORT_DIR`。
+6. 在多用例循环中启用单用例故障隔离（不要用 `set -e` 中断后续用例）；若某个公共初始化步骤（Step 1）失败，立即停止并按【汇报模板】填报。
 
-【环境路径（由操作者确认）】
+【环境路径与默认用例列表（由操作者确认）】
 - MOONSIM_ROOT=~/TuringSim/
 - ESL_DIR=~/NPU_model/esl/TOP/top_Davinci/export_dv200_12top_2bot
-- OUT_DIR="$MOONSIM_ROOT/out_calib_bl00"
+- OUT_DIR="$MOONSIM_ROOT/out_calib_phase3"
+- CASES="${CASES:-ll17 d07 e06 g01 af01}"
 
 【执行步骤（按顺序逐条执行，不要跳步）】
 
-Step 1：检查第 7 轮同步代码并**强制重编** MoonSim simulator
+Step 1：检查 Phase 3 同步脚本与工具，确认 MoonSim simulator 与 ESL 环境就绪
 执行：
   cd "$MOONSIM_ROOT"
+  test -x scripts/calibration/run_microbench.sh
+  grep -q -- '--esl-exit-cycle' noc-simulator/tools/soc_calib_diff.py
+  grep -q -- '--summarize-dir' noc-simulator/tools/soc_calib_diff.py
+  grep -q 'haHbmWrReqs' noc-simulator/tools/soc_calib_diff.py
   grep -q 'haProxy=auto' noc-simulator/experiments/calibration_stim_bl00/config.txt
-  grep -q 'p_proxy_l2_cache_en' memory-simulator/src/homeagent/HaConfig.cpp
-  grep -q 'proxyDispatchRead' memory-simulator/src/homeagent/HomeAgent.cpp
-  grep -q 'calibGlobTx' noc-simulator/src/sllc/SllcLink.cpp
-  grep -q 's6a_local_ns' noc-simulator/tools/soc_calib_diff.py
   cmake -S noc-simulator -B noc-simulator/build -DCMAKE_BUILD_TYPE=Release
   cmake --build noc-simulator/build -j --target simulator
   test -x noc-simulator/build/simulator
   test -x "$ESL_DIR/sim"
-  CASE_DIR="$(ls -d "$ESL_DIR"/microbench_all/mbtest_bl00_* 2>/dev/null | head -1)"
-  test -n "$CASE_DIR" && test -f "$CASE_DIR/sq_top.toml"
+  CASES="${CASES:-ll17 d07 e06 g01 af01}"
+  for c in $CASES; do
+    d="$(ls -d "$ESL_DIR"/microbench_all/mbtest_"${c}"_* "$ESL_DIR"/microbench_all/*_"${c}"_* "$ESL_DIR"/microbench_all/*"${c}"* 2>/dev/null | head -1)"
+    if [ -n "$d" ] && [ -f "$d/sq_top.toml" ]; then
+      echo "case=$c found=yes"
+    else
+      echo "case=$c found=no"
+    fi
+  done
   mkdir -p "$OUT_DIR"
   df -h "$ESL_DIR" "$OUT_DIR"
-要求：全部退出码为 0（必须重新编译 `simulator`，因为 C++ 源码有更新；`df` 仅汇报 `Avail` 数值，禁止输出挂载路径/设备名）。
+要求：工具/编译检查退出码为 0；汇报每个用例的 `found=yes|no` 与 `df` 的 `Avail` 数值（禁止输出挂载路径/设备名或具体 case 目录路径）。
 
-Step 2：运行最新静态配置参数审计
+Step 2：逐个运行 5 个 Phase 3 用例的双侧全量基线与配对差分
 执行：
   cd "$MOONSIM_ROOT"
-  python3 noc-simulator/tools/cfg_audit.py \
-    --esl-dir "$ESL_DIR" \
-    --moon-repo "$MOONSIM_ROOT" \
-    --out-dir "$OUT_DIR"
-  python3 noc-simulator/tools/sanitize_check.py "$OUT_DIR/CONFIG_DIFF.md" "$OUT_DIR/CONFIG_DIFF.json"
-要求：两条命令均退出码 0，且看到 `[SAFE TO EXPORT]`。
-
-Step 3：复用全量 ESL bl00 产物（若缺失再以 CYCLES=0 重跑）
-执行：
-  cd "$MOONSIM_ROOT"
-  REUSE_FULL=0
-  if [ -s "$OUT_DIR/esl_AicReqStimulus_bl00_full.csv" ] && \
-     [ "$(wc -l < "$OUT_DIR/esl_AicReqStimulus_bl00_full.csv")" -gt 500000 ] && \
-     [ -d "$OUT_DIR/esl_full/logs" ] && \
-     [ -n "$(find -L "$OUT_DIR/esl_full/logs" -type f -size +0 2>/dev/null | head -1)" ]; then
-    REUSE_FULL=1
-  fi
-  echo "reuse_full=$REUSE_FULL"
-  if [ "$REUSE_FULL" -eq 0 ]; then
-    [ -f "$ESL_DIR/run_bl00.sh" ] || cp "$MOONSIM_ROOT/scripts/calibration/run_bl00.sh" "$ESL_DIR/run_bl00.sh"
-    chmod +x "$ESL_DIR/run_bl00.sh"
-    CYCLES=0 QUIET_LOGS=0 TIMEOUT_SEC=3600 OUT="$OUT_DIR/esl_AicReqStimulus_bl00_full.csv" \
-      "$ESL_DIR/run_bl00.sh"
-    rm -rf "$OUT_DIR/esl_full/logs" && mkdir -p "$OUT_DIR/esl_full/logs"
-    if [ -d "$ESL_DIR/log/RingLog" ]; then
-      find "$ESL_DIR/log/RingLog" -maxdepth 1 -type f -name '*_Debug.txt' -size +0 -print0 | \
-        while IFS= read -r -d '' f; do
-          base="$(basename "$f")"
-          ln -sf "$f" "$OUT_DIR/esl_full/logs/${base%_Debug.txt}_debug.txt"
-        done
+  CASES="${CASES:-ll17 d07 e06 g01 af01}"
+  cp "$MOONSIM_ROOT/scripts/calibration/run_microbench.sh" "$ESL_DIR/run_microbench.sh"
+  chmod +x "$ESL_DIR/run_microbench.sh"
+  for c in $CASES; do
+    CASE_DIR="$(ls -d "$ESL_DIR"/microbench_all/mbtest_"${c}"_* "$ESL_DIR"/microbench_all/*_"${c}"_* "$ESL_DIR"/microbench_all/*"${c}"* 2>/dev/null | head -1)"
+    if [ -z "$CASE_DIR" ] || [ ! -f "$CASE_DIR/sq_top.toml" ]; then
+      echo "CASE_STATUS case=$c found=no esl_rc=SKIP moon_rc=SKIP diff_rc=SKIP"
+      continue
     fi
-    for sub in HALog CoalesceLog 3DioLog L2Log HBMCLog SllcLog RingLog/perf; do
-      [ -d "$ESL_DIR/log/$sub" ] || continue
-      dest="$OUT_DIR/esl_full/logs/${sub//\//_}"
-      mkdir -p "$dest"
-      find "$ESL_DIR/log/$sub" -maxdepth 2 -type f -size +0 ! -name 'AicReqStimulus.csv*' -print0 | \
-        while IFS= read -r -d '' f; do
-          ln -sf "$f" "$dest/$(basename "$f")"
-        done
-    done
-  fi
-  wc -l "$OUT_DIR/esl_AicReqStimulus_bl00_full.csv"
-要求：退出码为 0，全量 CSV 行数大于 500,000（如复用上轮产物则应在数秒内完成）。
 
-Step 4：用修复后的 MoonSim 重跑全量 ESL bl00 激励
-执行：
-  cd "$MOONSIM_ROOT"
-  rm -rf "$OUT_DIR/moon_full" && mkdir -p "$OUT_DIR/moon_full"
-  sed "s|^CoreProtocol stim=[^ ]*|CoreProtocol stim=$OUT_DIR/esl_AicReqStimulus_bl00_full.csv|; s|calibTrace=on|stimIncludeSys=on calibTrace=on detail=1|; s|maxNs=[0-9]*|maxNs=100000|" \
-    noc-simulator/experiments/calibration_stim_bl00/config.txt > "$OUT_DIR/config_bl00_full.txt"
-  STIM_SYS="on"
-  if ! ( cd noc-simulator/experiments/calibration_stim_bl00 && \
-         "$MOONSIM_ROOT/noc-simulator/build/simulator" \
-           --config "$OUT_DIR/config_bl00_full.txt" \
-           --data "$MOONSIM_ROOT/noc-simulator/experiments/calibration_stim_bl00" \
-           --results-dir "$OUT_DIR/moon_full" ); then
-    STIM_SYS="off"
-    rm -rf "$OUT_DIR/moon_full" && mkdir -p "$OUT_DIR/moon_full"
-    sed "s|stimIncludeSys=on|stimIncludeSys=off|" "$OUT_DIR/config_bl00_full.txt" > "$OUT_DIR/config_bl00_full_fallback.txt"
+    # 2a. ESL 全量运行（复用已有完整激励与轻量日志；否则新跑并拷贝轻量日志，避免下一用例清空 $ESL_DIR/log）
+    REUSE=0
+    ESL_CSV="$OUT_DIR/esl_AicReqStimulus_${c}.csv"
+    ESL_LOGS="$OUT_DIR/esl_${c}_logs"
+    ESL_META="$OUT_DIR/esl_${c}_meta.txt"
+    if [ -s "$ESL_CSV" ] && [ "$(wc -l < "$ESL_CSV")" -gt 10 ] && \
+       [ -d "$ESL_LOGS" ] && [ -n "$(find "$ESL_LOGS" -type f -size +0 2>/dev/null | head -1)" ]; then
+      REUSE=1
+      ESL_RC=0
+    else
+      CASE="$c" CYCLES=0 QUIET_LOGS=0 TIMEOUT_SEC=3600 \
+        OUT="$ESL_CSV" META_OUT="$ESL_META" "$ESL_DIR/run_microbench.sh"
+      ESL_RC=$?
+      rm -rf "$ESL_LOGS" && mkdir -p "$ESL_LOGS"
+      for sub in CoalesceLog 3DioLog L2Log HBMCLog SllcLog RingLog/perf; do
+        [ -d "$ESL_DIR/log/$sub" ] || continue
+        dest="$ESL_LOGS/${sub//\//_}"
+        mkdir -p "$dest"
+        find "$ESL_DIR/log/$sub" -maxdepth 2 -type f -size +0 ! -name 'AicReqStimulus.csv*' -exec cp -f {} "$dest/" \;
+      done
+    fi
+
+    if [ "$ESL_RC" -ne 0 ] || [ ! -s "$ESL_CSV" ]; then
+      echo "CASE_STATUS case=$c reuse=$REUSE esl_rc=$ESL_RC moon_rc=SKIP diff_rc=SKIP"
+      continue
+    fi
+
+    # 2b. MoonSim 激励重放（关闭 calibTrace 之外的 detail 大表以控耗时；如 stimIncludeSys=on 失败则回退 off）
+    rm -rf "$OUT_DIR/moon_${c}" && mkdir -p "$OUT_DIR/moon_${c}"
+    sed "s|^CoreProtocol stim=[^ ]*|CoreProtocol stim=$ESL_CSV|; s|calibTrace=on|stimIncludeSys=on calibTrace=on|; s|maxNs=[0-9]*|maxNs=500000|" \
+      noc-simulator/experiments/calibration_stim_bl00/config.txt > "$OUT_DIR/config_${c}.txt"
+    STIM_SYS="on"
     ( cd noc-simulator/experiments/calibration_stim_bl00 && \
-      "$MOONSIM_ROOT/noc-simulator/build/simulator" \
-        --config "$OUT_DIR/config_bl00_full_fallback.txt" \
+      timeout 1800 "$MOONSIM_ROOT/noc-simulator/build/simulator" \
+        --config "$OUT_DIR/config_${c}.txt" \
         --data "$MOONSIM_ROOT/noc-simulator/experiments/calibration_stim_bl00" \
-        --results-dir "$OUT_DIR/moon_full" )
-  fi
-  echo "stimIncludeSys=$STIM_SYS"
-要求：退出码为 0，`$OUT_DIR/moon_full` 下生成 `statistics_*` 和 `trace/calib_events.csv`。
-
-Step 5：运行极速版多层 SoC 对比（复用第 3 轮 HA 缓存 + 流式早窗 Ring 逐 flit 对比）
-执行：
-  cd "$MOONSIM_ROOT"
-  if [ -s "$OUT_DIR/DIFF_bl00_full.json" ] && [ ! -s "$OUT_DIR/DIFF_bl00_r3_cache.json" ]; then
-    cp "$OUT_DIR/DIFF_bl00_full.json" "$OUT_DIR/DIFF_bl00_r3_cache.json"
-  fi
-  CACHE_FLAG=""
-  if [ -s "$OUT_DIR/DIFF_bl00_r3_cache.json" ]; then
-    CACHE_FLAG="--esl-from-diff $OUT_DIR/DIFF_bl00_r3_cache.json"
-  fi
-  python3 noc-simulator/tools/soc_calib_diff.py \
-    --case bl00_full \
-    --skip-ring-debug \
-    --skip-ha-debug \
-    $CACHE_FLAG \
-    --moon "$OUT_DIR/moon_full" \
-    --esl-logs "$OUT_DIR/esl_full/logs" \
-    --out-dir "$OUT_DIR"
-
-  TRACE_DIR="$OUT_DIR/moon_full/trace"
-  [ -d "$TRACE_DIR" ] || TRACE_DIR="$OUT_DIR/moon_full"
-  if ls "$OUT_DIR/esl_full/logs"/*_debug.txt >/dev/null 2>&1; then
-    python3 noc-simulator/tools/flit_to_canonical.py \
-      --trace-dir "$TRACE_DIR" --scope ring --window-ns 750:3200 --out "$OUT_DIR/moon_full_win.csv" || true
-    python3 noc-simulator/tools/esl_shim.py \
-      --in "$OUT_DIR/esl_full/logs" --map docs/calibration/esl_flit_map.json \
-      --time-window 1898:8000 --out "$OUT_DIR/esl_full_win.csv" || true
-    if [ -s "$OUT_DIR/moon_full_win.csv" ] && [ -s "$OUT_DIR/esl_full_win.csv" ]; then
-      python3 noc-simulator/tools/event_diff.py \
-        --probe bl00_full_win --ref "$OUT_DIR/esl_full_win.csv" --ext "$OUT_DIR/moon_full_win.csv" \
-        --key addr --align first --tol 0 --limit 2000 \
-        --only-tx-file "$OUT_DIR/esl_AicReqStimulus_bl00_full.csv" --tx-col 5 \
-        --out "$OUT_DIR/REPORT_ring_bl00_full.md" || true
+        --results-dir "$OUT_DIR/moon_${c}" )
+    MOON_RC=$?
+    if [ "$MOON_RC" -ne 0 ]; then
+      STIM_SYS="off"
+      rm -rf "$OUT_DIR/moon_${c}" && mkdir -p "$OUT_DIR/moon_${c}"
+      sed "s|stimIncludeSys=on|stimIncludeSys=off|" "$OUT_DIR/config_${c}.txt" > "$OUT_DIR/config_${c}_fallback.txt"
+      ( cd noc-simulator/experiments/calibration_stim_bl00 && \
+        timeout 1800 "$MOONSIM_ROOT/noc-simulator/build/simulator" \
+          --config "$OUT_DIR/config_${c}_fallback.txt" \
+          --data "$MOONSIM_ROOT/noc-simulator/experiments/calibration_stim_bl00" \
+          --results-dir "$OUT_DIR/moon_${c}" )
+      MOON_RC=$?
     fi
-  fi
-要求：主命令 `soc_calib_diff.py` 退出码必须为 0，`DIFF_bl00_full.json` 必须 `<= 262144 B` 且与 `REPORT_bl00_full.md` 一并生成。
 
-Step 6：打包带出目录并通过脱敏门禁
+    if [ "$MOON_RC" -ne 0 ]; then
+      echo "CASE_STATUS case=$c reuse=$REUSE stim_sys=$STIM_SYS esl_rc=$ESL_RC moon_rc=$MOON_RC diff_rc=SKIP"
+      continue
+    fi
+
+    # 2c. 配对差分（跳过 multi-GB HALog/RingDebug 扫描，保留全量模块统计、HBMC 聚合与 HHA/L2/SLLC 汇总）
+    EXIT_CYC=0
+    if [ -s "$ESL_META" ]; then
+      EXIT_CYC="$(grep -m1 '^exit_cycle=' "$ESL_META" | cut -d= -f2)"
+      EXIT_CYC="${EXIT_CYC:-0}"
+    fi
+    python3 noc-simulator/tools/soc_calib_diff.py \
+      --case "$c" \
+      --skip-ring-debug \
+      --skip-ha-debug \
+      --esl-exit-cycle "$EXIT_CYC" \
+      --stim-csv "$ESL_CSV" \
+      --moon "$OUT_DIR/moon_${c}" \
+      --esl-logs "$ESL_LOGS" \
+      --out-dir "$OUT_DIR"
+    DIFF_RC=$?
+    echo "CASE_STATUS case=$c reuse=$REUSE stim_sys=$STIM_SYS exit_cycle=$EXIT_CYC esl_rc=$ESL_RC moon_rc=$MOON_RC diff_rc=$DIFF_RC"
+  done
+要求：每个用例独立完成 `esl -> moon -> diff`，单个用例失败不中断后续用例；记录全部 `CASE_STATUS` 行（禁止输出 CSV 原始行）。
+
+Step 3：生成 Phase 3 跨用例脱敏总览表
 执行：
   cd "$MOONSIM_ROOT"
+  python3 noc-simulator/tools/soc_calib_diff.py \
+    --case phase3 \
+    --summarize-dir "$OUT_DIR" \
+    --out-dir "$OUT_DIR"
+要求：退出码为 0，生成 `$OUT_DIR/SUMMARY_phase3.md`。
+
+Step 4：打包带出目录并通过脱敏门禁
+执行：
+  cd "$MOONSIM_ROOT"
+  CASES="${CASES:-ll17 d07 e06 g01 af01}"
   EXPORT_DIR="$OUT_DIR/export_ready"
   rm -rf "$EXPORT_DIR" && mkdir -p "$EXPORT_DIR"
-  for f in \
-    CONFIG_DIFF.md \
-    CONFIG_DIFF.json \
-    REPORT_bl00_full.md \
-    DIFF_bl00_full.json \
-    REPORT_ring_bl00_full.md; do
-    [ -f "$OUT_DIR/$f" ] && cp "$OUT_DIR/$f" "$EXPORT_DIR/$f"
+  [ -f "$OUT_DIR/SUMMARY_phase3.md" ] && cp "$OUT_DIR/SUMMARY_phase3.md" "$EXPORT_DIR/SUMMARY_phase3.md"
+  for c in $CASES; do
+    for f in "REPORT_${c}.md" "DIFF_${c}.json"; do
+      [ -f "$OUT_DIR/$f" ] && cp "$OUT_DIR/$f" "$EXPORT_DIR/$f"
+    done
   done
   for f in "$EXPORT_DIR"/*; do
     [ -f "$f" ] || continue
@@ -163,21 +159,25 @@ Step 6：打包带出目录并通过脱敏门禁
   done
   python3 noc-simulator/tools/sanitize_check.py "$EXPORT_DIR"/*
   du -sb "$EXPORT_DIR"/*
-  echo "=== CONFIG_DIFF.md ==="
-  cat "$EXPORT_DIR/CONFIG_DIFF.md"
-  echo "=== REPORT_bl00_full.md ==="
-  cat "$EXPORT_DIR/REPORT_bl00_full.md"
-  if [ -f "$EXPORT_DIR/REPORT_ring_bl00_full.md" ]; then
-    echo "=== REPORT_ring_bl00_full.md (head 40) ==="
-    head -n 40 "$EXPORT_DIR/REPORT_ring_bl00_full.md"
-  fi
+  echo "=== SUMMARY_phase3.md ==="
+  cat "$EXPORT_DIR/SUMMARY_phase3.md"
+  for c in $CASES; do
+    if [ -f "$EXPORT_DIR/REPORT_${c}.md" ]; then
+      echo "=== REPORT_${c}.md (key sections) ==="
+      awk '
+        /^## Cross-Simulator Counters/ || /^## ESL Text Perf Tail Sums/ || /^## Summary Counters/ || /^## Seven-Stage Latency Breakdown/ || /^## Time-Bucketed Latency/ { keep=1 }
+        /^## ESL Log Schemas/ || /^## Top 10 Slowest/ || /^## Address Routing Sample/ { keep=0 }
+        keep { print }
+      ' "$EXPORT_DIR/REPORT_${c}.md"
+    fi
+  done
 要求：
-- 严禁把任何全量/窗口 CSV 原始文件或原始日志放进 `$EXPORT_DIR`。
-- 必须看到 `[SAFE TO EXPORT]` 且总大小严格小于 900 KB。
+- 严禁把任何 CSV 原始文件、`esl_*_meta.txt` 或原始日志放进 `$EXPORT_DIR`。
+- 必须看到 `[SAFE TO EXPORT]` 且所有待带出文件总大小严格小于 900 KB。
 
-【最终汇报模板（严格按以下结构输出；确认已通过 sanitize_check.py 后再贴出第 2、3、4 节正文）】
-1. 执行状态：Step 1 ~ Step 6 各自退出码（含 `reuse_full`、`stimIncludeSys`、`df` Avail 数值）
-2. `CONFIG_DIFF.md` 完整内容（直接原样粘贴 Step 6 打印的已通过脱敏检查的正文）
-3. `REPORT_bl00_full.md` 完整内容（直接原样粘贴 Step 6 打印的已通过脱敏检查的正文）
-4. `REPORT_ring_bl00_full.md` 状态（若生成，粘贴前 40 行脱敏汇总表；若未生成，报退出码与 1 句话原因）
+【最终汇报模板（严格按以下结构输出；确认已通过 sanitize_check.py 后再贴出第 3、4 节正文）】
+1. 执行状态：Step 1 ~ Step 4 各自退出码（含 `df` Avail 数值与各用例 `found=yes|no`）
+2. 逐用例 `CASE_STATUS` 清单（直接贴 Step 2 打印的所有 `CASE_STATUS ...` 行）
+3. `SUMMARY_phase3.md` 完整内容（直接原样粘贴 Step 4 打印的已通过脱敏检查的正文）
+4. 各用例关键摘要正文（直接原样粘贴 Step 4 打印的每个 `=== REPORT_<case>.md (key sections) ===` 正文）
 5. 待带出文件清单：文件名、字节数、`sanitize_check.py` 校验结果

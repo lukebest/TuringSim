@@ -471,6 +471,12 @@ def summarize_moon(results_dir: Path, top_n_divs: int = 30) -> dict:
         "stimResponses": int(stats.get("stimResponses", 0.0)),
         "cocReadsIn": int(stats.get("cocReadsIn", 0.0)),
         "cocReadsOut": int(stats.get("cocReadsOut", 0.0)),
+        "cocWritesIn": int(stats.get("cocWritesIn", 0.0)),
+        "cocWritesOut": int(stats.get("cocWritesOut", 0.0)),
+        "cocReadBytesIn": int(stats.get("cocReadBytesIn", 0.0)),
+        "cocWriteBytesIn": int(stats.get("cocWriteBytesIn", 0.0)),
+        "cocAvgReadResidencyNs": round(stats.get("cocAvgReadResidencyNs", 0.0), 3),
+        "cocAvgWriteResidencyNs": round(stats.get("cocAvgWriteResidencyNs", 0.0), 3),
         "cocCoalesceSucc": int(stats.get("cocCoalesceSucc", 0.0)),
         "cocCoalesceFail": int(stats.get("cocCoalesceFail", 0.0)),
         "cocSchdBufFull": int(stats.get("cocSchdBufFull", 0.0)),
@@ -486,15 +492,34 @@ def summarize_moon(results_dir: Path, top_n_divs: int = 30) -> dict:
         "haTagHit": int(stats.get("haTagHit", 0.0)),
         "haTagMiss": int(stats.get("haTagMiss", 0.0)),
         "haEvictions": int(stats.get("haEvictions", 0.0)),
+        "haDirtyWritebacks": int(stats.get("haDirtyWritebacks", 0.0)),
         "haL2bRdBytes": int(stats.get("haL2bRdBytes", 0.0)),
         "haL2bWrBytes": int(stats.get("haL2bWrBytes", 0.0)),
+        "haDmcRdBytes": int(stats.get("haDmcRdBytes", 0.0)),
+        "haDmcWrBytes": int(stats.get("haDmcWrBytes", 0.0)),
         "haHbmRdReqs": int(stats.get("haHbmRdReqs", 0.0)),
+        "haHbmWrReqs": int(stats.get("haHbmWrReqs", 0.0)),
+        "haHbmRdBytes": int(stats.get("haHbmRdBytes", 0.0)),
+        "haHbmWrBytes": int(stats.get("haHbmWrBytes", 0.0)),
         "haHbmRowHit": int(stats.get("haHbmRowHit", 0.0)),
         "haHbmRowMiss": int(stats.get("haHbmRowMiss", 0.0)),
         "haHbmRowConflict": int(stats.get("haHbmRowConflict", 0.0)),
+        "haHbmAct": int(stats.get("haHbmAct", 0.0)),
+        "haHbmPre": int(stats.get("haHbmPre", 0.0)),
+        "haHbmRd": int(stats.get("haHbmRd", 0.0)),
+        "haHbmWr": int(stats.get("haHbmWr", 0.0)),
+        "haHbmRef": int(stats.get("haHbmRef", 0.0)),
+        "haHbmWrDrains": int(stats.get("haHbmWrDrains", 0.0)),
+        "haHbmAvgReadLatencyNs": round(stats.get("haHbmAvgReadLatencyNs", 0.0), 3),
+        "haHbmAvgWriteLatencyNs": round(stats.get("haHbmAvgWriteLatencyNs", 0.0), 3),
         "haRxFull": int(stats.get("haRxFull", 0.0)),
         "haPqFull": int(stats.get("haPqFull", 0.0)),
+        "haLockFull": int(stats.get("haLockFull", 0.0)),
+        "haMergeFull": int(stats.get("haMergeFull", 0.0)),
+        "haLockConflicts": int(stats.get("haLockConflicts", 0.0)),
         "haTxDatLimitStallCycles": int(stats.get("haTxDatLimitStallCycles", 0.0)),
+        "haAvgReadLatencyNs": round(stats.get("haAvgReadLatencyNs", 0.0), 3),
+        "haAvgWriteLatencyNs": round(stats.get("haAvgWriteLatencyNs", 0.0), 3),
         "dio3dTransactions": int(stats.get("dio3dTransactions", 0.0)),
         "dio3dFlitsIn_REQ": int(stats.get("dio3dFlitsIn_REQ", 0.0)),
         "dio3dFlitsIn_SNP": int(stats.get("dio3dFlitsIn_SNP", 0.0)),
@@ -1110,6 +1135,139 @@ def _trim_json_to_cap(obj: dict, max_bytes: int = MAX_JSON_BYTES) -> str:
     return json.dumps(trimmed, ensure_ascii=False) + "\n"
 
 
+def _summarize_stim_csv(path: Path) -> Dict[str, Any]:
+    rows = rd_rows = wr_rows = other_rows = sys_rows = 0
+    first_cycle: Optional[int] = None
+    last_cycle: Optional[int] = None
+    with path.open("r", encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            s = line.strip()
+            if not s or s.startswith("#"):
+                continue
+            cols = s.split(",")
+            if len(cols) < 5:
+                continue
+            try:
+                cyc = int(cols[0])
+                op_t = int(cols[2])
+            except ValueError:
+                continue
+            rows += 1
+            if op_t == 0:
+                rd_rows += 1
+            elif op_t == 1:
+                wr_rows += 1
+            else:
+                other_rows += 1
+            if len(cols) > 5 and cols[5].strip():
+                try:
+                    if int(cols[5], 0) == 0xFFFFFFFF:
+                        sys_rows += 1
+                except ValueError:
+                    pass
+            first_cycle = cyc if first_cycle is None else min(first_cycle, cyc)
+            last_cycle = cyc if last_cycle is None else max(last_cycle, cyc)
+    return {
+        "rows": rows,
+        "rd_rows": rd_rows,
+        "wr_rows": wr_rows,
+        "other_rows": other_rows,
+        "sys_rows": sys_rows,
+        "first_cycle": first_cycle if first_cycle is not None else 0,
+        "last_cycle": last_cycle if last_cycle is not None else 0,
+    }
+
+
+_RE_PER_BANK_METRIC = re.compile(r"^(?:Bank\d+_|RANK\d+_bg\d+_)")
+
+
+def _rank_tail_metric(kind: str, key: str) -> Tuple[int, str]:
+    if kind == "hbmc" and _RE_PER_BANK_METRIC.match(key):
+        return (1, key)
+    return (0, key)
+
+
+def summarize_phase3_dir(diff_dir: Path, title_case: str = "phase3") -> str:
+    cases: List[Dict[str, Any]] = []
+    for jp in sorted(diff_dir.glob("DIFF_*.json")):
+        if jp.name.endswith("_cache.json"):
+            continue
+        try:
+            data = json.loads(jp.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        if not isinstance(data, dict) or "moon" not in data or "esl_summary" not in data:
+            continue
+        cases.append(data)
+
+    lines = [
+        f"# SoC Phase 3 Multi-Case Summary ({title_case})",
+        "",
+        f"Cases summarized: {len(cases)}",
+        "",
+        "## Overview: Timing, Stimulus & E2E Latency",
+        "",
+        "| Case | Stim (Rd/Wr/Sys) | ESL Exit Cyc (ns) | Moon ns (Drained) | E2E Mean / P95 (ns) | Moon COC In (Rd/Wr) |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for data in cases:
+        cname = str(data.get("case", "unknown"))
+        m = data.get("moon", {})
+        mc = m.get("counters", {})
+        e2e = m.get("stages", {}).get("e2e_ns", {})
+        stim = data.get("stim_summary") or {}
+        tp = data.get("timing_pair") or {}
+        if stim:
+            stim_str = f"{stim.get('rows', 0)} ({stim.get('rd_rows', 0)}/{stim.get('wr_rows', 0)}/{stim.get('sys_rows', 0)})"
+        else:
+            stim_str = f"{mc.get('stimInjected', 0)} ({mc.get('cocReadsIn', 0)}/{mc.get('cocWritesIn', 0)}/-)"
+        esl_cyc = tp.get("esl_exit_cycle", 0)
+        esl_ns = tp.get("esl_simulated_ns", 0)
+        esl_str = f"{esl_cyc} ({esl_ns})" if esl_cyc else "0 (-)"
+        moon_ns = mc.get("simulatedNs", 0)
+        drained = mc.get("drained", 0)
+        e2e_str = f"{e2e.get('mean', 0)} / {e2e.get('p95', 0)}"
+        coc_in = f"{mc.get('cocReadsIn', 0)} / {mc.get('cocWritesIn', 0)}"
+        lines.append(f"| {cname} | {stim_str} | {esl_str} | {moon_ns} ({drained}) | {e2e_str} | {coc_in} |")
+
+    lines.extend([
+        "",
+        "## Module Counters: HA / L2 / HBM / SLLC (MoonSim vs ESL)",
+        "",
+        "| Case | Moon HA Rd/Wr/Evict/DirtyWB | L2 WrLines (Moon vs ESL) | L2 RdLines (Moon vs ESL) | HBM Rd/Wr (Moon vs ESL) | SLLC DAT (Moon vs ESL) | Blk (SLLC/3DIO) |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
+    ])
+    for data in cases:
+        cname = str(data.get("case", "unknown"))
+        mc = data.get("moon", {}).get("counters", {})
+        esl = data.get("esl_summary", {})
+        tail = esl.get("text_perf_sums", {})
+        esl_l2 = tail.get("l2", {})
+        esl_hbmc = tail.get("hbmc", {})
+        esl_sllc = tail.get("sllc", {})
+
+        ha_str = f"{mc.get('haReadsIn', 0)}/{mc.get('haWritesIn', 0)}/{mc.get('haEvictions', 0)}/{mc.get('haDirtyWritebacks', 0)}"
+        m_l2_wr = round(mc.get("haL2bWrBytes", 0) / 256.0, 1)
+        m_l2_rd = round(mc.get("haL2bRdBytes", 0) / 256.0, 1)
+        e_l2_wr = round(esl_l2.get("Total_Rx_ha_dat_cnt", 0) / 8.0, 1)
+        e_l2_rd = round(esl_l2.get("Total_Tx_noc_dat_cnt", 0) / 8.0, 1)
+
+        m_hbm_rd = mc.get("haHbmRdReqs", 0)
+        m_hbm_wr = mc.get("haHbmWrReqs", 0)
+        e_hbm_rd = esl_hbmc.get("Total_Gbuf_read", esl_hbmc.get("Active_cnt", esl.get("dram_cmds", {}).get("READ", 0)))
+        e_hbm_wr = esl_hbmc.get("Write_cnt", esl.get("dram_cmds", {}).get("WRITE", 0))
+
+        m_sllc_dat = mc.get("sllcFlitsIn_DAT", 0)
+        e_sllc_dat = esl_sllc.get("Cycle_DAT_Flit", 0)
+        blk_str = f"{mc.get('sllcTxBlockedCycles', 0)}/{mc.get('dio3dTxBlockedCycles', 0)}"
+        lines.append(
+            f"| {cname} | {ha_str} | {m_l2_wr} vs {e_l2_wr} | {m_l2_rd} vs {e_l2_rd} | "
+            f"{m_hbm_rd}/{m_hbm_wr} vs {e_hbm_rd}/{e_hbm_wr} | {m_sllc_dat} vs {e_sllc_dat} | {blk_str} |"
+        )
+    lines.append("")
+    return "\n".join(lines)
+
+
 def _enforce_export(paths: Sequence[Path]) -> None:
     for p in paths:
         cap = MAX_JSON_BYTES if p.suffix == ".json" else MAX_MD_BYTES
@@ -1133,10 +1291,25 @@ def main(argv: Sequence[str] = None) -> int:
                     help="skip scanning multi-GB HALog text bodies (keep file count + 1 head schema sample)")
     ap.add_argument("--esl-from-diff", type=Path,
                     help="reuse esl_summary / routing_channel_check from a prior DIFF_*.json when skipping heavy logs")
+    ap.add_argument("--esl-exit-cycle", type=int, default=0,
+                    help="internal ESL total top-die cycles at simulation exit")
+    ap.add_argument("--esl-top-ghz", type=float, default=2.5,
+                    help="top-die frequency in GHz for converting --esl-exit-cycle to ns (default 2.5)")
+    ap.add_argument("--stim-csv", type=Path,
+                    help="optional stimulus CSV to include aggregate row/op counts (sanitized)")
+    ap.add_argument("--summarize-dir", type=Path,
+                    help="aggregate all DIFF_*.json files in this directory into SUMMARY_<case>.md")
     ap.add_argument("--out-dir", type=Path, required=True, help="output directory")
     args = ap.parse_args(argv)
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
+
+    if args.summarize_dir:
+        sp = args.out_dir / f"SUMMARY_{args.case}.md"
+        sp.write_text(summarize_phase3_dir(args.summarize_dir, args.case), encoding="utf-8")
+        _enforce_export((sp,))
+        print(f"[OK] summary written -> {sp}")
+        return 0
 
     if args.moon_only:
         summary = summarize_moon(args.moon_only)
@@ -1287,6 +1460,9 @@ def main(argv: Sequence[str] = None) -> int:
             "esl_ring_eject": esl["ring_eject"],
             "esl_ring_ejt_fail": esl["ring_ejt_fail"],
             "moon_ha_reads": m_ctr["haReadsIn"],
+            "moon_ha_writes": m_ctr["haWritesIn"],
+            "moon_ha_evictions": m_ctr["haEvictions"],
+            "moon_ha_dirty_wb": m_ctr["haDirtyWritebacks"],
             "esl_ha_req_logs": esl["ha_req_cnt"],
             "esl_ha_req_plain_logs": esl["ha_req_plain_cnt"],
             "esl_ha_req_snp_logs": esl["ha_req_snp_cnt"],
@@ -1297,9 +1473,27 @@ def main(argv: Sequence[str] = None) -> int:
             "esl_l2_hit": esl["l2_hit"],
             "esl_l2_miss": esl["l2_miss"],
             "moon_hbm_rd": m_ctr["haHbmRdReqs"],
+            "moon_hbm_wr": m_ctr["haHbmWrReqs"],
             "esl_dram_cmds": esl["dram_cmds"],
         },
     }
+    stim_summary: Optional[Dict[str, Any]] = None
+    if args.stim_csv and args.stim_csv.is_file():
+        stim_summary = _summarize_stim_csv(args.stim_csv)
+        paired["stim_summary"] = stim_summary
+    timing_pair: Optional[Dict[str, Any]] = None
+    if args.esl_exit_cycle > 0:
+        esl_ns = round(args.esl_exit_cycle / max(args.esl_top_ghz, 1e-6), 3)
+        moon_ns = round(float(m_ctr.get("simulatedNs", 0.0)), 3)
+        rel = round(abs(moon_ns - esl_ns) / esl_ns * 100.0, 2) if esl_ns > 0 else 0.0
+        timing_pair = {
+            "esl_exit_cycle": args.esl_exit_cycle,
+            "esl_top_ghz": args.esl_top_ghz,
+            "esl_simulated_ns": esl_ns,
+            "moon_simulated_ns": moon_ns,
+            "rel_err_pct": rel,
+        }
+        paired["timing_pair"] = timing_pair
     jp = args.out_dir / f"DIFF_{args.case}.json"
     mp = args.out_dir / f"REPORT_{args.case}.md"
     jp.write_text(_trim_json_to_cap(paired), encoding="utf-8")
@@ -1324,10 +1518,24 @@ def main(argv: Sequence[str] = None) -> int:
         "",
         "## Cross-Simulator Counters",
         "",
+    ])
+    if timing_pair:
+        md.append(
+            f"- Total simulated ns: Moon {timing_pair['moon_simulated_ns']} ns vs ESL {timing_pair['esl_simulated_ns']} ns "
+            f"(exit cycle {timing_pair['esl_exit_cycle']} @ {timing_pair['esl_top_ghz']} GHz, diff {timing_pair['rel_err_pct']}%)"
+        )
+    if stim_summary:
+        md.append(
+            f"- Stimulus rows: total={stim_summary['rows']} (rd={stim_summary['rd_rows']}, "
+            f"wr={stim_summary['wr_rows']}, other={stim_summary['other_rows']}, sys={stim_summary['sys_rows']}), "
+            f"cycles={stim_summary['first_cycle']}..{stim_summary['last_cycle']}"
+        )
+    md.extend([
+        f"- Moon COC in/out (rd/wr): in={m_ctr['cocReadsIn']}/{m_ctr['cocWritesIn']}, out={m_ctr['cocReadsOut']}/{m_ctr['cocWritesOut']}",
         f"- Moon ring hops: {m_ctr['ringHops']} vs ESL ring hops{ring_note}: {esl['ring_hops']} (inject={esl['ring_inject']}, eject={esl['ring_eject']}, ejt_fail={esl['ring_ejt_fail']})",
-        f"- Moon HA reads: {m_ctr['haReadsIn']} vs ESL HA req/rsp seen{ha_note}: {esl['ha_req_cnt']}/{esl['ha_rsp_cnt']} (plain={esl['ha_req_plain_cnt']}, snp={esl['ha_req_snp_cnt']}, retry={esl['ha_retry_cnt']})",
+        f"- Moon HA reads/writes/evictions/dirtyWB: {m_ctr['haReadsIn']}/{m_ctr['haWritesIn']}/{m_ctr['haEvictions']}/{m_ctr['haDirtyWritebacks']} vs ESL HA req/rsp seen{ha_note}: {esl['ha_req_cnt']}/{esl['ha_rsp_cnt']} (plain={esl['ha_req_plain_cnt']}, snp={esl['ha_req_snp_cnt']}, retry={esl['ha_retry_cnt']})",
         f"- Moon L2 hit/miss: {m_ctr['haTagHit']}/{m_ctr['haTagMiss']} vs ESL L2 hit/miss{ha_note}: {esl['l2_hit']}/{esl['l2_miss']}",
-        f"- Moon HBM reads: {m_ctr['haHbmRdReqs']} vs ESL DRAM cmds: "
+        f"- Moon HBM reads/writes: {m_ctr['haHbmRdReqs']}/{m_ctr['haHbmWrReqs']} vs ESL DRAM cmds: "
         + (", ".join(f"{k}={v}" for k, v in sorted(esl["dram_cmds"].items())) or "none"),
         f"- Routing channel check{route_note}: {n_ok}/{route_total} matched ({bad_count} mismatched)",
         f"- Moon E2E mean/p95 (ns): {moon['stages'].get('e2e_ns', {}).get('mean', 0)} / {moon['stages'].get('e2e_ns', {}).get('p95', 0)}",
@@ -1351,7 +1559,8 @@ def main(argv: Sequence[str] = None) -> int:
             md.append("")
             md.append("| Metric | Sum |")
             md.append("| --- | ---: |")
-            for ck, cv in list(sums.items())[:25]:
+            ranked_items = sorted(sums.items(), key=lambda kv: _rank_tail_metric(k, kv[0]))[:35]
+            for ck, cv in ranked_items:
                 md.append(f"| {ck} | {cv} |")
             md.append("")
     if esl.get("log_schemas"):
