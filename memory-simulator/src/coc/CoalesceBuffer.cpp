@@ -33,10 +33,10 @@ class CoalesceBuffer final : public ICoalesceBuffer {
     CoalesceBuffer(const CocConfig &cfg, fabric::SimKernel &k, Host &host, CocCounters &ctr,
                    std::shared_ptr<const Interleaver> intlv, int topDie)
         : cfg_(cfg), k_(k), host_(host), ctr_(ctr), period_(fabric::periodFromGHz(cfg.ghz)),
-          intlv_(std::move(intlv)),
-          schd_(cfg.scheduleBuffer), lanes_(cfg.pipeLanes, cfg.interleaveBytes, intlv_, topDie),
-          lock_(cfg.lockTable, cfg.cachelineBytes, cfg.sectorBytes(), cfg.maxCoalesce), txReq_(cfg.txReqBuffer),
-          bypass_(cfg.bypassFifo),
+          intlv_(std::move(intlv)), topDie_(topDie),
+          schd_(cfg.scheduleBuffer), lanes_(cfg.pipeLanes, cfg.interleaveBytes, intlv_, topDie_),
+          lock_(cfg.lockTable, cfg.cachelineBytes, cfg.sectorBytes(), cfg.maxCoalesce, cfg.pipeLanes),
+          txReq_(cfg.txReqBuffer), bypass_(cfg.bypassFifo),
           limiters_{RateLimiter(cfg.rdReqLimit, cfg.rdReqLimitBytesPerCycle, cfg.rdReqLimitThreshold),
                     RateLimiter(cfg.rdReqLimit, cfg.rdReqLimitBytesPerCycle, cfg.rdReqLimitThreshold)} {}
 
@@ -56,6 +56,7 @@ class CoalesceBuffer final : public ICoalesceBuffer {
     CocCounters &ctr_;
     const Tick period_;
     std::shared_ptr<const Interleaver> intlv_;
+    const int topDie_;
     ScheduleBuffer schd_;
     PipeLanes lanes_;
     LockTable lock_;
@@ -78,7 +79,8 @@ class CoalesceBuffer final : public ICoalesceBuffer {
     int channelOf(std::uint64_t addr) const {
         if (!splitChannels()) return 0;
         try {
-            return (intlv_->daw(addr).partitionId & 1) ? 0 : 1;
+            const int ioPort = topDie_ >= 0 ? intlv_->daw(addr, topDie_).ioPortId : intlv_->daw(addr).ioPortId;
+            return (ioPort & 1) ? 0 : 1;
         } catch (const std::exception &) {
             return 0;
         }
@@ -172,6 +174,7 @@ void CoalesceBuffer::schedule(Cycle c) {
 void CoalesceBuffer::pipeDone(std::uint64_t id, Cycle c) {
     SchdEntry &e = schd_.at(id);
     const CocReqPtr r = e.req;
+    const int lane = lanes_.laneOf(r->addr);
     const LockTable::Lookup lk = lock_.lookup(*r);
     switch (lk.hit) {
     case LockTable::Hit::Merge: {
@@ -180,19 +183,19 @@ void CoalesceBuffer::pipeDone(std::uint64_t id, Cycle c) {
         schd_.erase(id);
         ctr_.coalesceSucc++;
         grant(r, le->down, c);
-        if (!lockWaiters_.empty() && (!lock_.full() || (cfg_.dozeBypass && !bypass_.full()))) wakeLockWaiters(c);
+        if (!lockWaiters_.empty() && (!lock_.full(lane) || (cfg_.dozeBypass && !bypass_.full()))) wakeLockWaiters(c);
         break;
     }
     case LockTable::Hit::Conflict:
         ctr_.coalesceFail++;
         e.state = SchdEntry::State::Parked;
         lock_.find(lk.id)->waiters.push_back(id);
-        if (!lockWaiters_.empty() && (!lock_.full() || (cfg_.dozeBypass && !bypass_.full()))) wakeLockWaiters(c);
+        if (!lockWaiters_.empty() && (!lock_.full(lane) || (cfg_.dozeBypass && !bypass_.full()))) wakeLockWaiters(c);
         break;
     case LockTable::Hit::Miss:
-        if (!lock_.full()) {
+        if (!lock_.full(lane)) {
             DownReqPtr d = newDown(r, false);
-            LockEntry &le = lock_.insert(d);
+            LockEntry &le = lock_.insert(d, lane);
             peak(ctr_.lockTablePeak, lock_.size());
             schd_.erase(id);
             ctr_.nonCoalesce++;
@@ -318,7 +321,7 @@ void CoalesceBuffer::issue(Cycle c) {
 void CoalesceBuffer::wakeLockWaiters(Cycle c) {
     if (lockWaiters_.empty()) return;
     const int freeSlots =
-        std::max(0, cfg_.lockTable - lock_.size()) + (cfg_.dozeBypass ? std::max(0, cfg_.bypassFifo - bypass_.size()) : 0);
+        lock_.totalFreeSlots() + (cfg_.dozeBypass ? std::max(0, cfg_.bypassFifo - bypass_.size()) : 0);
     const std::size_t toWake = std::min<std::size_t>(lockWaiters_.size(), static_cast<std::size_t>(std::max(1, freeSlots)));
     for (std::size_t i = 0; i < toWake; ++i) {
         const std::uint64_t id = lockWaiters_.front();

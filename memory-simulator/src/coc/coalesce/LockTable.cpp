@@ -4,8 +4,9 @@
 
 namespace memsim {
 
-LockTable::LockTable(int capacity, std::uint32_t lineBytes, std::uint32_t sectorBytes, int maxMembers)
-    : cap_(capacity), lineBytes_(lineBytes), sectorBytes_(sectorBytes), maxMembers_(maxMembers) {}
+LockTable::LockTable(int capacityPerPipe, std::uint32_t lineBytes, std::uint32_t sectorBytes, int maxMembers, int pipes)
+    : cap_(capacityPerPipe), lineBytes_(lineBytes), sectorBytes_(sectorBytes), maxMembers_(maxMembers),
+      pipeCount_(static_cast<std::size_t>(std::max(1, pipes)), 0) {}
 
 LockTable::Lookup LockTable::lookup(const CocReq &r) const {
     const LockEntry *hit = nullptr;
@@ -28,13 +29,16 @@ LockTable::Lookup LockTable::lookup(const CocReq &r) const {
     return {Hit::Conflict, d.id};
 }
 
-LockEntry &LockTable::insert(const DownReqPtr &d) {
-    ASSERT(!full(), "lock table overflow");
+LockEntry &LockTable::insert(const DownReqPtr &d, int lane) {
+    ASSERT(lane >= 0 && lane < static_cast<int>(pipeCount_.size()), "lock table lane out of range");
+    ASSERT(!full(lane), "lock table overflow on lane " << lane);
     ASSERT(!entries_.count(d->id), "lock table entry " << d->id << " exists");
     LockEntry &e = entries_[d->id];
     e.down = d;
     e.sectorBegin = d->addr / sectorBytes_;
     e.sectorEnd = (d->addr + std::max<std::uint32_t>(d->size, 1) + sectorBytes_ - 1) / sectorBytes_;
+    e.lane = lane;
+    pipeCount_[static_cast<std::size_t>(lane)]++;
     for (std::uint64_t l = lineBegin(d->addr); l < lineEnd(d->addr, d->size); l++) {
         ASSERT(!owner_.count(l), "cache line " << l << " locked twice");
         owner_[l] = d->id;
@@ -51,6 +55,7 @@ std::vector<std::uint64_t> LockTable::erase(std::uint64_t id) {
     auto it = entries_.find(id);
     ASSERT(it != entries_.end(), "lock table has no entry " << id);
     const DownReq &d = *it->second.down;
+    pipeCount_[static_cast<std::size_t>(it->second.lane)]--;
     for (std::uint64_t l = lineBegin(d.addr); l < lineEnd(d.addr, d.size); l++) owner_.erase(l);
     std::vector<std::uint64_t> waiters = std::move(it->second.waiters);
     entries_.erase(it);

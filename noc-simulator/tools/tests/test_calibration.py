@@ -991,14 +991,17 @@ class TestSocCalibToolchain(unittest.TestCase):
                 "bank_cnt,8\n"
                 "bank_group_cnt,2\n"
                 "l2b_clk_frequency,1.8\n"
-                "sub_port_cnt_list,1,2,1,2\n",
+                "bank_schd_strategy,0 #0: RR\n"
+                "l2_compression_enable,false #compression #modify with hha.conf\n"
+                "tx_dat_buf_capacity,13 # 12 + 10\n"
+                "sub_port_cnt_list,1 2 1 2\n",
                 encoding="utf-8",
             )
             repo = Path(__file__).resolve().parents[3]
             out = dp / "out"
             rep = cfg_audit.run_audit(dp, repo, out)
             by_mod = {m["module"]: m for m in rep["modules"]}
-            self.assertEqual(by_mod["l2buffer"]["matched_count"], 4)
+            self.assertEqual(by_mod["l2buffer"]["matched_count"], 7)
             self.assertEqual(by_mod["l2buffer"]["diff_count"], 0)
             for fname in ("CONFIG_DIFF.json", "CONFIG_DIFF.md"):
                 errs, _ = sanitize_check.audit_file(out / fname)

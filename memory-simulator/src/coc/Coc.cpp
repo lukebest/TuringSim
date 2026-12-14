@@ -266,11 +266,12 @@ void Coc::onIssue(const DownReqPtr &down, Tick when) {
     }
     Channel ch = Channel::REQ;
     if (cfg_.topUseSnpForReq && intlv_) {
-        // Measured on the internal model: the COC picks the sub-channel from the home's
-        // 3DIO port bit (0 -> SNP, 1 -> REQ). The address-xor form in cocChannelBit does
-        // not reproduce the two observed channels, so it is not used here.
+        // Measured on the internal model: COC picks the sub-channel from
+        // m_local3DioPortId = daw(addr, routeDie).ioPortId (0 -> SNP, 1 -> REQ),
+        // which splits each COC's (p, p+8) pair 50/50 between REQ and SNP.
+        const int routeDie = topDie_ >= 0 ? topDie_ : die_;
         try {
-            ch = (intlv_->daw(down->addr).partitionId & 1) ? Channel::REQ : Channel::SNP;
+            ch = (intlv_->daw(down->addr, routeDie).ioPortId & 1) ? Channel::REQ : Channel::SNP;
         } catch (const std::exception &) {
             ch = Channel::REQ;
         }

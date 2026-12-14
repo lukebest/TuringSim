@@ -266,7 +266,7 @@ CoreRunResult runSpec(const std::string &spec, const std::string &workload) {
 TEST(coc_config_defaults_and_shipped_file) {
     const CocConfig d = CocConfig::from(MemParams());
     CHECK_EQ(d.scheduleBuffer, 32);
-    CHECK_EQ(d.lockTable, 384);
+    CHECK_EQ(d.lockTable, 96);
     CHECK_EQ(d.maxCoalesce, 10);
     CHECK_EQ(d.datFlitBytes(), 64u);
     CHECK_EQ(d.sectorBytes(), 64u);
@@ -427,6 +427,31 @@ TEST(coc_buffer_lock_table_full) {
     CHECK(!n.host.issues[2].first->bypass);
 }
 
+TEST(coc_buffer_per_pipe_lock_table) {
+    CocConfig c;
+    c.lockTable = 2; // 2 entries per local pipe x 4 pipes = 8 total
+    c.pipeLanes = 4;
+    c.interleaveBytes = 512;
+    c.scheduleBuffer = 32;
+    Bench b(c);
+    for (int lane = 0; lane < 4; ++lane) {
+        b.pushAt(0, CocKind::Read, 0x10000ULL + static_cast<std::uint64_t>(lane) * 512ULL, 256);
+        b.pushAt(0, CocKind::Read, 0x11000ULL + static_cast<std::uint64_t>(lane) * 512ULL, 256);
+    }
+    b.run(50);
+    CHECK_EQ(b.host.issues.size(), std::size_t(8));
+    CHECK_EQ(b.ctr.lockTableFull, 0);
+    CHECK_EQ(b.ctr.bypassLockFull, 0);
+
+    // 3rd entry on lane 0 exceeds p_lock_table_capacity=2 per pipe and triggers bypass.
+    b.pushAt(50, CocKind::Read, 0x12000ULL, 256);
+    b.run(80);
+    CHECK_EQ(b.host.issues.size(), std::size_t(9));
+    CHECK_EQ(b.ctr.lockTableFull, 1);
+    CHECK_EQ(b.ctr.bypassLockFull, 1);
+    CHECK(b.host.issues.back().first->bypass);
+}
+
 TEST(coc_buffer_schedule_buffer_full_policies) {
     CocConfig c;
     c.scheduleBuffer = 2;
@@ -487,18 +512,19 @@ TEST(coc_buffer_read_rate_limit) {
 TEST(coc_buffer_dual_channel_req_snp_rate_limit) {
     const auto intlv = memsim::makeInterleaver(
         memsim::MemParams::load(std::string(MEMSIM_DATA_DIR) + "/dv200_12top_daw.cfg"), 188);
-    std::vector<std::uint64_t> oddAddrs, evenAddrs;
-    for (std::uint64_t i = 0; i < 65536 && (oddAddrs.size() < 100 || evenAddrs.size() < 100); ++i) {
+    std::vector<std::uint64_t> reqAddrs, snpAddrs;
+    for (std::uint64_t i = 0; i < 65536 && (reqAddrs.size() < 100 || snpAddrs.size() < 100); ++i) {
         const std::uint64_t a = 0x90C0000000ULL + i * 512ULL;
         try {
-            const int part = intlv->daw(a).partitionId;
-            if ((part & 1) && oddAddrs.size() < 100) oddAddrs.push_back(a);
-            else if (!(part & 1) && evenAddrs.size() < 100) evenAddrs.push_back(a);
+            const memsim::DawResult d = intlv->daw(a, 1);
+            if (d.cobSuperPipeId != 0) continue;
+            if ((d.ioPortId & 1) && reqAddrs.size() < 100) reqAddrs.push_back(a);
+            else if (!(d.ioPortId & 1) && snpAddrs.size() < 100) snpAddrs.push_back(a);
         } catch (const std::out_of_range &) {
         }
     }
-    CHECK_EQ(oddAddrs.size(), std::size_t(100));
-    CHECK_EQ(evenAddrs.size(), std::size_t(100));
+    CHECK_EQ(reqAddrs.size(), std::size_t(100));
+    CHECK_EQ(snpAddrs.size(), std::size_t(100));
 
     CocConfig c;
     c.scheduleBuffer = 256;
@@ -509,8 +535,8 @@ TEST(coc_buffer_dual_channel_req_snp_rate_limit) {
     c.rdReqLimitThreshold = 4096;
     Bench b(c, intlv, 1);
     for (int i = 0; i < 100; ++i) {
-        b.pushAt(0, CocKind::Read, oddAddrs[static_cast<std::size_t>(i)], 512);
-        b.pushAt(0, CocKind::Read, evenAddrs[static_cast<std::size_t>(i)], 512);
+        b.pushAt(0, CocKind::Read, reqAddrs[static_cast<std::size_t>(i)], 512);
+        b.pushAt(0, CocKind::Read, snpAddrs[static_cast<std::size_t>(i)], 512);
     }
     b.run(20000);
     CHECK_EQ(b.host.issues.size(), std::size_t(200));
@@ -520,16 +546,16 @@ TEST(coc_buffer_dual_channel_req_snp_rate_limit) {
     CHECK(rate > 95.0);
     CHECK(totalBytes <= 124.0 * cycles + 2.0 * (4096.0 + 512.0));
 
-    // Verify independent canIssue(useSnp): blocking REQ (odd partition) must not HOL-block SNP (even partition).
+    // Verify independent canIssue(useSnp): blocking REQ (ioPortId == 1) must not HOL-block SNP (ioPortId == 0).
     Bench h(c, intlv, 1);
     h.host.splitOpen = true;
     h.host.open = false;
     h.host.openSnp = true;
-    h.pushAt(0, CocKind::Read, oddAddrs[0], 64);
-    h.pushAt(1, CocKind::Read, evenAddrs[0], 64);
+    h.pushAt(0, CocKind::Read, reqAddrs[0], 64);
+    h.pushAt(1, CocKind::Read, snpAddrs[0], 64);
     h.run(40);
     CHECK_EQ(h.host.issues.size(), std::size_t(1));
-    CHECK_EQ(h.host.issues[0].first->addr, evenAddrs[0]);
+    CHECK_EQ(h.host.issues[0].first->addr, snpAddrs[0]);
     h.host.open = true;
     h.run(80);
     CHECK_EQ(h.host.issues.size(), std::size_t(2));

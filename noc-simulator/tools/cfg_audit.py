@@ -36,12 +36,25 @@ def _scrub_cfg_str(s: str) -> str:
 
 
 def _norm_val(v: str) -> str:
-    s = v.strip().rstrip(";").strip().strip('"').strip("'").strip().rstrip(";").strip()
+    raw = v.strip()
+    in_quote = None
+    for idx, ch in enumerate(raw):
+        if ch in ('"', "'") and (idx == 0 or raw[idx - 1] != "\\"):
+            if in_quote is None:
+                in_quote = ch
+            elif in_quote == ch:
+                in_quote = None
+        elif in_quote is None and (ch == "#" or raw[idx : idx + 2] == "//"):
+            raw = raw[:idx]
+            break
+    s = raw.strip().rstrip(";").strip().strip('"').strip("'").strip().rstrip(";").strip()
     m_br = _BRACKET_RE.match(s)
     if m_br:
         s = m_br.group(1).strip()
     if "," in s:
         s = ",".join(part.strip() for part in s.split(","))
+    elif re.match(r"^-?\d+(?:\s+-?\d+)+$", s):
+        s = ",".join(s.split())
     low = s.lower()
     if low == "true":
         return "1"
