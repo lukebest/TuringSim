@@ -69,6 +69,22 @@ class TlmPortAdapter : public Clocked {
     // Queue a transaction for injection at or after time `when`.
     void submit(TxnPtr txn, Tick when);
     std::size_t pending() const { return pending_; }
+    std::size_t pending(Channel ch) const {
+        std::size_t total = 0;
+        const auto &subs = perChannel_[idx(ch)];
+        for (const auto &q : subs) total += q.size();
+        return total;
+    }
+    std::size_t effectivePending(Channel ch, Tick now) const {
+        std::size_t total = 0;
+        const auto &subs = perChannel_[idx(ch)];
+        for (int sub = 0; sub < TxStage::kMaxSub; ++sub) {
+            const auto &q = subs[sub];
+            total += q.size();
+            if (!q.empty() && q.front().when <= now && port_.canSend(ch, sub)) --total;
+        }
+        return total;
+    }
     NocPort &port() { return port_; }
 
     void evaluate(Cycle) override;

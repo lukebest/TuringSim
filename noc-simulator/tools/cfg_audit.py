@@ -92,27 +92,40 @@ def parse_kv_file(path: Path) -> Dict[str, str]:
         if parsed_rows:
             first_k = parsed_rows[0][0].strip().lower() if parsed_rows[0] else ""
             has_kv_header = first_k in ("key", "name", "param", "parameter")
+            rows_to_scan = parsed_rows[1:] if has_kv_header else parsed_rows
+            ident_rows = [
+                r for r in rows_to_scan
+                if len(r) >= 2 and re.match(r"^[A-Za-z_][A-Za-z0-9_.]{1,}$", r[0].strip())
+            ]
             if all(len(r) == 2 for r in parsed_rows) and not has_kv_header:
                 for r in parsed_rows:
                     k = _scrub_cfg_str(r[0])
                     if k:
                         out[k] = _norm_val(r[1])
-            elif len(parsed_rows) >= 2 and all(len(r) == 2 for r in parsed_rows[1:]):
+            elif len(parsed_rows) >= 2 and has_kv_header and all(len(r) == 2 for r in parsed_rows[1:]):
                 for r in parsed_rows[1:]:
                     k = _scrub_cfg_str(r[0])
                     if k:
                         out[k] = _norm_val(r[1])
-            elif (
-                len(parsed_rows) >= 2
-                and len(parsed_rows[0]) >= 3
-                and all(len(r) >= 2 and re.match(r"^[A-Za-z_][A-Za-z0-9_.]{1,}$", r[0].strip()) for r in parsed_rows[1:])
-                and (has_kv_header or len(parsed_rows) > 3)
+            elif ident_rows and (
+                has_kv_header or len(ident_rows) >= max(2, (len(rows_to_scan) * 3 + 3) // 4)
             ):
-                rows_to_scan = parsed_rows[1:] if has_kv_header else parsed_rows
-                for r in rows_to_scan:
+                for r in ident_rows:
                     k = _scrub_cfg_str(r[0])
-                    if k:
-                        out[k] = _norm_val(r[1])
+                    if not k:
+                        continue
+                    cells = [c.strip() for c in r[1:]]
+                    while cells and cells[-1] == "":
+                        cells.pop()
+                    if not cells:
+                        continue
+                    if len(cells) == 1:
+                        out[k] = _norm_val(cells[0])
+                    elif all(re.match(r"^(?:-?\d+(?:\.\d+)?|0x[0-9a-fA-F]+|true|false)$", c, re.IGNORECASE)
+                             for c in cells):
+                        out[k] = _norm_val(",".join(cells))
+                    else:
+                        out[k] = _norm_val(cells[0])
             elif len(parsed_rows) >= 2 and len(parsed_rows[0]) > 2:
                 hdr, row0 = parsed_rows[0], parsed_rows[1]
                 for i, h in enumerate(hdr):

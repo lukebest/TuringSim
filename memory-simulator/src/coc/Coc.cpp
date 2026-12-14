@@ -303,7 +303,12 @@ void Coc::onIssue(const DownReqPtr &down, Tick when) {
     submit(std::move(t), when + lat(cfg_.txReqLat), io_);
 }
 
-bool Coc::canIssue() const { return adapters_[io_]->pending() < static_cast<std::size_t>(cfg_.ioSendWindow); }
+bool Coc::canIssue() const { return canIssue(false); }
+
+bool Coc::canIssue(bool useSnp) const {
+    const Channel ch = useSnp ? Channel::SNP : Channel::REQ;
+    return adapters_[io_]->effectivePending(ch, kernel_->now()) < static_cast<std::size_t>(cfg_.ioSendWindow);
+}
 
 // ------------------------------------------------------------- downstream
 

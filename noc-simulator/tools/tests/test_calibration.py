@@ -886,6 +886,124 @@ class TestSocCalibToolchain(unittest.TestCase):
                 errs, _ = sanitize_check.audit_file(out / fname)
                 self.assertEqual(errs, [], f"{fname} failed sanitize: {errs}")
 
+    def test_flit_to_canonical_ring_scope_window_filters_streaming(self):
+        import flit_to_canonical
+        with tempfile.TemporaryDirectory() as d:
+            dp = Path(d)
+            tdir = dp / "trace"
+            tdir.mkdir(parents=True)
+            (tdir / "hop.csv").write_text(
+                "time_ns,die,ring,cs,dir,channel,txnid,flitid,srcid,tgtid\n"
+                "5.0,1,0,1,0,req,10,100,65536,80\n"
+                "12.0,1,0,2,0,req,11,101,65536,80\n"
+                "18.0,1,0,3,0,req,12,102,65536,81\n"
+                "25.0,0,0,4,0,req,11,101,65536,80\n"
+                "5000.0,0,0,5,0,req,99,999,65536,82\n",
+                encoding="utf-8",
+            )
+            out_csv = dp / "win.csv"
+            rc = flit_to_canonical.main([
+                "--trace-dir", str(tdir), "--scope", "ring", "--window-ns", "10.0:20.0", "--out", str(out_csv)
+            ])
+            self.assertEqual(rc, 0)
+            evs = event_diff.load_canonical_csv(out_csv)
+            self.assertEqual([e.tx_id for e in evs], ["11", "12"])
+            # Flit 101 lands on die 0 at 25.0 ns (within tail lookahead), so dest_die=0 (tgt 0x50).
+            self.assertEqual(evs[0].addr, "0x50")
+            self.assertEqual(evs[1].addr, "0x10051")
+
+    def test_soc_calib_diff_hbmc_tail_above_end_and_esl_from_diff(self):
+        import soc_calib_diff
+        import sanitize_check
+        with tempfile.TemporaryDirectory() as d:
+            dp = Path(d)
+            moon = dp / "moon"
+            (moon / "trace").mkdir(parents=True)
+            (moon / "statistics_t").write_text(
+                "drained 1\nleakedFlits 0\nstimInjected 1\nstimResponses 1\n"
+                "haReadsIn 5\nhaHbmRdReqs 5\n",
+                encoding="utf-8",
+            )
+            (moon / "trace/calib_events.csv").write_text(
+                "time_ns,stage,die,mod_id,tx_id,down_id,ch,op,addr,bytes,aux\n"
+                "10.00,STIM_INJ,1,0,1,0,req,4,0x9040000000,64,0\n"
+                "20.00,STIM_DONE,1,0,1,0,dat,1028,0x9040000000,64,0\n",
+                encoding="utf-8",
+            )
+            (moon / "trace/flit.csv").write_text(
+                "time_ns,die,ring,channel,kind,size_bytes,txnid,flitid,addr,bridge,ha_id,partition_id\n"
+                "10.0,1,0,REQ,DEV_IN,64,1,1,0x9040000000,br,5,1\n",
+                encoding="utf-8",
+            )
+            esl = dp / "esl"
+            for sub in ("HALog", "HBMCLog"):
+                (esl / sub).mkdir(parents=True)
+            (esl / "HALog/ha0.log").write_text(
+                "TOP RXREQ addr=0x9040000000 <REQ,0> tgtid=0x1\n"
+                "DDR_INTF TX CMD SUCC RD\n",
+                encoding="utf-8",
+            )
+            (esl / "HBMCLog/hbm0.log").write_text(
+                "[10 ns] [INFO] ======================================== START ========================================\n"
+                "Total Read Cmd: 42\n"
+                "Total Row Hit: 30\n"
+                "========================================= END =========================================\n",
+                encoding="utf-8",
+            )
+            out1 = dp / "out1"
+            rc1 = soc_calib_diff.main(["--case", "c", "--moon", str(moon), "--esl-logs", str(esl), "--out-dir", str(out1)])
+            self.assertEqual(rc1, 0)
+            diff1 = json.loads((out1 / "DIFF_c.json").read_text(encoding="utf-8"))
+            self.assertEqual(diff1["esl_summary"]["text_perf_sums"]["hbmc"]["Total_Read_Cmd"], 42)
+            self.assertTrue(any("Total Read Cmd" in ln for ln in diff1["esl_summary"]["log_schemas"]["hbmc_tail"][0]["sample_lines"]))
+
+            # Second run skips HALog text scan and reuses DIFF_c.json cache while refreshing hbmc tail.
+            out2 = dp / "out2"
+            rc2 = soc_calib_diff.main([
+                "--case", "c",
+                "--skip-ring-debug",
+                "--skip-ha-debug",
+                "--esl-from-diff", str(out1 / "DIFF_c.json"),
+                "--moon", str(moon),
+                "--esl-logs", str(esl),
+                "--out-dir", str(out2),
+            ])
+            self.assertEqual(rc2, 0)
+            diff2 = json.loads((out2 / "DIFF_c.json").read_text(encoding="utf-8"))
+            self.assertTrue(diff2["esl_summary"]["ha_from_cache"])
+            self.assertEqual(diff2["counter_pair"]["esl_ha_req_logs"], 1)
+            self.assertEqual(diff2["routing_channel_check"]["matched"], 1)
+            self.assertEqual(diff2["esl_summary"]["text_perf_sums"]["hbmc"]["Total_Read_Cmd"], 42)
+            for fname in ("DIFF_c.json", "REPORT_c.md"):
+                errs, _ = sanitize_check.audit_file(out2 / fname)
+                self.assertEqual(errs, [], f"{fname} failed sanitize: {errs}")
+
+    def test_cfg_audit_l2buf_hash_banners_and_mixed_width_csv(self):
+        import cfg_audit
+        import sanitize_check
+        with tempfile.TemporaryDirectory() as d:
+            dp = Path(d)
+            (dp / "parameter_AI_bottom").mkdir(parents=True)
+            (dp / "parameter_AI_bottom/L2Buf.csv").write_text(
+                "######## log ########\n"
+                "log_enable,false\n"
+                "######## basic ########\n"
+                "bank_cnt,8\n"
+                "bank_group_cnt,2\n"
+                "l2b_clk_frequency,1.8\n"
+                "sub_port_cnt_list,1,2,1,2\n",
+                encoding="utf-8",
+            )
+            repo = Path(__file__).resolve().parents[3]
+            out = dp / "out"
+            rep = cfg_audit.run_audit(dp, repo, out)
+            by_mod = {m["module"]: m for m in rep["modules"]}
+            self.assertEqual(by_mod["l2buffer"]["matched_count"], 4)
+            self.assertEqual(by_mod["l2buffer"]["diff_count"], 0)
+            for fname in ("CONFIG_DIFF.json", "CONFIG_DIFF.md"):
+                errs, _ = sanitize_check.audit_file(out / fname)
+                self.assertEqual(errs, [], f"{fname} failed sanitize: {errs}")
+
 
 if __name__ == "__main__":
     unittest.main()

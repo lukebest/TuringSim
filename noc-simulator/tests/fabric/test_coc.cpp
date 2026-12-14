@@ -7,6 +7,7 @@
 #include "endpoints/Endpoints.h"
 #include "graphs/ring/MultiRingFabric.h"
 #include "memsim/api/CocNodeIf.h"
+#include "memsim/api/Interleave.h"
 #include "memsim/coc/CoalesceBuffer.h"
 #include "memsim/coc/coalesce/RateLimiter.h"
 #include "test_main.h"
@@ -40,9 +41,12 @@ struct FakeHost : ICoalesceBuffer::Host {
     std::vector<Grant> grants;
     std::vector<std::pair<DownReqPtr, Tick>> issues;
     bool open = true;
+    bool openSnp = true;
+    bool splitOpen = false;
     void onGrant(const CocReq &r, const DownReqPtr &d, Tick at) override { grants.push_back({r.id, d->id, at}); }
     void onIssue(const DownReqPtr &d, Tick at) override { issues.push_back({d, at}); }
     bool canIssue() const override { return open; }
+    bool canIssue(bool useSnp) const override { return splitOpen ? (useSnp ? openSnp : open) : open; }
 };
 
 struct Bench {
@@ -54,7 +58,10 @@ struct Bench {
     Tick P;
     std::uint64_t nextId = 0;
 
-    explicit Bench(CocConfig c = {}) : cfg(c), P(periodFromGHz(c.ghz)) { cb = memsim::makeCoalesceBuffer(cfg, k, host, ctr); }
+    explicit Bench(CocConfig c = {}, std::shared_ptr<const memsim::Interleaver> intlv = nullptr, int topDie = -1)
+        : cfg(c), P(periodFromGHz(c.ghz)) {
+        cb = memsim::makeCoalesceBuffer(cfg, k, host, ctr, std::move(intlv), topDie);
+    }
 
     CocReqPtr req(CocKind kind, std::uint64_t addr, std::uint32_t size) {
         auto r = std::make_shared<CocReq>();
@@ -475,6 +482,57 @@ TEST(coc_buffer_read_rate_limit) {
     CHECK(b.ctr.rateLimitStallCycles > 0);
     const double cycles = static_cast<double>(b.cycleOf(b.host.issues.back().second));
     CHECK(bytes / cycles > 55); // the limiter, not the buffer, sets the rate
+}
+
+TEST(coc_buffer_dual_channel_req_snp_rate_limit) {
+    const auto intlv = memsim::makeInterleaver(
+        memsim::MemParams::load(std::string(MEMSIM_DATA_DIR) + "/dv200_12top_daw.cfg"), 188);
+    std::vector<std::uint64_t> oddAddrs, evenAddrs;
+    for (std::uint64_t i = 0; i < 65536 && (oddAddrs.size() < 100 || evenAddrs.size() < 100); ++i) {
+        const std::uint64_t a = 0x90C0000000ULL + i * 512ULL;
+        try {
+            const int part = intlv->daw(a).partitionId;
+            if ((part & 1) && oddAddrs.size() < 100) oddAddrs.push_back(a);
+            else if (!(part & 1) && evenAddrs.size() < 100) evenAddrs.push_back(a);
+        } catch (const std::out_of_range &) {
+        }
+    }
+    CHECK_EQ(oddAddrs.size(), std::size_t(100));
+    CHECK_EQ(evenAddrs.size(), std::size_t(100));
+
+    CocConfig c;
+    c.scheduleBuffer = 256;
+    c.lockTable = 256;
+    c.topUseSnpForReq = true;
+    c.rdReqLimit = true;
+    c.rdReqLimitBytesPerCycle = 62;
+    c.rdReqLimitThreshold = 4096;
+    Bench b(c, intlv, 1);
+    for (int i = 0; i < 100; ++i) {
+        b.pushAt(0, CocKind::Read, oddAddrs[static_cast<std::size_t>(i)], 512);
+        b.pushAt(0, CocKind::Read, evenAddrs[static_cast<std::size_t>(i)], 512);
+    }
+    b.run(20000);
+    CHECK_EQ(b.host.issues.size(), std::size_t(200));
+    const double totalBytes = 200.0 * 512.0;
+    const double cycles = static_cast<double>(b.cycleOf(b.host.issues.back().second));
+    const double rate = totalBytes / cycles;
+    CHECK(rate > 95.0);
+    CHECK(totalBytes <= 124.0 * cycles + 2.0 * (4096.0 + 512.0));
+
+    // Verify independent canIssue(useSnp): blocking REQ (odd partition) must not HOL-block SNP (even partition).
+    Bench h(c, intlv, 1);
+    h.host.splitOpen = true;
+    h.host.open = false;
+    h.host.openSnp = true;
+    h.pushAt(0, CocKind::Read, oddAddrs[0], 64);
+    h.pushAt(1, CocKind::Read, evenAddrs[0], 64);
+    h.run(40);
+    CHECK_EQ(h.host.issues.size(), std::size_t(1));
+    CHECK_EQ(h.host.issues[0].first->addr, evenAddrs[0]);
+    h.host.open = true;
+    h.run(80);
+    CHECK_EQ(h.host.issues.size(), std::size_t(2));
 }
 
 // ---------------------------------------------------------------- fabric (IO ports)

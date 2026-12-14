@@ -3,7 +3,9 @@
 
 #include "Utils.h"
 #include "memsim/coc/CoalesceBuffer.h"
+#include <algorithm>
 #include <deque>
+#include <limits>
 
 namespace memsim {
 
@@ -24,6 +26,30 @@ class TxQueue {
     int size() const { return static_cast<int>(q_.size()); }
     bool ready(fabric::Cycle c) const { return !q_.empty() && q_.front().readyAt <= c; }
     const TxSlot &front() const { return q_.front(); }
+
+    template <typename Pred> const TxSlot *findFirstReady(fabric::Cycle c, Pred &&pred) const {
+        for (const auto &s : q_) {
+            if (s.readyAt <= c && pred(s)) return &s;
+        }
+        return nullptr;
+    }
+
+    template <typename Pred> bool popFirstReady(fabric::Cycle c, Pred &&pred, TxSlot &out) {
+        for (auto it = q_.begin(); it != q_.end(); ++it) {
+            if (it->readyAt <= c && pred(*it)) {
+                out = std::move(*it);
+                q_.erase(it);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    fabric::Cycle earliestReadyAt() const {
+        fabric::Cycle best = std::numeric_limits<fabric::Cycle>::max();
+        for (const auto &s : q_) best = std::min(best, s.readyAt);
+        return best;
+    }
 
     void push(TxSlot s) {
         ASSERT(!full(), "tx queue overflow");

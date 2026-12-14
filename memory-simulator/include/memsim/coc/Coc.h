@@ -88,6 +88,7 @@ class Coc final : public fabric::TlmEndpoint, public ICocNode, private ICoalesce
     void onGrant(const CocReq &req, const DownReqPtr &down, fabric::Tick when) override;
     void onIssue(const DownReqPtr &down, fabric::Tick when) override;
     bool canIssue() const override;
+    bool canIssue(bool useSnp) const override;
 
     void requestIn(const fabric::TxnPtr &t, fabric::Tick now);
     void writeDataIn(const fabric::TxnPtr &t, fabric::Tick now);

@@ -16,7 +16,7 @@ import argparse
 import csv
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 from event_diff import CANONICAL_FIELDS
 from esl_shim import write_canonical
@@ -48,7 +48,7 @@ def _tx_id(row: Dict[str, str]) -> str:
 
 
 def convert(
-    rows: Sequence[Dict[str, str]],
+    rows: Iterable[Dict[str, str]],
     ghz: Optional[float] = None,
     kind_map: Optional[Dict[str, str]] = None,
     window_ns: Optional[tuple] = None,
@@ -147,6 +147,110 @@ def convert(
     return out
 
 
+def convert_ring_hops(
+    hp: Path,
+    ghz: Optional[float] = None,
+    window_ns: Optional[tuple] = None,
+    only_tgt: Optional[str] = None,
+    ghz_top: float = 2.5,
+    ghz_bottom: float = 1.8,
+    bottom_dies: Sequence[int] = (0, 7),
+) -> List[Dict[str, Any]]:
+    """Stream hop.csv into ring ARRIVE events, pre-filtering to window_ns before buffering."""
+    bottoms = tuple(bottom_dies) if bottom_dies else (0, 7)
+    lo = window_ns[0] if window_ns is not None else None
+    hi = window_ns[1] if window_ns is not None else None
+    tail_hi = (hi + 2000.0) if hi is not None else None
+    only_tgt_low = only_tgt.lower() if only_tgt is not None else None
+
+    kept = []
+    last_die: Dict[str, tuple] = {}
+    with hp.open("r", encoding="utf-8", newline="") as f:
+        hdr_line = f.readline()
+        if not hdr_line:
+            return []
+        hdr = [c.strip() for c in next(csv.reader([hdr_line]))]
+        col = {name: i for i, name in enumerate(hdr)}
+        i_t = col.get("time_ns", 0)
+        i_di = col.get("die", 1)
+        i_rg = col.get("ring", 2)
+        i_cs = col.get("cs", 3)
+        i_ch = col.get("channel", 5)
+        i_tx = col.get("txnid", 6)
+        i_fi = col.get("flitid", 7)
+        i_tg = col.get("tgtid", 9)
+
+        def _process_row(r: Sequence[str], t_ns: Optional[float] = None) -> None:
+            if not r or len(r) <= max(i_t, i_di, i_cs):
+                return
+            if t_ns is None:
+                try:
+                    t_ns = float(r[i_t])
+                except ValueError:
+                    return
+                if lo is not None and (t_ns < lo or t_ns > tail_hi):
+                    return
+            try:
+                die = int(r[i_di] or "0")
+            except ValueError:
+                die = 0
+            fid = r[i_fi] if i_fi < len(r) else ""
+            if hi is None or t_ns < hi:
+                try:
+                    tgt = int(r[i_tg] or "0") & 0xFFFF if i_tg < len(r) else 0
+                except ValueError:
+                    tgt = 0
+                ring_s = r[i_rg] if i_rg < len(r) else "0"
+                cs_s = r[i_cs] if i_cs < len(r) else "0"
+                ch_u = (r[i_ch] if i_ch < len(r) and r[i_ch] else "NA").upper()
+                tx_s = r[i_tx] if i_tx < len(r) and r[i_tx] else "0"
+                kept.append((t_ns, die, ring_s, cs_s, ch_u, tx_s, fid, tgt))
+                if fid not in last_die or t_ns >= last_die[fid][0]:
+                    last_die[fid] = (t_ns, die)
+            elif fid in last_die and t_ns >= last_die[fid][0]:
+                last_die[fid] = (t_ns, die)
+
+        if lo is not None and i_t == 0:
+            for raw in f:
+                raw_s = raw.strip()
+                if not raw_s:
+                    continue
+                t_tok, sep, _ = raw_s.partition(",")
+                if not sep:
+                    continue
+                try:
+                    t_ns = float(t_tok)
+                except ValueError:
+                    continue
+                if t_ns < lo or t_ns > tail_hi:
+                    continue
+                _process_row(raw_s.split(","), t_ns)
+        else:
+            for r in csv.reader(f):
+                _process_row(r)
+
+    evs: List[Dict[str, Any]] = []
+    for t_ns, die, ring_s, cs_s, ch_u, tx_s, fid, tgt in kept:
+        dest_die = last_die.get(fid, (0.0, die))[1]
+        full_tgt = (dest_die << 16) | (tgt & 0xFFFF)
+        addr_hex = f"0x{full_tgt:x}"
+        if only_tgt_low is not None and addr_hex != only_tgt_low:
+            continue
+        clock = ghz if ghz is not None else (ghz_bottom if die in bottoms else ghz_top)
+        evs.append({
+            "cycle": round(t_ns * clock),
+            "tx_id": tx_s,
+            "event": "ARRIVE",
+            "node_role": f"d{die}_r{ring_s}_cs{cs_s}",
+            "channel": ch_u,
+            "addr": addr_hex,
+            "bytes": 0,
+            "eject_fail": 0,
+        })
+    evs.sort(key=lambda e: e["cycle"])
+    return evs
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--trace-dir", type=Path, required=True, help="directory holding flit.csv")
@@ -169,70 +273,31 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--out", type=Path, required=True)
     args = ap.parse_args(argv)
 
+    window = None
+    if args.window_ns:
+        lo, hi = args.window_ns.split(":")
+        window = (float(lo), float(hi))
+    bottoms = tuple(args.bottom_die) if args.bottom_die else (0, 7)
+
     if args.scope == "ring":
         # Ring-hop-only canonical: one ARRIVE per cross-station movement, which is the
         # vocabulary the internal per-flit log emits. Bridge ingress/eject are dropped so
         # the two sides record the same events.
-        import csv as _csv
         hp = args.trace_dir / "hop.csv"
         if not hp.exists():
             print(f"[ERR] {hp} missing; re-run the case with hop tracing", file=sys.stderr)
             return 2
-        rows = list(_csv.DictReader(hp.open("r", encoding="utf-8")))
-        # Destination die = die of the last hop of each flit: a request ends on the
-        # ring of the die that hosts its target. Keeping it in addr stops two dies
-        # that share a local port id from being merged into one target.
-        last_die = {}
-        for r in rows:
-            try:
-                fid, d = r.get("flitid", ""), int(r.get("die", "0"))
-                t = float(r.get("time_ns", "0"))
-            except ValueError:
-                continue
-            if fid not in last_die or t >= last_die[fid][0]:
-                last_die[fid] = (t, d)
-        evs = []
-        for r in rows:
-            try:
-                tgt = int(r.get("tgtid", "0")) & 0xFFFF
-            except ValueError:
-                tgt = 0
-            try:
-                die = int(r.get("die", "0"))
-            except ValueError:
-                die = 0
-            bottoms = tuple(args.bottom_die) if args.bottom_die else (0, 7)
-            clock = args.ghz if args.ghz else (
-                args.ghz_bottom if die in bottoms else args.ghz_top)
-            dest_die = last_die.get(r.get("flitid", ""), (0.0, die))[1]
-            full_tgt = (dest_die << 16) | (tgt & 0xFFFF)
-            if args.only_tgt is not None and f"0x{full_tgt:x}" != args.only_tgt.lower():
-                continue
-            evs.append({
-                "cycle": round(float(r["time_ns"]) * clock),
-                "tx_id": r.get("txnid", "0"),
-                "event": "ARRIVE",
-                "node_role": f"d{r.get('die','0')}_r{r.get('ring','0')}_cs{r.get('cs','0')}",
-                "channel": (r.get("channel") or "NA").upper(),
-                "addr": f"0x{full_tgt:x}",
-                "bytes": 0,
-                "eject_fail": 0,
-            })
-        evs.sort(key=lambda e: e["cycle"])
+        evs = convert_ring_hops(
+            hp, args.ghz, window, args.only_tgt, args.ghz_top, args.ghz_bottom, bottoms
+        )
         write_canonical(evs, args.out)
         print(f"[OK] {len(evs)} ring hops -> {args.out}")
         return 0
 
     path = args.trace_dir / args.file
-    with path.open("r", encoding="utf-8") as f:
-        rows = list(csv.DictReader(f))
-    window = None
-    if args.window_ns:
-        lo, hi = args.window_ns.split(":")
-        window = (float(lo), float(hi))
-    events = convert(rows, args.ghz, None, window, args.scope, args.ha_die, args.addr_mode,
-                     args.ghz_top, args.ghz_bottom,
-                     tuple(args.bottom_die) if args.bottom_die else (0, 7))
+    with path.open("r", encoding="utf-8", newline="") as f:
+        events = convert(csv.DictReader(f), args.ghz, None, window, args.scope, args.ha_die, args.addr_mode,
+                         args.ghz_top, args.ghz_bottom, bottoms)
     write_canonical(events, args.out)
     print(f"[OK] {len(events)} events from {path} -> {args.out}")
     return 0
