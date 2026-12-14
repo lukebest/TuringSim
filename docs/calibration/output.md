@@ -1,35 +1,34 @@
-全量 ESL 已启动（CYCLES=0，超时上限 3600s）。等待期间不执行依赖步骤。
+收到修订版：Step 4 改回 `$OUT_DIR/esl_AicReqStimulus_bl00_full.csv`，与红线 5 一致。先确认并终止刚才使用 `.bak` 的后台 MoonSim 进程，避免污染 `moon_full`。
 
 
 
-全量 ESL 完成：rows=1018920、bad=0、cycles=1898..39005、耗时 776s、exit-message=yes；日志已以 1297 个零拷贝链接汇入 esl_full/logs（109G）。现在执行 Step 4 全量 MoonSim 双跑。
-
-
-
-
-
-主对比仍在流式解析全量日志（当前约 11 GB / 109 GB，单线程 CPU 满载）。继续等待，不启动依赖步骤。
+主对比在 `--skip-ring-debug` 下仍以 HA 日志为主要耗时（已运行约 32 分钟，CPU 满载，持续读取）。继续等待完成。
 
 
 
 
 
-Step 5 的主命令在最后导出校验阶段因 DIFF 超限而退出 1；报告正文已生成。按模板“贴出前必须确认已通过 sanitize_check”的要求，对已生成的 REPORT 单独做只读校验，不执行打包或后续依赖计算。
+Step 5 主对比成功：REPORT 10,181 B，DIFF 24,644 B（≤262,144），退出码 0。现在执行早窗 Ring 逐 flit 对比。
+
+
+
+
+
+可选 Ring 步骤的 `flit_to_canonical` 已占满 28 GB 内存并耗尽 19/20 GB swap，输出文件仍未生成，机器进入换页抖动。按 Step 5 “可选步骤失败即跳过”的规则终止该可选进程，保留主对比结果，继续 Step 6。
 
 
 
 
 
 1. 执行状态
-- Step 1：退出码 0（4 项 grep 全部命中；`sim` 可执行；bl00 用例与 `sq_top.toml` 存在；simulator 已存在，跳过编译；`df` Avail=908G）
-- Step 2：`cfg_audit.py` 退出码 0（23 value mismatch / 7 modules）；`sanitize_check.py` 退出码 0，[SAFE TO EXPORT] 2 file(s), total=39474 B
-- Step 3：退出码 0；`reuse_full=0`；rows=1018920；cycles=1898..39005；耗时=776s；exit-message=yes；CSV 行数 1018921
+- Step 1：退出码 0（4 个 grep 均 0；cmake 配置 0；强制重编 0；simulator 可执行 0；ESL sim/用例检查 0；`df` Avail=753G）
+- Step 2：`cfg_audit.py` 退出码 0（1 value mismatch / 7 modules）；`sanitize_check.py` 退出码 0（[SAFE TO EXPORT] 2 file(s), total=37318 B）
+- Step 3：退出码 0；`reuse_full=1`；CSV 行数 1018921
 - Step 4：退出码 0；`stimIncludeSys=on`；已生成 `statistics_*` 与 `trace/calib_events.csv`
-- Step 5：主命令退出码 1（`REPORT_bl00_full.md` 6169 B 与 `DIFF_bl00_full.json` 7243819 B 已生成；导出校验因 DIFF 超过单文件上限 262144 B 而拒绝）；可选 Ring 对比未执行
-- Step 6：未执行（依赖 Step 5，按停止规则未打包）
+- Step 5：主命令退出码 0（`REPORT_bl00_full.md` 10181 B；`DIFF_bl00_full.json` 24644 B ≤ 262144 B）；可选 Ring 对比因内存耗尽终止，无正常退出码
+- Step 6：退出码 0（[SAFE TO EXPORT] 4 file(s), total=72143 B）
 
 2. `CONFIG_DIFF.md` 完整内容
-（Step 6 未执行；以下正文已在 Step 2 通过 `[SAFE TO EXPORT]` 校验）
 
 # Static Parameter Config Diff (MoonSim vs Internal)
 
@@ -37,47 +36,24 @@ Step 5 的主命令在最后导出校验阶段因 DIFF 超限而退出 1；报�
 | --- | --- | ---: | ---: | ---: | ---: |
 | 3dio | YES | 48 | 0 | 0 | 6 |
 | sllc | YES | 1 | 0 | 34 | 80 |
-| coc | YES | 25 | 3 | 6 | 80 |
+| coc | YES | 28 | 0 | 6 | 80 |
 | hha | YES | 31 | 0 | 11 | 80 |
 | l2buffer | YES | 0 | 0 | 44 | 0 |
 | daw | YES | 6 | 0 | 22 | 43 |
-| hbm | YES | 27 | 20 | 16 | 80 |
+| hbm | YES | 46 | 1 | 16 | 80 |
 
-## Diffs: coc
+## Unparsed Hint: l2buffer
 
-| Key | MoonSim | Internal |
-| --- | --- | --- |
-| p_cache_rd_lat | 0 | 9 |
-| p_lock_table_capacity | 384 | 96 |
-| p_tx_req_buffer_size | 28 | 4 |
+- `######## log ########`
+- `log_enable,false`
 
 ## Diffs: hbm
 
 | Key | MoonSim | Internal |
 | --- | --- | --- |
-| AREF_EN | 0 | 1 |
-| PBR_EN | 0 | 1 |
-| PERFECT_DMC_EN | 1 | 0 |
-| RL | 51 | 57 |
 | STATE_LOG | 0 | 1 |
-| TDM_BYP | 1 | 0 |
-| TIMEOUT_PRI_RD | 256 | 256,1024,1536,2048,3072,3072,3072 |
-| TIMEOUT_PRI_WR | 256 | 256,1024,1536,2048,3072,3072,3072 |
-| WL | 7 | 8 |
-| ZHUQUE_ENABLE | 0 | 1 |
-| tCCD_L | 3 | 6 |
-| tDAT_PHY | 4 | 13 |
-| tDFI | 0.834 | 0.625 |
-| tFAW | 12 | 8 |
-| tRAS | 40 | 55 |
-| tRCD | 22 | 31 |
-| tREFI | 4680 | 6240 |
-| tRFCpb | 200 | 96 |
-| tRPpb | 23 | 32 |
-| tRRD_L | 3 | 6 |
 
 3. `REPORT_bl00_full.md` 完整内容
-（以下正文已通过单独 `sanitize_check.py` 校验：[SAFE TO EXPORT] 1 file(s), total=6169 B）
 
 # SoC Paired Calibration Report: bl00_full
 
@@ -95,11 +71,59 @@ Step 5 的主命令在最后导出校验阶段因 DIFF 超限而退出 1；报�
 
 ## Cross-Simulator Counters
 
-- Moon ring hops: 123438709 vs ESL ring hops: 29957353 (inject=13575195, eject=4932535, ejt_fail=0)
-- Moon HA reads: 805136 vs ESL HA req/rsp seen: 1062069/5404293
-- Moon L2 hit/miss: 713786/92550 vs ESL L2 hit/miss: 10904/0
+- Moon ring hops: 157234372 vs ESL ring hops (body skipped by flag): 0 (inject=0, eject=0, ejt_fail=0)
+- Moon HA reads: 1010414 vs ESL HA req/rsp seen: 1062069/5404293 (plain=531006, snp=531063, retry=3238092)
+- Moon L2 hit/miss: 919064/92550 vs ESL L2 hit/miss: 10904/0
 - Moon HBM reads: 92190 vs ESL DRAM cmds: READ=92201
-- Moon E2E mean/p95 (ns): 4988.915 / 12764.0
+- Routing channel check: 92790/92790 matched (0 mismatched)
+- Moon E2E mean/p95 (ns): 4154.629 / 10881.6
+
+## ESL Text Perf Tail Sums
+
+### coc
+
+| Metric | Sum |
+| --- | ---: |
+| total_processed_req_cnt | 924608 |
+
+### dio3d
+
+| Metric | Sum |
+| --- | ---: |
+| pipeBufRxFlitCnt | 5998540 |
+| pipeBufTxFlitCnt | 5998540 |
+| rxBufRxFlitCnt | 5998540 |
+| rxBufTxFlitCnt | 5998540 |
+| txBufRxFlitCnt | 5998540 |
+| txBufTxFlitCnt | 5998540 |
+
+### hbmc
+
+| Metric | Sum |
+| --- | ---: |
+
+### l2
+
+| Metric | Sum |
+| --- | ---: |
+
+### sllc
+
+| Metric | Sum |
+| --- | ---: |
+| CHI_Flit | 286276 |
+| Cycle_CHI_Flit | 287478 |
+| Cycle_DAT_Flit | 184364 |
+| Cycle_REQ_Flit | 23216 |
+| Cycle_RSP_Flit | 56678 |
+| Cycle_SNP_Flit | 23220 |
+| Total_CHI_LAT | 1871.44 |
+| Total_DAT_LAT | 1897.69 |
+| Total_IN_CHI_BW | 412.11 |
+| Total_OUT_CHI_BW | 412.11 |
+| Total_REQ_LAT | 1829.06 |
+| Total_RSP_LAT | 1829.45 |
+| Total_SNP_LAT | 1828.99 |
 
 ## ESL Log Schemas (Sanitized)
 
@@ -108,10 +132,33 @@ Step 5 的主命令在最后导出校验阶段因 DIFF 超限而退出 1；报�
 - text: `current time: <N>,`
 - text: `==== PORT[<N>] ====`
 
+### coc_tail
+- text: `<N> ~ <N> : <N>% <N>( <N>)| <N> ~ <N> : <N>% <N>( <N>)| <N> ~ <N> : <N>% <N>( <N>)| <N> ~ <N> : <N>% <N>( <N>)| <N> ~ <N> : <N>% <N>( <N>)|`
+- text: `> <N> : <N>% <N>( <N>)| > <N> :<N>% <N>( <N>)| > <N> :<N>% <N>( <N>)| > <N> : <N>% <N>( <N>)| > <N> : <N>% <N>( <N>)|`
+- text: `avg: <N>( <N>) max: <N>|avg: <N>(<N>) max: -<N>|avg: <N>( <N>) max: <N>|avg: <N>( <N>) max: <N>|avg: <N>( <N>) max: <N>|`
+- text: `==== COALESCE WINDOW ====`
+- text: `total replaced req cnt : <N>( <N>)|avg replaced req coalesce cnt in full window : <N>( <N>)|avg replaced req coalesce cnt in extra window : `
+- text: `total processed req cnt: <N>( <N>)|avg processed req coalesce cnt in full window : <N>( <N>)|avg processed req coalesce cnt in extra window:`
+- text: `==== PI Monitor ====`
+- text: `PI Backpress cnt : <N>( <N>)|Integrator NonZero cnt : <N>( <N>)|`
+- text: `==== L1.<N> Set Visited Times (Interval) ====`
+- text: `pipe[<N>]: <N> <N> <N> <N> <N> <N> <N> <N> <N> <N> <N> <N> <N> <N> <N> <N> <N> <N> <N> <N> <N> <N> <N> <N> <N> <N> <N> <N> <N> <N> <N> <N> <`
+- text: `==== L1.<N> Set Visited Times (Total) ====`
+- text: `==== SCH ====`
+
 ### dio3d
 - text: `================================================================================`
 - text: `current time: <N>`
 - text: `port Id : <N> <N> <N>`
+
+### dio3d_tail
+- text: `================================================================================`
+- text: `port Id : <N> <N> <N>`
+- text: `[PORT[ <N>] REQ channel]rxBufSize: <N>( <N>)|rxBufRxFlitCnt: <N>( <N>)|rxBufTxFlitCnt: <N>( <N>)|txBufSize: <N>( <N>)|txBufRxFlitCnt: <`
+- text: `[PORT[ <N>] RSP channel]rxBufSize: <N>( <N>)|rxBufRxFlitCnt: <N>( <N>)|rxBufTxFlitCnt: <N>( <N>)|txBufSize: <N>( <N>)|txBufRxFlitCnt: <`
+- text: `rxBufSize: <N>( <N>)|rxBufRxFlitCnt: <N>( <N>)|rxBufTxFlitCnt: <N>( <N>)|txBufSize: <N>( <N>)|txBufRxFlitCnt: <N>( <N>)|txBufTxFlitCnt: <N>(`
+- text: `[PORT[ <N>] SNP channel]rxBufSize: <N>( <N>)|rxBufRxFlitCnt: <N>( <N>)|rxBufTxFlitCnt: <N>( <N>)|txBufSize: <N>( <N>)|txBufRxFlitCnt: <`
+- text: `[PORT[ <N>] DAT channel]rxBufSize: <N>( <N>)|rxBufRxFlitCnt: <N>( <N>)|rxBufTxFlitCnt: <N>( <N>)|txBufSize: <N>( <N>)|txBufRxFlitCnt: <`
 
 ### ha
 - text: `[<N> ns] [DEBUG ] [<PATH> : <N> : hha_core ] --------------HHA_0 alloc rsc num=<N>--------------`
@@ -126,18 +173,24 @@ Step 5 的主命令在最后导出校验阶段因 DIFF 超限而退出 1；报�
 - text: `-------------------- Base Message -----------------------------------------------------`
 - text: `hbm3 12800Mbps, x32, DMC Data Width: <N>, CKR: <N>`
 
+### hbmc_tail
+- text: `========================================= END =========================================`
+
 ### l2
 - text: `[<N> ns] [INFO ]`
 - text: `Current Time:<N>`
 - text: `Total Rx ha snp cnt: <N>`
 
+### l2_tail
+- text: `Interval Bank <N> wr dispatch fail <N>`
+- text: `Interval Bank <N> rd succ <N>`
+- text: `Interval Bank <N> wr succ <N>`
+- text: `-----------------------`
+
 ### ring_debug
 - text: `[<N> ns] [DEBUG ] [<PATH> : <N> : work_phase ] Time : <N> ManyRing_0_0_0_0Dat_sub0CS16_highWay sendFlit to direction:<N>, PayLoadInfo: "flit`
 - text: `[<N> ns] [DEBUG ] [<PATH> : <N> : work_phase ] Time : <N> ManyRing_0_0_0_0Dat_sub0CS17_highWay sendFlit to direction:<N>, PayLoadInfo: "flit`
 - text: `[<N> ns] [DEBUG ] [<PATH> : <N> : work_phase ] Time : <N> ManyRing_0_0_0_0Dat_sub0CS18_highWay sendFlit to direction:<N>, PayLoadInfo: "flit`
-- text: `[<N> ns] [DEBUG ] [<PATH> : <N> : work_phase ] Time : <N> ManyRing_0_0_0_0Dat_sub1CS11_highWay sendFlit to direction:<N>, PayLoadInfo: "flit`
-- text: `[<N> ns] [DEBUG ] [<PATH> : <N> : pushFlitToOutBuffer ] Time: <N> ManyRing_0_0_0_0Dat_sub1CS12_base_Ni_2 pushFlitToOutputBuffer, direction:<`
-- text: `[<N> ns] [DEBUG ] [<PATH> : <N> : tryWayToLocal ] Time : <N> ManyRing_0_0_0_0Dat_sub1CS12_highWay sendFlitToNi direction: <N>, flitID:<N>, B`
 
 ### sllc
 - text: `[<N> ns] [INFO ] [LP FSM init] core=<N> is_d2d=<N> lpModeEn=<N>`
@@ -147,49 +200,79 @@ Step 5 的主命令在最后导出校验阶段因 DIFF 超限而退出 1；报�
 - text: `[<N> ns] [INFO ] ---- Bandwidth & Cycle Rate & Buffer Rate---- Port <N>---- Port <N>----`
 - text: `[<N> ns] [INFO ] [Port:<N>] Period IN REQ BW: <N> GBps REQ Flit: <N>`
 
+### sllc_tail
+- text: `[<N> ns] [INFO ] [LP FSM init] core=<N> is_d2d=<N> lpModeEn=<N>`
+- text: `[<N> ns] [INFO ] [LP FSM init] state_num=<N> util_method=<N> stat_window=<N>`
+- text: `[<N> ns] [INFO ] [LP FSM init] laneNum=<N> (per-port FSM)`
+- text: `[<N> ns] [INFO ] [LP FSM init] port=<N> currState=S0 nextState=S0 inTransition=false`
+- text: `[<N> ns] [INFO ] [LP FSM init] thres_up=[] thres_dn=[]`
+- text: `[<N> ns] [INFO ] [LP FSM init] cycle_up=[] cycle_dn=[]`
+- text: `[<N> ns] [INFO ] [LP FSM init] trans_time=[]`
+- text: `[<N> ns] [INFO ] [LP FSM init] lane[<N>] enabled[port0]=<N> enabled[port1]=<N>`
+
 # MoonSim Calibration Baseline: bl00_full
 
 ## Summary Counters
 
 | Metric | Value |
 | --- | ---: |
-| simulatedNs | 31884.8 |
+| simulatedNs | 27015.484 |
 | drained | 1 |
 | inFlightAtEnd | 0 |
 | leakedFlits | 0 |
 | stimInjected | 1018920 |
 | stimResponses | 1018920 |
 | cocReadsIn | 1017720 |
-| cocReadsOut | 805136 |
-| cocCoalesceSucc | 212584 |
-| cocCoalesceFail | 1876 |
-| haReadsIn | 805136 |
-| haTagHit | 713786 |
+| cocReadsOut | 1010414 |
+| cocCoalesceSucc | 7306 |
+| cocCoalesceFail | 1565 |
+| cocSchdBufFull | 3643985 |
+| cocLockTableFull | 4976076 |
+| cocTxReqBufFull | 351754 |
+| cocIoStallCycles | 277241 |
+| cocRateLimitStallCycles | 2025279 |
+| cocBypassLockFull | 94926 |
+| cocBypassSchdFull | 223926 |
+| cocReschedules | 4882715 |
+| haReadsIn | 1010414 |
+| haTagHit | 919064 |
 | haTagMiss | 92550 |
 | haHbmRdReqs | 92190 |
-| haHbmRowHit | 737364 |
-| haHbmRowMiss | 0 |
-| haHbmRowConflict | 0 |
-| dio3dTransactions | 2419008 |
-| dio3dFlitsIn_REQ | 406613 |
-| dio3dFlitsIn_SNP | 399723 |
-| dio3dFlitsIn_DAT | 3220412 |
-| dio3dCbusyMarks | 2595447 |
-| sllcTransactions | 1179711 |
-| ringHops | 123438709 |
+| haHbmRowHit | 697345 |
+| haHbmRowMiss | 21583 |
+| haHbmRowConflict | 18436 |
+| dio3dTransactions | 3034842 |
+| dio3dFlitsIn_REQ | 515876 |
+| dio3dFlitsIn_SNP | 495738 |
+| dio3dFlitsIn_DAT | 4040801 |
+| dio3dCbusyMarks | 3241303 |
+| sllcTransactions | 1514469 |
+| ringHops | 157234372 |
+| topFlitInjections | 5064045 |
+| topFlitEjections | 5081760 |
+| topEjectFailures | 1452949 |
+| topFlowCtrlBlocks | 0 |
+| topL1SwapEntries | 0 |
+| topL2SwapEntries | 0 |
+| topItagIssued | 9297 |
+| topEtagHits | 32980 |
+| topHighwayValidUtilAvg | 0.1402 |
+| botEjectFailures | 44477 |
+| botFlowCtrlBlocks | 0 |
+| botHighwayValidUtilAvg | 0.0985 |
 
 ## Seven-Stage Latency Breakdown (ns)
 
 | Stage | Count | Min | P50 | Mean | P95 | P99 | Max |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| e2e_ns | 1018920 | 7.2 | 4134.8 | 4988.915 | 12764.0 | 15342.8 | 20434.8 |
-| s1_top_fwd_ns | 1018920 | 2.0 | 20.4 | 1934.775 | 6236.8 | 7647.2 | 8996.0 |
-| s2_coc_fwd_ns | 942692 | 0.0 | 367.6 | 420.143 | 1206.8 | 1308.0 | 3820.4 |
+| e2e_ns | 1018920 | 6.0 | 907.2 | 4154.629 | 10881.6 | 13347.2 | 17323.2 |
+| s1_top_fwd_ns | 1018920 | 2.0 | 578.8 | 3852.514 | 10378.8 | 12698.4 | 14590.4 |
+| s2_coc_fwd_ns | 1013981 | 0.0 | 8.4 | 79.115 | 295.2 | 377.6 | 1980.8 |
 | s3_3dio_fwd_ns | 1018920 | 3.6 | 3.6 | 3.6 | 3.6 | 3.6 | 3.6 |
-| s4_bot_fwd_ns | 1018920 | 4.45 | 38.88 | 41.341 | 80.28 | 92.57 | 107.7 |
-| s5_ha_mem_ns | 1018920 | 18.9 | 27.25 | 39.096 | 127.33 | 215.73 | 721.14 |
-| s6_bot_3dio_coc_ret_ns | 1017720 | 10.95 | 67.83 | 80.789 | 205.89 | 341.27 | 653.56 |
-| s7_top_ret_ns | 1018920 | 2.0 | 1964.4 | 2506.764 | 7315.2 | 9750.0 | 11623.6 |
+| s4_bot_fwd_ns | 1018920 | 4.45 | 38.91 | 41.424 | 80.34 | 92.78 | 538.61 |
+| s5_ha_mem_ns | 1018920 | 18.9 | 27.25 | 40.097 | 135.66 | 217.39 | 1377.76 |
+| s6_bot_3dio_coc_ret_ns | 1017720 | 11.0 | 61.19 | 75.171 | 165.88 | 367.12 | 2065.66 |
+| s7_top_ret_ns | 1018920 | 2.0 | 13.2 | 63.563 | 201.6 | 1468.8 | 3514.4 |
 
 ## Address Routing Sample
 
@@ -222,15 +305,15 @@ Step 5 的主命令在最后导出校验阶段因 DIFF 超限而退出 1；报�
 | 0x2113ec0 | 1 | REQ | 115 | 3 | 2 |
 
 4. `REPORT_ring_bl00_full.md` 状态
-未生成；可选 Ring 步骤未执行（主对比退出码 1，按规则跳过），无可执行退出码。
+未生成；可选 Ring 的 `flit_to_canonical` 在 750:3200 ns 窗口处理时 RSS 约 28 GB、swap 19/20 GB 耗尽，进程被终止，无正常退出码。
 
 5. 待带出文件清单
 | 文件名 | 字节数 | sanitize_check.py 校验结果 |
 | --- | ---: | --- |
-| CONFIG_DIFF.md | 1115 | SAFE TO EXPORT（Step 2） |
-| CONFIG_DIFF.json | 38359 | SAFE TO EXPORT（Step 2） |
-| REPORT_bl00_full.md | 6169 | SAFE TO EXPORT（单独校验） |
-| DIFF_bl00_full.json | 7243819 | 未通过（超过 262144 B 单文件上限） |
+| CONFIG_DIFF.md | 554 | SAFE TO EXPORT |
+| CONFIG_DIFF.json | 36764 | SAFE TO EXPORT |
+| REPORT_bl00_full.md | 10181 | SAFE TO EXPORT |
+| DIFF_bl00_full.json | 24644 | SAFE TO EXPORT |
 | REPORT_ring_bl00_full.md | — | 未生成 |
 
-Step 6 未执行，未生成新的 `export_ready`；现有 `export_ready` 仍为上一轮 12k 产物（4 个文件，时间戳 20:28–20:29），不得作为本轮结果带出。
+合计 4 个文件，72143 字节，严格小于 900 KB。

@@ -9,8 +9,8 @@
 6. 若某一步报错，停止执行后续依赖步骤，仅按文末【汇报模板】如实填报退出码与脱敏后的错误原因。
 
 【环境路径（由操作者确认）】
-- MOONSIM_ROOT=<替换为内部机器上 MoonSim 仓库绝对路径>
-- ESL_DIR=<替换为内部 ESL 导出目录，默认 ~/NPU_model/esl/TOP/top_Davinci/export_dv200_12top_2bot>
+- MOONSIM_ROOT=~/TuringSim/
+- ESL_DIR=~/NPU_model/esl/TOP/top_Davinci/export_dv200_12top_2bot
 - OUT_DIR="$MOONSIM_ROOT/out_calib_bl00"
 
 【执行步骤（按顺序逐条执行，不要跳步）】
