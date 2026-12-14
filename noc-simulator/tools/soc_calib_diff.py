@@ -43,6 +43,9 @@ RE_L2_HIT_ALT = re.compile(r"\b(?:tag|l2)\s*hit\b", re.IGNORECASE)
 RE_L2_MISS_ALT = re.compile(r"\b(?:tag|l2)\s*miss\b", re.IGNORECASE)
 RE_DRAM_CMD = re.compile(r"\b(ACT|PRE|RD|WR|READ|WRITE|REF)\b")
 RE_CBUSY = re.compile(r"\bcbusy(?:_level)?\s*[:=]\s*(\d+)", re.IGNORECASE)
+RE_TAIL_KV = re.compile(
+    r"\b([A-Za-z][A-Za-z0-9_ ]{1,40}?)\s*[:=]\s*(\d+(?:\.\d+)?)\b"
+)
 RE_HEX_TOK = re.compile(r"\b0x[0-9a-fA-F]+\b")
 RE_NUM_TOK = re.compile(r"\b\d+(?:\.\d+)?\b")
 RE_KW_PARENS = re.compile(r"\b(?:if|for|while)\s*\(", re.IGNORECASE)
@@ -327,6 +330,16 @@ def summarize_moon(results_dir: Path, top_n_divs: int = 30) -> dict:
     # Highlight slowest / earliest sample transactions for visibility
     sample_slow = [x[3] for x in sorted(slow_heap, key=lambda it: (-it[0], -it[1]))]
 
+    def _sum_die_stats(dies: Sequence[int], suffix: str) -> int:
+        return sum(int(stats.get(f"die{d}_{suffix}", 0.0)) for d in dies)
+
+    def _avg_die_stats(dies: Sequence[int], suffix: str) -> float:
+        vals = [stats[f"die{d}_{suffix}"] for d in dies if f"die{d}_{suffix}" in stats]
+        return round(statistics.fmean(vals), 4) if vals else 0.0
+
+    top_dies = [1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13]
+    bot_dies = [0, 7]
+
     counters = {
         "simulatedNs": stats.get("simulatedNs", 0.0),
         "drained": int(stats.get("drained", 0.0)),
@@ -338,6 +351,14 @@ def summarize_moon(results_dir: Path, top_n_divs: int = 30) -> dict:
         "cocReadsOut": int(stats.get("cocReadsOut", 0.0)),
         "cocCoalesceSucc": int(stats.get("cocCoalesceSucc", 0.0)),
         "cocCoalesceFail": int(stats.get("cocCoalesceFail", 0.0)),
+        "cocSchdBufFull": int(stats.get("cocSchdBufFull", 0.0)),
+        "cocLockTableFull": int(stats.get("cocLockTableFull", 0.0)),
+        "cocTxReqBufFull": int(stats.get("cocTxReqBufFull", 0.0)),
+        "cocIoStallCycles": int(stats.get("cocIoStallCycles", 0.0)),
+        "cocRateLimitStallCycles": int(stats.get("cocRateLimitStallCycles", 0.0)),
+        "cocBypassLockFull": int(stats.get("cocBypassLockFull", 0.0)),
+        "cocBypassSchdFull": int(stats.get("cocBypassSchdFull", 0.0)),
+        "cocReschedules": int(stats.get("cocReschedules", 0.0)),
         "haReadsIn": int(stats.get("haReadsIn", 0.0)),
         "haTagHit": int(stats.get("haTagHit", 0.0)),
         "haTagMiss": int(stats.get("haTagMiss", 0.0)),
@@ -352,6 +373,18 @@ def summarize_moon(results_dir: Path, top_n_divs: int = 30) -> dict:
         "dio3dCbusyMarks": int(stats.get("dio3dCbusyMarks", 0.0)),
         "sllcTransactions": int(stats.get("sllcTransactions", 0.0)),
         "ringHops": hop_count,
+        "topFlitInjections": _sum_die_stats(top_dies, "FlitInjections"),
+        "topFlitEjections": _sum_die_stats(top_dies, "FlitEjections"),
+        "topEjectFailures": _sum_die_stats(top_dies, "EjectFailures"),
+        "topFlowCtrlBlocks": _sum_die_stats(top_dies, "FlowCtrlBlocks"),
+        "topL1SwapEntries": _sum_die_stats(top_dies, "L1SwapEntries"),
+        "topL2SwapEntries": _sum_die_stats(top_dies, "L2SwapEntries"),
+        "topItagIssued": _sum_die_stats(top_dies, "ItagIssued"),
+        "topEtagHits": _sum_die_stats(top_dies, "EtagHits"),
+        "topHighwayValidUtilAvg": _avg_die_stats(top_dies, "HighwayValidUtilization"),
+        "botEjectFailures": _sum_die_stats(bot_dies, "EjectFailures"),
+        "botFlowCtrlBlocks": _sum_die_stats(bot_dies, "FlowCtrlBlocks"),
+        "botHighwayValidUtilAvg": _avg_die_stats(bot_dies, "HighwayValidUtilization"),
     }
 
     return {
@@ -406,11 +439,71 @@ def _classify_esl_file(p: Path, log_dir: Path, head: str) -> str:
     return "other"
 
 
-def _sniffer_esl(log_dir: Path) -> dict:
+def _read_tail_text(p: Path, max_bytes: int = 16384) -> str:
+    size = p.stat().st_size
+    with p.open("rb") as f:
+        if size > max_bytes:
+            f.seek(size - max_bytes)
+        raw = f.read().decode("utf-8", errors="replace")
+    if size > max_bytes:
+        nl = raw.find("\n")
+        if nl >= 0:
+            raw = raw[nl + 1 :]
+    return raw
+
+
+def _extract_tail_metrics(tail: str, out_counter: collections.Counter) -> List[str]:
+    lines = [ln.strip() for ln in tail.splitlines() if ln.strip()]
+    tail_lines: List[str] = []
+    # Find last major separator ('===' or '---' banner or 'current time') to focus on final summary block
+    start = 0
+    for idx in range(len(lines) - 1, -1, -1):
+        low = lines[idx].lower()
+        if lines[idx].startswith("=====") or low.startswith("current time"):
+            start = idx
+            break
+    block = lines[start:] if (len(lines) - start) <= 40 else lines[-25:]
+    interesting_tokens = (
+        "total", "hit", "miss", "coalesce", "bypass", "cbusy", "read", "write",
+        "row_hit", "row_miss", "row_conflict", "req", "snp", "rsp", "dat", "flit", "retry", "drop",
+    )
+    for ln in block:
+        sc = _scrub_schema_line(ln)
+        if sc and len(tail_lines) < 15 and sc not in tail_lines:
+            tail_lines.append(sc)
+        low = ln.lower()
+        for m in RE_TAIL_KV.finditer(ln):
+            raw_k = " ".join(m.group(1).strip().split())
+            raw_k = re.sub(r"^(?:[GMK]?Bps|bps|ns|ps|us|ms)\s+", "", raw_k, flags=re.IGNORECASE)
+            klow = raw_k.lower()
+            if klow in ("current time", "time", "port id", "core", "state_num", "lanenum"):
+                continue
+            if not any(tok in klow for tok in interesting_tokens):
+                continue
+            ck = _scrub_schema_line(raw_k).replace(" ", "_")[:48]
+            if not ck:
+                continue
+            try:
+                out_counter[ck] += float(m.group(2))
+            except ValueError:
+                pass
+        if "row_hit" in low:
+            out_counter["row_hit_lines"] += 1
+        if "row_miss" in low:
+            out_counter["row_miss_lines"] += 1
+        if "row_conflict" in low:
+            out_counter["row_conflict_lines"] += 1
+    return tail_lines
+
+
+def _sniffer_esl(log_dir: Path, skip_ring_debug: bool = False) -> dict:
     """Scan internal ESL log directory for HA, Ring, COC, 3DIO, L2, HBM, SLLC metrics."""
     ha_addr_ch = collections.defaultdict(collections.Counter)
     ha_req_cnt = 0
+    ha_req_snp_cnt = 0
+    ha_req_plain_cnt = 0
     ha_rsp_cnt = 0
+    ha_retry_cnt = 0
     l2_hit = 0
     l2_miss = 0
     dram_cmds = collections.Counter()
@@ -423,6 +516,7 @@ def _sniffer_esl(log_dir: Path) -> dict:
     ring_ejt_fail = 0
     perf_csv_rows = collections.Counter()
     perf_csv_sums: Dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
+    text_perf_sums: Dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
     log_schemas: Dict[str, List[dict]] = collections.defaultdict(list)
     seen_schema_keys: Dict[str, set] = collections.defaultdict(set)
 
@@ -438,6 +532,20 @@ def _sniffer_esl(log_dir: Path) -> dict:
         kind = _classify_esl_file(p, log_dir, head)
         file_kinds[kind] += 1
         is_csv = p.suffix.lower() == ".csv"
+
+        if kind == "ring_debug" and skip_ring_debug:
+            if not log_schemas["ring_debug"]:
+                split_recs = [r for r in re.split(r"(?=\[\s*\d+(?:\.\d+)?\s*ns\])", head) if r.strip()]
+                samples: List[str] = []
+                for rec in split_recs:
+                    sc = _scrub_schema_line(rec)
+                    if sc and sc not in samples:
+                        samples.append(sc)
+                    if len(samples) >= 3:
+                        break
+                if samples:
+                    log_schemas["ring_debug"].append({"type": "text", "sample_lines": samples})
+            continue
 
         if is_csv:
             try:
@@ -516,6 +624,39 @@ def _sniffer_esl(log_dir: Path) -> dict:
                     ring_inject += scan.count("pushFlitToIn")
                     ring_eject += scan.count("pushFlitToOutputBuffer")
                     overlap = buf[len(buf) - keep :] if keep else ""
+        elif kind in ("coc", "dio3d", "l2", "hbmc", "sllc"):
+            tail_txt = _read_tail_text(p, max_bytes=16384)
+            tail_samples = _extract_tail_metrics(tail_txt, text_perf_sums[kind])
+            tail_key = f"{kind}_tail"
+            if tail_samples and not log_schemas[tail_key]:
+                log_schemas[tail_key].append({"type": "text", "sample_lines": tail_samples})
+
+            scan_txt = tail_txt if p.stat().st_size <= 16384 else (head + "\n" + tail_txt)
+            for line in scan_txt.splitlines():
+                if not line.strip():
+                    continue
+                if len(sample_lines) < 3:
+                    sc = _scrub_schema_line(line)
+                    if sc and sc not in sample_lines:
+                        sample_lines.append(sc)
+                if kind == "l2":
+                    m_l2 = RE_SET_TAG.search(line)
+                    if m_l2:
+                        if m_l2.group(2) == "1":
+                            l2_hit += 1
+                        else:
+                            l2_miss += 1
+                    elif RE_L2_HIT_ALT.search(line):
+                        l2_hit += 1
+                    elif RE_L2_MISS_ALT.search(line):
+                        l2_miss += 1
+                elif kind == "hbmc":
+                    cm = RE_DRAM_CMD.search(line)
+                    if cm:
+                        dram_cmds[cm.group(1)] += 1
+                elif kind == "dio3d":
+                    for m_cb in RE_CBUSY.finditer(line):
+                        cbusy_counts[m_cb.group(1)] += 1
         else:
             with p.open("r", encoding="utf-8", errors="replace") as f:
                 for line in f:
@@ -525,9 +666,18 @@ def _sniffer_esl(log_dir: Path) -> dict:
                         sc = _scrub_schema_line(line)
                         if sc and sc not in sample_lines:
                             sample_lines.append(sc)
-                    if kind in ("ha", "l2"):
-                        if "TOP RXREQ" in line or "TOP RXSNP" in line:
+                    if kind == "ha":
+                        if "TOP RXREQ(SNP)" in line or "TOP RXSNP" in line:
                             ha_req_cnt += 1
+                            ha_req_snp_cnt += 1
+                            ad = RE_ADDR.search(line)
+                            tg = RE_TGT.search(line)
+                            ch = RE_CH_BRACKET.search(line)
+                            if ad and tg and ch:
+                                ha_addr_ch[ad.group(1).lower()][(ch.group(1).upper(), tg.group(1).lower())] += 1
+                        elif "TOP RXREQ" in line:
+                            ha_req_cnt += 1
+                            ha_req_plain_cnt += 1
                             ad = RE_ADDR.search(line)
                             tg = RE_TGT.search(line)
                             ch = RE_CH_BRACKET.search(line)
@@ -535,6 +685,8 @@ def _sniffer_esl(log_dir: Path) -> dict:
                                 ha_addr_ch[ad.group(1).lower()][(ch.group(1).upper(), tg.group(1).lower())] += 1
                         elif "TOP TXDAT" in line or "TOP TXRSP" in line:
                             ha_rsp_cnt += 1
+                        if "RETRY" in line.upper():
+                            ha_retry_cnt += 1
                         m_l2 = RE_SET_TAG.search(line)
                         if m_l2:
                             if m_l2.group(2) == "1":
@@ -545,13 +697,10 @@ def _sniffer_esl(log_dir: Path) -> dict:
                             l2_hit += 1
                         elif RE_L2_MISS_ALT.search(line):
                             l2_miss += 1
-                    if (kind == "ha" and "DDR_INTF" in line) or kind == "hbmc":
-                        cm = RE_DRAM_CMD.search(line)
-                        if cm:
-                            dram_cmds[cm.group(1)] += 1
-                    if kind == "dio3d":
-                        for m_cb in RE_CBUSY.finditer(line):
-                            cbusy_counts[m_cb.group(1)] += 1
+                        if "DDR_INTF" in line:
+                            cm = RE_DRAM_CMD.search(line)
+                            if cm:
+                                dram_cmds[cm.group(1)] += 1
 
         if sample_lines and len(log_schemas[kind]) < 2:
             sig = tuple(sample_lines)
@@ -559,18 +708,23 @@ def _sniffer_esl(log_dir: Path) -> dict:
                 seen_schema_keys[kind].add(sig)
                 log_schemas[kind].append({"type": "text", "sample_lines": sample_lines})
 
-    perf_sums_out: Dict[str, Dict[str, Any]] = {}
-    for k, cnt in sorted(perf_csv_sums.items()):
-        perf_sums_out[k] = {
-            ck: (int(round(cv)) if abs(cv - round(cv)) < 1e-6 else round(cv, 3))
-            for ck, cv in sorted(cnt.items())
-            if cv != 0
-        }
+    def _round_sums(src: Dict[str, collections.Counter]) -> Dict[str, Dict[str, Any]]:
+        out_m: Dict[str, Dict[str, Any]] = {}
+        for k, cnt in sorted(src.items()):
+            out_m[k] = {
+                ck: (int(round(cv)) if abs(cv - round(cv)) < 1e-6 else round(cv, 3))
+                for ck, cv in sorted(cnt.items())
+                if cv != 0
+            }
+        return out_m
 
     return {
         "file_kinds": dict(file_kinds),
         "ha_req_cnt": ha_req_cnt,
+        "ha_req_plain_cnt": ha_req_plain_cnt,
+        "ha_req_snp_cnt": ha_req_snp_cnt,
         "ha_rsp_cnt": ha_rsp_cnt,
+        "ha_retry_cnt": ha_retry_cnt,
         "ha_addr_ch": {a: {f"{c}:{t}": n for (c, t), n in cnt.items()} for a, cnt in sorted(ha_addr_ch.items())},
         "l2_hit": l2_hit,
         "l2_miss": l2_miss,
@@ -580,9 +734,11 @@ def _sniffer_esl(log_dir: Path) -> dict:
         "ring_eject": ring_eject,
         "ring_perf_rows": ring_perf_rows,
         "ring_ejt_fail": ring_ejt_fail,
+        "ring_debug_skipped": skip_ring_debug,
         "cbusy_counts": dict(cbusy_counts),
         "perf_csv_rows": dict(perf_csv_rows),
-        "perf_csv_sums": perf_sums_out,
+        "perf_csv_sums": _round_sums(perf_csv_sums),
+        "text_perf_sums": _round_sums(text_perf_sums),
         "log_schemas": dict(log_schemas),
     }
 
@@ -703,6 +859,23 @@ def _trim_json_to_cap(obj: dict, max_bytes: int = MAX_JSON_BYTES) -> str:
             k: dict(list(v.items())[:15])
             for k, v in trimmed["esl_summary"].get("perf_csv_sums", {}).items()
         }
+        trimmed["esl_summary"]["text_perf_sums"] = {
+            k: dict(list(v.items())[:15])
+            for k, v in trimmed["esl_summary"].get("text_perf_sums", {}).items()
+        }
+    txt = json.dumps(trimmed, ensure_ascii=False) + "\n"
+    if len(txt.encode("utf-8")) <= max_bytes:
+        return txt
+    if isinstance(trimmed.get("routing_channel_check"), dict):
+        rc = dict(trimmed["routing_channel_check"])
+        rc.pop("sample", None)
+        trimmed["routing_channel_check"] = rc
+    if isinstance(trimmed.get("moon"), dict):
+        trimmed["moon"].pop("routing", None)
+    txt = json.dumps(trimmed, ensure_ascii=False) + "\n"
+    if len(txt.encode("utf-8")) <= max_bytes:
+        return txt
+    trimmed.pop("routing", None)
     return json.dumps(trimmed, ensure_ascii=False) + "\n"
 
 
@@ -723,6 +896,8 @@ def main(argv: Sequence[str] = None) -> int:
     ap.add_argument("--ref-summary", type=Path, help="reference MOON_BASELINE.json (for regression/negative tests)")
     ap.add_argument("--ext-summary", type=Path, help="external MOON_BASELINE.json (for regression/negative tests)")
     ap.add_argument("--tol-pct", type=float, default=5.0, help="allowed relative percentage difference (default 5.0)")
+    ap.add_argument("--skip-ring-debug", action="store_true",
+                    help="skip scanning multi-GB ring_debug file bodies (keep file count + 1 head schema sample)")
     ap.add_argument("--out-dir", type=Path, required=True, help="output directory")
     args = ap.parse_args(argv)
 
@@ -769,7 +944,7 @@ def main(argv: Sequence[str] = None) -> int:
         ap.error("provide either --moon-only, (--ref-summary & --ext-summary), or (--moon & --esl-logs)")
 
     moon = summarize_moon(args.moon)
-    esl = _sniffer_esl(args.esl_logs)
+    esl = _sniffer_esl(args.esl_logs, skip_ring_debug=args.skip_ring_debug)
 
     # Pair observable counters & HA address/channel mapping against internal ESL logs.
     m_ctr = moon["counters"]
@@ -780,11 +955,21 @@ def main(argv: Sequence[str] = None) -> int:
         e_chs = sorted({k.split(":")[0] for k in e_map})
         route_cmp.append({"addr": addr, "moon_ch": m_ch, "esl_ch": e_chs, "match": (not e_chs) or (m_ch in e_chs)})
 
+    n_ok = sum(1 for r in route_cmp if r["match"])
+    bad_routes = [r for r in route_cmp if not r["match"]]
+    route_summary_cmp = {
+        "total": len(route_cmp),
+        "matched": n_ok,
+        "mismatched": len(bad_routes),
+        "mismatches": bad_routes[:30],
+        "sample": route_cmp[:20],
+    }
+
     paired = {
         "case": args.case,
         "moon": moon,
         "esl_summary": {k: v for k, v in esl.items() if k != "ha_addr_ch"},
-        "routing_channel_check": route_cmp,
+        "routing_channel_check": route_summary_cmp,
         "counter_pair": {
             "moon_ring_hops": m_ctr["ringHops"],
             "esl_ring_hops": esl["ring_hops"],
@@ -793,7 +978,10 @@ def main(argv: Sequence[str] = None) -> int:
             "esl_ring_ejt_fail": esl["ring_ejt_fail"],
             "moon_ha_reads": m_ctr["haReadsIn"],
             "esl_ha_req_logs": esl["ha_req_cnt"],
+            "esl_ha_req_plain_logs": esl["ha_req_plain_cnt"],
+            "esl_ha_req_snp_logs": esl["ha_req_snp_cnt"],
             "esl_ha_rsp_logs": esl["ha_rsp_cnt"],
+            "esl_ha_retry_logs": esl["ha_retry_cnt"],
             "moon_l2_hit": m_ctr["haTagHit"],
             "moon_l2_miss": m_ctr["haTagMiss"],
             "esl_l2_hit": esl["l2_hit"],
@@ -816,15 +1004,17 @@ def main(argv: Sequence[str] = None) -> int:
     ]
     for k, v in sorted(esl["file_kinds"].items()):
         md.append(f"| {k} | {v} |")
+    ring_note = " (body skipped by flag)" if esl.get("ring_debug_skipped") else ""
     md.extend([
         "",
         "## Cross-Simulator Counters",
         "",
-        f"- Moon ring hops: {m_ctr['ringHops']} vs ESL ring hops: {esl['ring_hops']} (inject={esl['ring_inject']}, eject={esl['ring_eject']}, ejt_fail={esl['ring_ejt_fail']})",
-        f"- Moon HA reads: {m_ctr['haReadsIn']} vs ESL HA req/rsp seen: {esl['ha_req_cnt']}/{esl['ha_rsp_cnt']}",
+        f"- Moon ring hops: {m_ctr['ringHops']} vs ESL ring hops{ring_note}: {esl['ring_hops']} (inject={esl['ring_inject']}, eject={esl['ring_eject']}, ejt_fail={esl['ring_ejt_fail']})",
+        f"- Moon HA reads: {m_ctr['haReadsIn']} vs ESL HA req/rsp seen: {esl['ha_req_cnt']}/{esl['ha_rsp_cnt']} (plain={esl['ha_req_plain_cnt']}, snp={esl['ha_req_snp_cnt']}, retry={esl['ha_retry_cnt']})",
         f"- Moon L2 hit/miss: {m_ctr['haTagHit']}/{m_ctr['haTagMiss']} vs ESL L2 hit/miss: {esl['l2_hit']}/{esl['l2_miss']}",
         f"- Moon HBM reads: {m_ctr['haHbmRdReqs']} vs ESL DRAM cmds: "
         + (", ".join(f"{k}={v}" for k, v in sorted(esl["dram_cmds"].items())) or "none"),
+        f"- Routing channel check: {n_ok}/{len(route_cmp)} matched ({len(bad_routes)} mismatched)",
         f"- Moon E2E mean/p95 (ns): {moon['stages'].get('e2e_ns', {}).get('mean', 0)} / {moon['stages'].get('e2e_ns', {}).get('p95', 0)}",
         "",
     ])
@@ -835,6 +1025,16 @@ def main(argv: Sequence[str] = None) -> int:
             md.append(f"### {k} (rows={rows_n})")
             md.append("")
             md.append("| Column | Sum |")
+            md.append("| --- | ---: |")
+            for ck, cv in list(sums.items())[:25]:
+                md.append(f"| {ck} | {cv} |")
+            md.append("")
+    if esl.get("text_perf_sums"):
+        md.extend(["## ESL Text Perf Tail Sums", ""])
+        for k, sums in sorted(esl["text_perf_sums"].items()):
+            md.append(f"### {k}")
+            md.append("")
+            md.append("| Metric | Sum |")
             md.append("| --- | ---: |")
             for ck, cv in list(sums.items())[:25]:
                 md.append(f"| {ck} | {cv} |")

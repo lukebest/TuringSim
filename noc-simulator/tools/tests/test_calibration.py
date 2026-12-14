@@ -683,7 +683,7 @@ class TestSocCalibToolchain(unittest.TestCase):
                 encoding="utf-8",
             )
             (dp / "parameter_AI_top/coalesce_buffer.cfg").write_text(
-                "p_tag_enable = false;\np_lock_table_capacity = 384;\n",
+                "p_tag_enable = false;\np_lock_table_capacity = 96;\np_cache_rd_lat = 9;\np_tx_req_buffer_size = 4;\n",
                 encoding="utf-8",
             )
             (dp / "parameter_AI_bottom/L2Buf.csv").write_text(
@@ -703,7 +703,7 @@ class TestSocCalibToolchain(unittest.TestCase):
             self.assertEqual(by_mod["l2buffer"]["diff_count"], 0)
             hbm_diffs = {x["key"]: (x["moon"], x["esl"]) for x in by_mod["hbm"]["diffs"]}
             self.assertIn("RL", hbm_diffs)
-            self.assertEqual(hbm_diffs["RL"], ("51", "99"))
+            self.assertEqual(hbm_diffs["RL"], ("57", "99"))
             self.assertNotIn("DDR_TYPE", hbm_diffs)
             for fname in ("CONFIG_DIFF.json", "CONFIG_DIFF.md"):
                 errs, _ = sanitize_check.audit_file(out / fname)
@@ -776,6 +776,113 @@ class TestSocCalibToolchain(unittest.TestCase):
             self.assertEqual(esum["perf_csv_sums"]["hbmc"]["rd_cnt"], 8)
             self.assertIn("ha", esum["log_schemas"])
             for fname in ("DIFF_t.json", "REPORT_t.md"):
+                errs, _ = sanitize_check.audit_file(out / fname)
+                self.assertEqual(errs, [], f"{fname} failed sanitize: {errs}")
+
+    def test_soc_calib_diff_4000_addrs_bounded_under_256k(self):
+        import soc_calib_diff
+        import sanitize_check
+        with tempfile.TemporaryDirectory() as d:
+            dp = Path(d)
+            moon = dp / "moon"
+            (moon / "trace").mkdir(parents=True)
+            (moon / "statistics_t").write_text("drained 1\nleakedFlits 0\nstimInjected 1\nstimResponses 1\n", encoding="utf-8")
+            (moon / "trace/calib_events.csv").write_text(
+                "time_ns,stage,die,mod_id,tx_id,down_id,ch,op,addr,bytes,aux\n"
+                "10.00,STIM_INJ,1,0,1,0,req,4,0x9040000000,64,0\n"
+                "20.00,STIM_DONE,1,0,1,0,dat,1028,0x9040000000,64,0\n",
+                encoding="utf-8",
+            )
+            flit_lines = ["time_ns,die,ring,channel,kind,size_bytes,txnid,flitid,addr,bridge,ha_id,partition_id"]
+            for i in range(4200):
+                addr = f"0x{0x9000000000 + i * 512:x}"
+                flit_lines.append(f"10.0,1,0,REQ,DEV_IN,64,{i},{i},{addr},br,{i % 188},1")
+            (moon / "trace/flit.csv").write_text("\n".join(flit_lines) + "\n", encoding="utf-8")
+
+            esl = dp / "esl"
+            (esl / "HALog").mkdir(parents=True)
+            (esl / "HALog/ha0.log").write_text("TOP RXREQ addr=0x9000000000 <REQ,0> tgtid=0x1\n", encoding="utf-8")
+            out = dp / "out"
+            rc = soc_calib_diff.main(["--case", "big", "--moon", str(moon), "--esl-logs", str(esl), "--out-dir", str(out)])
+            self.assertEqual(rc, 0)
+            jp = out / "DIFF_big.json"
+            self.assertLessEqual(jp.stat().st_size, 256 * 1024)
+            diff_json = json.loads(jp.read_text(encoding="utf-8"))
+            self.assertEqual(diff_json["routing_channel_check"]["total"], 4200)
+            errs, _ = sanitize_check.audit_file(jp)
+            self.assertEqual(errs, [], f"DIFF_big.json failed sanitize: {errs}")
+
+    def test_soc_calib_diff_skip_ring_debug_and_tail_perf(self):
+        import soc_calib_diff
+        import sanitize_check
+        with tempfile.TemporaryDirectory() as d:
+            dp = Path(d)
+            moon = dp / "moon"
+            (moon / "trace").mkdir(parents=True)
+            (moon / "statistics_t").write_text(
+                "drained 1\nleakedFlits 0\nstimInjected 1\nstimResponses 1\n"
+                "cocLockTableFull 7\ndie1_FlitInjections 10\ndie1_HighwayValidUtilization 0.25\n"
+                "die0_HighwayValidUtilization 0.5\n",
+                encoding="utf-8",
+            )
+            (moon / "trace/calib_events.csv").write_text(
+                "time_ns,stage,die,mod_id,tx_id,down_id,ch,op,addr,bytes,aux\n"
+                "10.00,STIM_INJ,1,0,1,0,req,4,0x9040000000,64,0\n"
+                "20.00,STIM_DONE,1,0,1,0,dat,1028,0x9040000000,64,0\n",
+                encoding="utf-8",
+            )
+            esl = dp / "esl"
+            for sub in ("CoalesceLog", "3DioLog", "L2Log", "HBMCLog", "SllcLog"):
+                (esl / sub).mkdir(parents=True)
+            (esl / "D1_debug.txt").write_text(
+                '[10.0 ns][DEBUG] ManyRing_D1_0 sendFlit to direction 1 Time : 26 flitID : 1',
+                encoding="utf-8",
+            )
+            (esl / "CoalesceLog/coc0.log").write_text("================================================================================\ncurrent time: 500,\nTotal coalesce succ: 12\n", encoding="utf-8")
+            (esl / "3DioLog/dio0.log").write_text("current time: 500\nTotal req flits: 8\ncbusy_level=1\n", encoding="utf-8")
+            (esl / "L2Log/l2_0.log").write_text("Current Time:500\nTotal Rx ha snp cnt: 3\ntag hit: 5\n", encoding="utf-8")
+            (esl / "HBMCLog/hbm0.log").write_text("READ 4\nROW_HIT\n", encoding="utf-8")
+            (esl / "SllcLog/sllc0.log").write_text("[10 ns] [INFO] Period IN REQ BW: 1.2 GBps REQ Flit: 15\n", encoding="utf-8")
+            out = dp / "out"
+            rc = soc_calib_diff.main([
+                "--case", "skip", "--skip-ring-debug", "--moon", str(moon), "--esl-logs", str(esl), "--out-dir", str(out)
+            ])
+            self.assertEqual(rc, 0)
+            diff_json = json.loads((out / "DIFF_skip.json").read_text(encoding="utf-8"))
+            esum = diff_json["esl_summary"]
+            self.assertTrue(esum["ring_debug_skipped"])
+            self.assertEqual(esum["file_kinds"]["ring_debug"], 1)
+            self.assertEqual(esum["ring_hops"], 0)
+            self.assertEqual(esum["text_perf_sums"]["coc"]["Total_coalesce_succ"], 12)
+            self.assertEqual(esum["text_perf_sums"]["sllc"]["REQ_Flit"], 15)
+            self.assertEqual(diff_json["moon"]["counters"]["cocLockTableFull"], 7)
+            self.assertEqual(diff_json["moon"]["counters"]["topFlitInjections"], 10)
+            self.assertAlmostEqual(diff_json["moon"]["counters"]["topHighwayValidUtilAvg"], 0.25)
+            self.assertIn("coc_tail", esum["log_schemas"])
+            for fname in ("DIFF_skip.json", "REPORT_skip.md"):
+                errs, _ = sanitize_check.audit_file(out / fname)
+                self.assertEqual(errs, [], f"{fname} failed sanitize: {errs}")
+
+    def test_cfg_audit_3col_csv_and_unparsed_hint(self):
+        import cfg_audit
+        import sanitize_check
+        with tempfile.TemporaryDirectory() as d:
+            dp = Path(d)
+            (dp / "parameter_base").mkdir(parents=True)
+            (dp / "parameter_AI_bottom").mkdir(parents=True)
+            (dp / "parameter_AI_bottom/L2Buf.csv").write_text(
+                "key,value,description\nbank_cnt,8,number of banks\nbank_group_cnt,2,groups\nl2b_clk_frequency,1.8,GHz\n",
+                encoding="utf-8",
+            )
+            (dp / "parameter_base/3Dio.cfg").write_text("; ; {}\n", encoding="utf-8")
+            repo = Path(__file__).resolve().parents[3]
+            out = dp / "out"
+            rep = cfg_audit.run_audit(dp, repo, out)
+            by_mod = {m["module"]: m for m in rep["modules"]}
+            self.assertEqual(by_mod["l2buffer"]["matched_count"], 3)
+            self.assertEqual(by_mod["l2buffer"]["diff_count"], 0)
+            self.assertIn("unparsed_hint", by_mod["3dio"])
+            for fname in ("CONFIG_DIFF.json", "CONFIG_DIFF.md"):
                 errs, _ = sanitize_check.audit_file(out / fname)
                 self.assertEqual(errs, [], f"{fname} failed sanitize: {errs}")
 

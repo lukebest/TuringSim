@@ -75,18 +75,41 @@ def parse_kv_file(path: Path) -> Dict[str, str]:
             ln.strip() for ln in raw_lines
             if ln.strip() and not ln.strip().startswith(("#", "//"))
         ]
-        parsed_rows = list(csv.reader(clean_rows))
+        if clean_rows:
+            sample = "\n".join(clean_rows[:10])
+            delim = ","
+            try:
+                dialect = csv.Sniffer().sniff(sample, delimiters=",;\t")
+                delim = dialect.delimiter
+            except csv.Error:
+                if clean_rows[0].count(";") > clean_rows[0].count(","):
+                    delim = ";"
+                elif clean_rows[0].count("\t") > clean_rows[0].count(","):
+                    delim = "\t"
+            parsed_rows = list(csv.reader(clean_rows, delimiter=delim))
+        else:
+            parsed_rows = []
         if parsed_rows:
-            if all(len(r) == 2 for r in parsed_rows) and not any(
-                parsed_rows[0][0].strip().lower() in ("key", "name", "param", "parameter")
-                for _ in [0]
-            ):
+            first_k = parsed_rows[0][0].strip().lower() if parsed_rows[0] else ""
+            has_kv_header = first_k in ("key", "name", "param", "parameter")
+            if all(len(r) == 2 for r in parsed_rows) and not has_kv_header:
                 for r in parsed_rows:
                     k = _scrub_cfg_str(r[0])
                     if k:
                         out[k] = _norm_val(r[1])
             elif len(parsed_rows) >= 2 and all(len(r) == 2 for r in parsed_rows[1:]):
                 for r in parsed_rows[1:]:
+                    k = _scrub_cfg_str(r[0])
+                    if k:
+                        out[k] = _norm_val(r[1])
+            elif (
+                len(parsed_rows) >= 2
+                and len(parsed_rows[0]) >= 3
+                and all(len(r) >= 2 and re.match(r"^[A-Za-z_][A-Za-z0-9_.]{1,}$", r[0].strip()) for r in parsed_rows[1:])
+                and (has_kv_header or len(parsed_rows) > 3)
+            ):
+                rows_to_scan = parsed_rows[1:] if has_kv_header else parsed_rows
+                for r in rows_to_scan:
                     k = _scrub_cfg_str(r[0])
                     if k:
                         out[k] = _norm_val(r[1])
@@ -199,6 +222,13 @@ def run_audit(esl_dir: Path, moon_repo: Path, out_dir: Path) -> dict:
         e_kv = parse_kv_file(epath) if epath else {}
         entry = compare_maps(name, m_kv, e_kv)
         entry["esl_found"] = epath is not None
+        if epath is not None and not e_kv:
+            raw_hint = [
+                _scrub_cfg_str(ln)
+                for ln in epath.read_text(encoding="utf-8", errors="replace").splitlines()
+                if ln.strip()
+            ][:2]
+            entry["unparsed_hint"] = [h for h in raw_hint if h]
         modules.append(entry)
     hbm_entry = compare_maps("hbm", moon_hbm, esl_hbm)
     hbm_entry["esl_found"] = bool(esl_hbm)
@@ -220,6 +250,12 @@ def run_audit(esl_dir: Path, moon_repo: Path, out_dir: Path) -> dict:
         )
     lines.append("")
     for m in modules:
+        if m.get("unparsed_hint"):
+            lines.append(f"## Unparsed Hint: {m['module']}")
+            lines.append("")
+            for hl in m["unparsed_hint"]:
+                lines.append(f"- `{hl}`")
+            lines.append("")
         if not m["diffs"]:
             continue
         lines.append(f"## Diffs: {m['module']}")

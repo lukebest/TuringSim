@@ -266,8 +266,8 @@ TEST(hbm_perfect_dmc_and_small_queues) {
 }
 
 TEST(hbm_12top_spec_calibration) {
-    // Spec 08 §2-§3: PERFECT_DMC_EN=1, RL=51, tCMD_PHY=7, tDAT_PHY=13, write_ack_latency_ns=20,
-    // FCFS, TDM_BYP=1, AREF_EN=0, PBR_EN=0 -> idle read ~60 ns (+/-15%), write ACK 20 ns, 38.4 GB/s/ch.
+    // ESL-aligned 12top HBM3-12800M: PERFECT_DMC_EN=0, tDFI=0.625, RL=57, tRCD=31,
+    // tCMD_PHY=7, tDAT_PHY=13, write_ack_latency_ns=20, ZHUQUE_ENABLE=1, TDM_BYP=0, AREF_EN=1, PBR_EN=1.
     const auto p = MemParams::load(std::string(MEMSIM_DATA_DIR) + "/dv200_12top_hbm.cfg");
     std::string flat;
     for (const auto &kv : p.values()) flat += kv.first + "=" + kv.second + " ";
@@ -279,18 +279,18 @@ TEST(hbm_12top_spec_calibration) {
     const double rd32Ns = b.ns(r32);
     const double rd256Ns = b.ns(r256) - 200.0;
     const double wrAckNs = b.ns(w256) - 400.0;
-    std::cout << "   12top HBM spec: idle rd32=" << rd32Ns << " ns, rd256=" << rd256Ns << " ns (target 60+/-15%), wrAck="
-              << wrAckNs << " ns (target 20)" << std::endl;
-    CHECK(rd32Ns >= 51.0 && rd32Ns <= 65.0);
-    CHECK(rd256Ns >= 57.0 && rd256Ns <= 63.0);
+    std::cout << "   12top HBM aligned: idle rd32=" << rd32Ns << " ns, rd256=" << rd256Ns << " ns, wrAck="
+              << wrAckNs << " ns" << std::endl;
+    CHECK(rd32Ns >= 65.0 && rd32Ns <= 75.0);
+    CHECK(rd256Ns >= 85.0 && rd256Ns <= 105.0);
     CHECK(wrAckNs >= 19.0 && wrAckNs <= 21.0);
 
-    // Streaming read bandwidth: 32 B / 0.834 ns = 38.37 GB/s (~38.4 GB/s).
+    // Streaming read bandwidth at tDFI=0.625 ns (32 B / 0.625 ns = 51.2 GB/s theoretical).
     HbmBench bw(flat);
     const int n = 256;
     for (int i = 0; i < n; i++) bw.at(0, true, static_cast<std::uint64_t>(i) * 256ULL, 256);
     bw.run();
     const double gbps = static_cast<double>(n - 1) * 256.0 / (bw.ns(n - 1) - bw.ns(0));
-    std::cout << "   12top HBM spec streaming read: " << gbps << " GB/s (target 38.4)" << std::endl;
-    CHECK(gbps >= 37.5 && gbps <= 39.2);
+    std::cout << "   12top HBM aligned streaming read: " << gbps << " GB/s" << std::endl;
+    CHECK(gbps >= 45.0 && gbps <= 52.0);
 }

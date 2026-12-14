@@ -72,7 +72,7 @@ void StimCore::submitDirect(const MemOp &op, fabric::Tick now) {
                  : op.kind == MemOp::Kind::Write       ? endpoints::ReqKind::Write
                  : op.kind == MemOp::Kind::AtomicStore ? endpoints::ReqKind::AtomicStore
                                                        : endpoints::ReqKind::AtomicLoad;
-    info->datSlot = static_cast<int>(busCh);
+    info->datSlot = -1;
     info->addr = op.addr;
 
     const std::uint16_t opcode = op.kind == MemOp::Kind::Read          ? endpoints::ReadNoSnp

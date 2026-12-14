@@ -90,10 +90,10 @@ HbmConfig HbmConfig::from(const MemParams &p) {
         if (s > c.tdmTh) throw std::runtime_error("hbm param 'TDM_IDEL2BUSY_CH*_TH' must not exceed TDM_TH");
     const std::string type = unquote(p.str("DDR_TYPE", "hbm3"));
     const int rate = intOf(p, "DMC_RATE", 9600, 1);
-    // DRAMSim loads HBM/<DDR_TYPE>_<DMC_RATE>M.ini (doc 3.4); only hbm3_9600M is shipped.
-    if (type != "hbm3" || rate != 9600)
+    // DRAMSim loads HBM/<DDR_TYPE>_<DMC_RATE>M.ini (doc 3.4); support hbm3_9600M and hbm3_12800M.
+    if (type != "hbm3" || (rate != 9600 && rate != 12800))
         throw std::runtime_error("hbm params: no timing set " + type + "_" + std::to_string(rate) +
-                                 "M (only hbm3_9600M is modelled)");
+                                 "M (only hbm3_9600M/12800M are modelled)");
     if (intOf(p, "NUM_CHANS", 1, 1) != 1) throw std::runtime_error("hbm param 'NUM_CHANS': one channel per DMC instance");
     c.timeoutRd = intOf(p, "TIMEOUT_PRI_RD", c.timeoutRd, 1);
     c.timeoutWr = intOf(p, "TIMEOUT_PRI_WR", c.timeoutWr, 1);

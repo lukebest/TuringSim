@@ -61,6 +61,7 @@ void Coc::start() {
     ringPorts_ = ports_.size() - 1;
     io_ = ringPorts_;
     upDatFree_.assign(ringPorts_, 0);
+    upDatSubRr_.assign(ringPorts_, 0);
     die_ = ports_[0]->info().id.die;
     for (fabric::NocPort *p : ports_)
         ASSERT(p->info().id.die == die_, name() << ": port " << p->info().name << " is not on die " << die_);
@@ -190,9 +191,13 @@ Tick Coc::respond(const CocReq &m, Opcode op, Tick base, std::uint8_t cbusy, std
     Tick at;
     if (op == endpoints::CompData) {
         r = endpoints::makeTxn(Channel::DAT, op, pi.id, m.requester, m.upTag, m.size);
-        const std::uint64_t key = m.datSlot >= 0 ? static_cast<std::uint64_t>(m.datSlot) : m.upTag;
-        r->subChannel =
-            static_cast<std::uint8_t>(key % static_cast<std::uint64_t>(pi.subChannels[fabric::idx(Channel::DAT)]));
+        const std::uint8_t subs = static_cast<std::uint8_t>(std::max(1, pi.subChannels[fabric::idx(Channel::DAT)]));
+        if (m.datSlot >= 0) {
+            r->subChannel = static_cast<std::uint8_t>(static_cast<std::uint64_t>(m.datSlot) % subs);
+        } else {
+            r->subChannel = upDatSubRr_[p];
+            upDatSubRr_[p] = static_cast<std::uint8_t>((upDatSubRr_[p] + 1) % subs);
+        }
         at = datSlot(upDatFree_[p], base, m.size) + lat(cfg_.txDatLat);
     } else {
         r = endpoints::makeTxn(Channel::RSP, op, pi.id, m.requester, m.upTag, 0);
