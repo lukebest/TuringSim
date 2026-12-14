@@ -79,5 +79,12 @@ TagDir::Victim TagDir::fill(std::uint64_t line, std::uint32_t mask, bool dirty) 
     return v;
 }
 
+bool TagDir::invalidate(std::uint64_t line) {
+    Way *w = find(line);
+    if (!w) return false;
+    *w = Way{};
+    return true;
+}
+
 } // namespace ha
 } // namespace memsim

@@ -39,7 +39,8 @@ int log2Of(std::uint32_t v) {
 
 HomeAgent::HomeAgent(std::string name, const HaConfig &cfg, std::uint32_t id, std::shared_ptr<const Interleaver> intlv)
     : TlmEndpoint(std::move(name)), intlv_(std::move(intlv)), cfg_(withInterleave(cfg, intlv_.get())), id_(id),
-      period_(fabric::periodFromGHz(cfg.ghz)), pq_(cfg.protocolQueue, cfg.pipelines), lock_(cfg.lockTable),
+      period_(fabric::periodFromGHz(cfg.ghz)), pq_(cfg.protocolQueue, cfg.pipelines),
+      d2dPq_(cfg.protocolQueue, cfg.pipelines), lock_(cfg.lockTable), proxyLock_(cfg.lockTable),
       merge_(cfg.mergeBuffer),
       tags_(cfg.l2Count, cfg.dirSets, cfg.tagWays, cfg.sectors, intlv_ ? intlv_->hhaNum() : 0,
             intlv_ ? intlv_->intlvLog() : 9, log2Of(cfg.cachelineBytes)),
@@ -115,13 +116,22 @@ IDmc &HomeAgent::dmcOf(std::uint64_t line) {
     return *dmc_[pipe % dmcs];
 }
 
+std::uint64_t HomeAgent::calibGlobTx(const Req &r) {
+    return (static_cast<std::uint64_t>(r.dataPeer.die) << 48) |
+           (static_cast<std::uint64_t>(r.dataPeer.port & 0xFFFFu) << 32) |
+           static_cast<std::uint32_t>(r.dataTag);
+}
+
 // ------------------------------------------------------------- rx
 
 bool HomeAgent::canAccept(const fabric::Transaction &t) {
     if (t.channel != Channel::REQ && t.channel != Channel::SNP) return true;
     const int rxCap = cfg_.ingressBufDepth > 0 ? std::min(cfg_.rxReqDepth, cfg_.ingressBufDepth) : cfg_.rxReqDepth;
-    const bool rxOk = static_cast<int>(rx_.size()) < rxCap;
-    const bool datOk = cfg_.datBufSize <= 0 || static_cast<int>(reqs_.size()) < cfg_.datBufSize;
+    const bool isD2d = (t.opcode == endpoints::ReadShared || t.opcode == endpoints::MakeUnique);
+    const int rxSize = static_cast<int>(isD2d ? d2dRx_.size() : rx_.size());
+    const int inFlight = isD2d ? d2dInFlight_ : localInFlight_;
+    const bool rxOk = rxSize < rxCap;
+    const bool datOk = cfg_.datBufSize <= 0 || inFlight < cfg_.datBufSize;
     if (rxOk && datOk) return true;
     ctr_.rxFull++;
     // RetryMany (hha_core.cpp:17422): a requester refused at least
@@ -164,7 +174,8 @@ void HomeAgent::requestIn(const TxnPtr &t, Tick now) {
     case endpoints::AtomicLoad: kind = Kind::AtomicLoad; break;
     default: ASSERT(false, name() << ": unexpected request opcode " << t->opcode);
     }
-    if (info->remoteHome.valid() && info->remoteHome != ports_[0]->info().id) {
+    const bool isProxy = info->remoteHome.valid() && info->remoteHome != ports_[0]->info().id;
+    if (isProxy && !cfg_.proxyL2Cache) {
         proxyForward(t, info, kind, now);
         return;
     }
@@ -176,6 +187,10 @@ void HomeAgent::requestIn(const TxnPtr &t, Tick now) {
     r.src = t->src;
     r.tag = t->tag;
     r.isD2d = (t->opcode == endpoints::ReadShared || t->opcode == endpoints::MakeUnique);
+    if (isProxy) {
+        r.remoteHome = info->remoteHome;
+        r.reqInfo = info;
+    }
     r.dataPeer = (r.isD2d && info->origRequester.valid()) ? info->origRequester : t->src;
     r.dataTag = (r.isD2d && info->origRequester.valid()) ? info->origTag : t->tag;
     r.datSlot = info->datSlot;
@@ -185,12 +200,8 @@ void HomeAgent::requestIn(const TxnPtr &t, Tick now) {
     r.arrived = now;
     r.rxReady = cfg_.reqLatRingToRx > 1 ? now + static_cast<Tick>(cfg_.reqLatRingToRx - 1) * period_ : now;
     if (auto *ct = fabric::CalibTrace::active()) {
-        const std::uint64_t globTx =
-            (static_cast<std::uint64_t>(r.src.die) << 48) |
-            (static_cast<std::uint64_t>(r.src.port & 0xFFFFu) << 32) |
-            static_cast<std::uint32_t>(r.tag);
-        ct->record(now, "HA_RX", ports_[0]->info().id.die, id_, globTx, r.id, t->channel, t->opcode, r.addr, r.size,
-                   r.pipe);
+        ct->record(now, "HA_RX", ports_[0]->info().id.die, id_, calibGlobTx(r), r.id, t->channel, t->opcode, r.addr,
+                   r.size, r.pipe);
     }
     switch (r.kind) {
     case Kind::Read:
@@ -204,16 +215,21 @@ void HomeAgent::requestIn(const TxnPtr &t, Tick now) {
     default: ctr_.atomicsIn++; break;
     }
     refused_.erase(r.src);
-    rx_.push_back(r.id);
-    reqs_.emplace(r.id, r);
-    kick(r.rxReady);
+    if (r.isD2d) {
+        d2dRx_.push_back(r.id);
+        d2dInFlight_++;
+    } else {
+        rx_.push_back(r.id);
+        localInFlight_++;
+    }
+    reqs_.emplace(r.id, std::move(r));
+    kick(reqs_.at(nextId_).rxReady);
 }
 
 void HomeAgent::proxyForward(const TxnPtr &t, const std::shared_ptr<ReqInfo> &info, Kind kind, Tick now) {
-    const fabric::PortInfo &pi = ports_[0]->info();
     // Separate proxy ReqID namespace from COC down.id so (srcid, txnid) does not collide in traces.
     const std::uint64_t ptag = (1ULL << 24) + (++nextId_);
-    proxyReqs_.emplace(ptag, ProxyReq{info->remoteHome, t->src, t->tag, kind});
+    proxyReqs_.emplace(ptag, ProxyReq{info->remoteHome, t->src, t->tag, kind, 0});
     const Tick base = edge(now) + period_;
 
     if (kind == Kind::Write) {
@@ -227,14 +243,20 @@ void HomeAgent::proxyForward(const TxnPtr &t, const std::shared_ptr<ReqInfo> &in
 
     auto fwdInfo = std::make_shared<ReqInfo>(*info);
     fwdInfo->remoteHome = fabric::GlobalPortId{};
+    emitProxyFwd(info->remoteHome, ptag, kind, std::move(fwdInfo), base);
+}
+
+void HomeAgent::emitProxyFwd(const fabric::GlobalPortId &remoteHome, std::uint64_t ptag, Kind kind,
+                             std::shared_ptr<ReqInfo> fwdInfo, Tick base) {
+    const fabric::PortInfo &pi = ports_[0]->info();
     Channel ch = Channel::REQ;
     if (cfg_.d2dUseSnpChannel) {
-        const int pipeBit = intlv_ ? (intlv_->daw(info->addr).haPipId & 1)
-                                   : static_cast<int>((info->addr >> 9) & 1ULL);
+        const int pipeBit = intlv_ ? (intlv_->daw(fwdInfo->addr).haPipId & 1)
+                                   : static_cast<int>((fwdInfo->addr >> 9) & 1ULL);
         if (pipeBit == 1) ch = Channel::SNP;
     }
     const Opcode op = kind == Kind::Read ? endpoints::ReadShared : endpoints::MakeUnique;
-    auto fwd = endpoints::makeTxn(ch, op, pi.id, info->remoteHome, ptag, 0, std::move(fwdInfo));
+    auto fwd = endpoints::makeTxn(ch, op, pi.id, remoteHome, ptag, 0, std::move(fwdInfo));
     fwd->traceZeroSize = (ch == Channel::SNP);
     Tick &freeSlot = (ch == Channel::SNP) ? snpFree_ : reqFree_;
     const Tick slot = (std::max(base, kernel_->now()) + txPeriod_ - 1) / txPeriod_ * txPeriod_;
@@ -248,13 +270,33 @@ void HomeAgent::rspIn(const TxnPtr &t, Tick now) {
     if (t->opcode == endpoints::CompAck) return;
     auto it = proxyReqs_.find(t->tag);
     ASSERT(it != proxyReqs_.end(), name() << ": unexpected RSP opcode " << t->opcode << " tag " << t->tag);
+    const ProxyReq preq = it->second;
+    proxyReqs_.erase(it);
     if (t->opcode == endpoints::RespSepData) {
         sendRspTo(t->src, t->tag, endpoints::CompAck, edge(now) + period_);
-        proxyReqs_.erase(it);
+        if (preq.reqId != 0) {
+            Req &r = reqs_.at(preq.reqId);
+            if (r.kind == Kind::Read && cfg_.l2AllocOnReadMiss) {
+                for (std::uint64_t line = r.lineB; line < r.lineE; line++) {
+                    const std::uint32_t mask = sectorMask(line, r.addr, r.size);
+                    const std::uint32_t miss = tags_.missing(line, mask);
+                    if (!miss) continue;
+                    const std::uint32_t bytes = static_cast<std::uint32_t>(popcount(miss)) * cfg_.sectorBytes();
+                    fillLine(line, miss, false, now);
+                    l2Write(line * lineBytes(), bytes, now, nullptr);
+                }
+            }
+            ctr_.readLatencyNs.add(fabric::ticksToNs(now - r.arrived));
+            finish(preq.reqId);
+        }
         return;
     }
     if (t->opcode == endpoints::Comp) {
-        proxyReqs_.erase(it);
+        if (preq.reqId != 0) {
+            const Req &r = reqs_.at(preq.reqId);
+            ctr_.writeLatencyNs.add(fabric::ticksToNs(now - r.arrived));
+            finish(preq.reqId);
+        }
         return;
     }
     ASSERT(false, name() << ": unexpected RSP opcode " << t->opcode << " from " << t->src.str());
@@ -299,67 +341,91 @@ void HomeAgent::pump(Cycle c) {
     lastPump_ = c;
     bool again = false;
 
-    // 1. rx REQ buffer -> protocol queue (p_ingress_queue_num per cycle).
-    for (int n = 0; n < cfg_.ingressQueues && !rx_.empty(); n++) {
-        const Tick rdy = reqs_.at(rx_.front()).rxReady;
-        if (rdy >= c * period_) {
-            kick(rdy);
-            break;
+    // 1. rx REQ buffers -> protocol queues (p_ingress_queue_num per cycle; D2D first for deadlock freedom).
+    int qMoved = 0;
+    auto drainRx = [&](std::deque<std::uint64_t> &rxQ, ha::ProtocolQueue &pqTarget) {
+        while (qMoved < cfg_.ingressQueues && !rxQ.empty()) {
+            const Tick rdy = reqs_.at(rxQ.front()).rxReady;
+            if (rdy >= c * period_) {
+                kick(rdy);
+                break;
+            }
+            if (pqTarget.full()) {
+                ctr_.pqFull++;
+                break;
+            }
+            const std::uint64_t id = rxQ.front();
+            rxQ.pop_front();
+            pqTarget.push(reqs_.at(id).pipe, id);
+            qMoved++;
         }
-        if (pq_.full()) {
-            ctr_.pqFull++;
-            break;
-        }
-        const std::uint64_t id = rx_.front();
-        rx_.pop_front();
-        pq_.push(reqs_.at(id).pipe, id);
-    }
-    ctr_.pqPeak = std::max<std::int64_t>(ctr_.pqPeak, pq_.peak());
-    if (!rx_.empty() && !pq_.full() && reqs_.at(rx_.front()).rxReady < c * period_) again = true;
+    };
+    drainRx(d2dRx_, d2dPq_);
+    drainRx(rx_, pq_);
+    ctr_.pqPeak = std::max<std::int64_t>(ctr_.pqPeak, std::max(pq_.peak(), d2dPq_.peak()));
+    auto rxNeedsRetry = [&](const std::deque<std::uint64_t> &rxQ, const ha::ProtocolQueue &pqTarget) {
+        return !rxQ.empty() && !pqTarget.full() && reqs_.at(rxQ.front()).rxReady < c * period_;
+    };
+    if (rxNeedsRetry(d2dRx_, d2dPq_) || rxNeedsRetry(rx_, pq_)) again = true;
 
-    // 2. Each pipeline starts at most one request per cycle.
+    // 2. Each pipeline starts at most one request per cycle (Class-1 D2D has priority).
+    auto tryQueue = [&](int p, ha::ProtocolQueue &qObj) -> bool {
+        auto &q = qObj.fifo(p);
+        if (q.empty()) return false;
+        const std::uint64_t id = q.front();
+        Req &r = reqs_.at(id);
+        const bool useProxyLock = r.remoteHome.valid();
+        int &missCnt = useProxyLock ? proxyMissInFlight_ : missInFlight_;
+        ha::LockTable &lt = useProxyLock ? proxyLock_ : lock_;
+        if (cfg_.missBufCapacity > 0 && r.kind == Kind::Read && missCnt >= cfg_.missBufCapacity) {
+            return false;
+        }
+        if (const std::uint64_t owner = lt.conflict(r.lineB, r.lineE)) {
+            // Same line in flight: park on the owner, keep the queue slot.
+            q.pop_front();
+            lt.park(owner, id);
+            ctr_.lockConflicts++;
+            pipeFree_[static_cast<std::size_t>(p)] = c + 1;
+            again = again || !pq_.fifo(p).empty() || !d2dPq_.fifo(p).empty();
+            return true;
+        }
+        if (lt.full()) {
+            ctr_.lockFull++; // retried when an entry is released
+            return false;
+        }
+        q.pop_front();
+        qObj.release();
+        lt.lock(id, r.lineB, r.lineE);
+        ctr_.lockPeak = std::max<std::int64_t>(ctr_.lockPeak, std::max(lock_.peak(), proxyLock_.peak()));
+        pipeFree_[static_cast<std::size_t>(p)] = c + 1;
+        dispatch(r, c);
+        again = again || !pq_.fifo(p).empty() || !d2dPq_.fifo(p).empty();
+        return true;
+    };
+
     for (int p = 0; p < cfg_.pipelines; p++) {
-        auto &q = pq_.fifo(p);
-        if (q.empty()) continue;
+        if (d2dPq_.fifo(p).empty() && pq_.fifo(p).empty()) continue;
         if (pipeFree_[static_cast<std::size_t>(p)] > c) {
             again = true;
             continue;
         }
-        const std::uint64_t id = q.front();
-        Req &r = reqs_.at(id);
-        if (cfg_.missBufCapacity > 0 && r.kind == Kind::Read && missInFlight_ >= cfg_.missBufCapacity) {
-            continue;
-        }
-        if (const std::uint64_t owner = lock_.conflict(r.lineB, r.lineE)) {
-            // Same line in flight: park on the owner, keep the queue slot.
-            q.pop_front();
-            lock_.park(owner, id);
-            ctr_.lockConflicts++;
-            pipeFree_[static_cast<std::size_t>(p)] = c + 1;
-            again = again || !q.empty();
-            continue;
-        }
-        if (lock_.full()) {
-            ctr_.lockFull++; // retried when an entry is released
-            continue;
-        }
-        q.pop_front();
-        pq_.release();
-        lock_.lock(id, r.lineB, r.lineE);
-        ctr_.lockPeak = std::max<std::int64_t>(ctr_.lockPeak, lock_.peak());
-        pipeFree_[static_cast<std::size_t>(p)] = c + 1;
-        dispatch(r, c);
-        again = again || !q.empty();
+        if (!tryQueue(p, d2dPq_)) tryQueue(p, pq_);
     }
-    if (!rx_.empty() && !pq_.full() && reqs_.at(rx_.front()).rxReady < c * period_) again = true;
+    if (rxNeedsRetry(d2dRx_, d2dPq_) || rxNeedsRetry(rx_, pq_)) again = true;
     if (again) kick(c * period_);
 }
 
 void HomeAgent::dispatch(Req &r, Cycle c) {
+    if (r.remoteHome.valid()) {
+        if (r.kind == Kind::Read) proxyDispatchRead(r, c);
+        else proxyDispatchWrite(r, c);
+        return;
+    }
     const int pipeLat = cfg_.pipelineDepth + cfg_.pipeline2Delay;
     const Tick at = (c + cfg_.tagLatency + pipeLat + cfg_.txLatDirectL2) * period_;
     if (r.kind == Kind::Read) {
-        fetch(r.id, at, cfg_.l2AllocOnReadMiss, true, &HomeAgent::readReady);
+        const bool fill = cfg_.l2AllocOnReadMiss && !(cfg_.proxyL2Cache && r.isD2d);
+        fetch(r.id, at, fill, true, &HomeAgent::readReady);
         return;
     }
     // Writes and atomics need a merge buffer entry before DBIDResp.
@@ -369,6 +435,90 @@ void HomeAgent::dispatch(Req &r, Cycle c) {
         ctr_.mergeFull++;
         mergeWait_.push_back(r.id);
     }
+}
+
+void HomeAgent::proxyDispatchRead(Req &r, Cycle c) {
+    const std::uint64_t id = r.id;
+    const int pipeLat = cfg_.pipelineDepth + cfg_.pipeline2Delay;
+    const Tick l2At = (c + cfg_.tagLatency + pipeLat + cfg_.txLatDirectL2) * period_;
+    bool anyMiss = false;
+    std::uint32_t hitBytes = 0;
+    for (std::uint64_t line = r.lineB; line < r.lineE; line++) {
+        const std::uint32_t mask = sectorMask(line, r.addr, r.size);
+        const std::uint32_t miss = tags_.missing(line, mask);
+        hitBytes += static_cast<std::uint32_t>(popcount(mask & ~miss)) * cfg_.sectorBytes();
+        if (miss) anyMiss = true;
+    }
+    (anyMiss ? ctr_.tagMiss : ctr_.tagHit)++;
+    if (auto *ct = fabric::CalibTrace::active()) {
+        ct->record(l2At, "HA_TAG", ports_[0]->info().id.die, id_, calibGlobTx(r), id, Channel::REQ,
+                   endpoints::ReadNoSnp, r.addr, r.size, anyMiss ? 0 : 1);
+    }
+    if (!anyMiss) {
+        r.pending = 1;
+        r.ready = l2At;
+        if (hitBytes > 0) {
+            r.pending++;
+            l2Read(r.addr, hitBytes, l2At, [this, id, hitBytes](Tick at) {
+                if (auto *ct = fabric::CalibTrace::active()) {
+                    const Req &rq = reqs_.at(id);
+                    ct->record(at, "HA_L2_DONE", ports_[0]->info().id.die, id_, calibGlobTx(rq), id,
+                               Channel::DAT, endpoints::CompData, rq.addr, hitBytes, rq.pipe);
+                }
+                accessDone(id, at, &HomeAgent::readReady);
+            });
+        }
+        kernel_->scheduleAt(std::max(l2At, kernel_->now()),
+                            [this, id, l2At] { accessDone(id, l2At, &HomeAgent::readReady); });
+        return;
+    }
+    if (!r.holdsMissBuf) {
+        r.holdsMissBuf = true;
+        proxyMissInFlight_++;
+    }
+    const std::uint64_t ptag = (1ULL << 24) + (++nextId_);
+    proxyReqs_.emplace(ptag, ProxyReq{r.remoteHome, r.src, r.tag, r.kind, id});
+    auto fwdInfo = r.reqInfo ? std::make_shared<ReqInfo>(*r.reqInfo) : std::make_shared<ReqInfo>();
+    fwdInfo->addr = r.addr;
+    fwdInfo->size = r.size;
+    fwdInfo->remoteHome = fabric::GlobalPortId{};
+    fwdInfo->origRequester = r.src;
+    fwdInfo->origTag = r.tag;
+    fwdInfo->datSlot = r.datSlot;
+    const Tick fwdBase = (c + cfg_.tagLatency + pipeLat) * period_;
+    emitProxyFwd(r.remoteHome, ptag, Kind::Read, std::move(fwdInfo), fwdBase);
+}
+
+void HomeAgent::proxyDispatchWrite(Req &r, Cycle c) {
+    for (std::uint64_t line = r.lineB; line < r.lineE; line++) tags_.invalidate(line);
+    const int pipeLat = cfg_.pipelineDepth + cfg_.pipeline2Delay;
+    const Tick base = (c + pipeLat) * period_;
+    const std::uint64_t ptag = (1ULL << 24) + (++nextId_);
+    proxyReqs_.emplace(ptag, ProxyReq{r.remoteHome, r.src, r.tag, r.kind, r.id});
+
+    if (r.kind == Kind::Write) {
+        auto rspInfo = std::make_shared<ReqInfo>();
+        rspInfo->remoteHome = r.remoteHome;
+        rspInfo->addr = r.addr;
+        rspInfo->size = r.size;
+        Tick rspAt = base;
+        if (cfg_.strictOrderEn && (cfg_.txLatDirectL2 > 0 || cfg_.datLatRingToRx > 0))
+            rspAt += static_cast<Tick>(cfg_.txLatDirectL2 + 1 + cfg_.datLatRingToRx) * period_;
+        const Tick rspSent = sendRspTo(r.src, r.tag, endpoints::CompDBIDResp, rspAt, std::move(rspInfo));
+        if (auto *ct = fabric::CalibTrace::active()) {
+            ct->record(rspSent, "HA_TX", ports_[0]->info().id.die, id_, calibGlobTx(r), r.id, Channel::RSP,
+                       endpoints::CompDBIDResp, r.addr, r.size, 0);
+        }
+    }
+
+    auto fwdInfo = r.reqInfo ? std::make_shared<ReqInfo>(*r.reqInfo) : std::make_shared<ReqInfo>();
+    fwdInfo->addr = r.addr;
+    fwdInfo->size = r.size;
+    fwdInfo->remoteHome = fabric::GlobalPortId{};
+    fwdInfo->origRequester = r.src;
+    fwdInfo->origTag = r.tag;
+    fwdInfo->datSlot = r.datSlot;
+    emitProxyFwd(r.remoteHome, ptag, r.kind, std::move(fwdInfo), base);
 }
 
 void HomeAgent::grantMerge(Req &r, Tick when) {
@@ -417,22 +567,14 @@ void HomeAgent::fetch(std::uint64_t id, Tick when, bool fill, bool readHits, Nex
         r.pending++;
         const std::uint32_t bytes = static_cast<std::uint32_t>(popcount(miss)) * cfg_.sectorBytes();
         if (auto *ct = fabric::CalibTrace::active()) {
-            const std::uint64_t globTx =
-                (static_cast<std::uint64_t>(r.src.die) << 48) |
-                (static_cast<std::uint64_t>(r.src.port & 0xFFFFu) << 32) |
-                static_cast<std::uint32_t>(r.tag);
-            ct->record(when, "HA_DMC_ISSUE", ports_[0]->info().id.die, id_, globTx, id, Channel::REQ,
+            ct->record(when, "HA_DMC_ISSUE", ports_[0]->info().id.die, id_, calibGlobTx(r), id, Channel::REQ,
                        endpoints::ReadNoSnp, line * lineBytes(), bytes, r.pipe);
         }
         dmcIssue(IDmc::Op::Read, line * lineBytes(), bytes, when,
                           [this, id, line, miss, bytes, fill, next](Tick at) {
                               if (auto *ct = fabric::CalibTrace::active()) {
                                   const Req &rq = reqs_.at(id);
-                                  const std::uint64_t globTx =
-                                      (static_cast<std::uint64_t>(rq.src.die) << 48) |
-                                      (static_cast<std::uint64_t>(rq.src.port & 0xFFFFu) << 32) |
-                                      static_cast<std::uint32_t>(rq.tag);
-                                  ct->record(at, "HA_DMC_DONE", ports_[0]->info().id.die, id_, globTx, id,
+                                  ct->record(at, "HA_DMC_DONE", ports_[0]->info().id.die, id_, calibGlobTx(rq), id,
                                              Channel::DAT, endpoints::CompData, line * lineBytes(), bytes, rq.pipe);
                               }
                               if (fill) {
@@ -446,12 +588,8 @@ void HomeAgent::fetch(std::uint64_t id, Tick when, bool fill, bool readHits, Nex
     }
     (anyMiss ? ctr_.tagMiss : ctr_.tagHit)++;
     if (auto *ct = fabric::CalibTrace::active()) {
-        const std::uint64_t globTx =
-            (static_cast<std::uint64_t>(r.src.die) << 48) |
-            (static_cast<std::uint64_t>(r.src.port & 0xFFFFu) << 32) |
-            static_cast<std::uint32_t>(r.tag);
-        ct->record(when, "HA_TAG", ports_[0]->info().id.die, id_, globTx, id, Channel::REQ, endpoints::ReadNoSnp,
-                   r.addr, r.size, anyMiss ? 0 : 1);
+        ct->record(when, "HA_TAG", ports_[0]->info().id.die, id_, calibGlobTx(r), id, Channel::REQ,
+                   endpoints::ReadNoSnp, r.addr, r.size, anyMiss ? 0 : 1);
     }
     if (anyMiss && !r.holdsMissBuf) {
         r.holdsMissBuf = true;
@@ -462,11 +600,7 @@ void HomeAgent::fetch(std::uint64_t id, Tick when, bool fill, bool readHits, Nex
         l2Read(r.addr, hitBytes, when, [this, id, hitBytes, next](Tick at) {
             if (auto *ct = fabric::CalibTrace::active()) {
                 const Req &rq = reqs_.at(id);
-                const std::uint64_t globTx =
-                    (static_cast<std::uint64_t>(rq.src.die) << 48) |
-                    (static_cast<std::uint64_t>(rq.src.port & 0xFFFFu) << 32) |
-                    static_cast<std::uint32_t>(rq.tag);
-                ct->record(at, "HA_L2_DONE", ports_[0]->info().id.die, id_, globTx, id, Channel::DAT,
+                ct->record(at, "HA_L2_DONE", ports_[0]->info().id.die, id_, calibGlobTx(rq), id, Channel::DAT,
                            endpoints::CompData, rq.addr, hitBytes, rq.pipe);
             }
             accessDone(id, at, next);
@@ -518,12 +652,8 @@ void HomeAgent::readReady(std::uint64_t id) {
     const Tick base = r.ready + cfg_.dataDelay * period_;
     const Tick sent = sendData(r, base);
     if (auto *ct = fabric::CalibTrace::active()) {
-        const std::uint64_t globTx =
-            (static_cast<std::uint64_t>(r.src.die) << 48) |
-            (static_cast<std::uint64_t>(r.src.port & 0xFFFFu) << 32) |
-            static_cast<std::uint32_t>(r.tag);
-        ct->record(sent, "HA_TX", ports_[0]->info().id.die, id_, globTx, r.id, Channel::DAT, endpoints::CompData,
-                   r.addr, r.size, r.pipe);
+        ct->record(sent, "HA_TX", ports_[0]->info().id.die, id_, calibGlobTx(r), r.id, Channel::DAT,
+                   endpoints::CompData, r.addr, r.size, r.pipe);
     }
     if (r.isD2d) sendRsp(r, endpoints::RespSepData, base);
     ctr_.readLatencyNs.add(fabric::ticksToNs(sent - r.arrived));
@@ -551,12 +681,8 @@ void HomeAgent::writeDone(std::uint64_t id) {
     if (r.kind == Kind::AtomicLoad) {
         sent = sendData(r, r.ready + cfg_.dataDelay * period_);
         if (auto *ct = fabric::CalibTrace::active()) {
-            const std::uint64_t globTx =
-                (static_cast<std::uint64_t>(r.src.die) << 48) |
-                (static_cast<std::uint64_t>(r.src.port & 0xFFFFu) << 32) |
-                static_cast<std::uint32_t>(r.tag);
-            ct->record(sent, "HA_TX", ports_[0]->info().id.die, id_, globTx, r.id, Channel::DAT, endpoints::CompData,
-                       r.addr, r.size, r.pipe);
+            ct->record(sent, "HA_TX", ports_[0]->info().id.die, id_, calibGlobTx(r), r.id, Channel::DAT,
+                       endpoints::CompData, r.addr, r.size, r.pipe);
         }
     } else if (r.isD2d) {
         sent = sendRsp(r, endpoints::Comp, r.ready);
@@ -591,14 +717,21 @@ void HomeAgent::writeDone(std::uint64_t id) {
 
 void HomeAgent::finish(std::uint64_t id) {
     auto it = reqs_.find(id);
-    if (it != reqs_.end() && it->second.holdsMissBuf) {
-        missInFlight_--;
+    if (it == reqs_.end()) return;
+    const bool wasD2d = it->second.isD2d;
+    const bool wasProxy = it->second.remoteHome.valid();
+    (wasD2d ? d2dInFlight_ : localInFlight_)--;
+    if (it->second.holdsMissBuf) {
+        (wasProxy ? proxyMissInFlight_ : missInFlight_)--;
         it->second.holdsMissBuf = false;
     }
-    std::vector<std::uint64_t> waiters = lock_.release(id);
+    std::vector<std::uint64_t> waiters = (wasProxy ? proxyLock_ : lock_).release(id);
     // Parked requests re-enter the head of their pipeline in arrival order.
-    for (auto it = waiters.rbegin(); it != waiters.rend(); ++it) pq_.fifo(reqs_.at(*it).pipe).push_front(*it);
-    reqs_.erase(id);
+    for (auto wit = waiters.rbegin(); wit != waiters.rend(); ++wit) {
+        Req &wr = reqs_.at(*wit);
+        (wr.isD2d ? d2dPq_ : pq_).fifo(wr.pipe).push_front(*wit);
+    }
+    reqs_.erase(it);
     kick(kernel_->now());
 }
 

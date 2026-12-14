@@ -78,6 +78,8 @@ class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
         std::uint64_t tag = 0;
         fabric::GlobalPortId dataPeer; // COC IO port for DMT/DCT direct data (defaults to src)
         std::uint64_t dataTag = 0;     // COC downstream tag for DMT/DCT (defaults to tag)
+        fabric::GlobalPortId remoteHome; // valid iff this HA is acting as local Proxy HA for `r`
+        std::shared_ptr<endpoints::ReqInfo> reqInfo;
         bool isD2d = false;            // forwarded from remote proxy HA (ReadShared / MakeUnique)
         int datSlot = -1;
         int pipe = 0;
@@ -93,6 +95,7 @@ class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
         fabric::GlobalPortId requester;
         std::uint64_t reqTag = 0;
         Kind kind = Kind::Read;
+        std::uint64_t reqId = 0;       // owning proxy Req id when p_proxy_l2_cache_en=1
     };
     struct Refusal {
         int count = 0;
@@ -106,7 +109,9 @@ class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
     fabric::Tick period_, txPeriod_ = 0;
     HaCounters ctr_;
     ha::ProtocolQueue pq_;
+    ha::ProtocolQueue d2dPq_;                     // Class-1 incoming D2D requests (deadlock-free)
     ha::LockTable lock_;
+    ha::LockTable proxyLock_;                     // disjoint remote-home lines locked by proxy HA
     ha::MergeBuffer merge_;
     ha::TagDir tags_;
     std::unique_ptr<IL2Buffer> l2_;
@@ -116,7 +121,8 @@ class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
     std::vector<RateLimiter> datLimiter_;         // per DAT sub-channel, in TX periods
     std::unordered_map<std::uint64_t, Req> reqs_;
     std::unordered_map<std::uint64_t, ProxyReq> proxyReqs_;
-    std::deque<std::uint64_t> rx_;                // rx REQ buffer
+    std::deque<std::uint64_t> rx_;                // rx REQ buffer (local / proxy)
+    std::deque<std::uint64_t> d2dRx_;             // rx D2D REQ/SNP buffer (ReadShared / MakeUnique)
     std::deque<std::uint64_t> mergeWait_;         // writes holding a lock, waiting for a merge entry
     std::map<std::pair<fabric::GlobalPortId, std::uint64_t>, std::uint64_t> waitData_; // (src, tag) -> req
     std::map<std::pair<fabric::GlobalPortId, std::uint64_t>, fabric::Tick> earlyWriteData_; // D2D DCT race buffer
@@ -128,7 +134,10 @@ class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
     std::set<fabric::Cycle> wakeups_;             // scheduled pump cycles
     fabric::Cycle lastPump_ = -1;
     int writebacks_ = 0;                          // victim writebacks in flight
-    int missInFlight_ = 0;                        // outstanding read misses (p_miss_buf_capacity)
+    int missInFlight_ = 0;                        // outstanding local-home read misses (p_miss_buf_capacity)
+    int proxyMissInFlight_ = 0;                   // outstanding proxy D2D read misses
+    int localInFlight_ = 0;                       // reqs_ count for Class-0 rx_/local/proxy
+    int d2dInFlight_ = 0;                         // reqs_ count for Class-1 d2dRx_
 
     fabric::Cycle cycleOf(fabric::Tick t) const { return (t + period_ - 1) / period_; }
     fabric::Tick edge(fabric::Tick t) const { return cycleOf(t) * period_; }
@@ -137,9 +146,15 @@ class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
     int pipeOf(std::uint64_t addr) const;
     IDmc &dmcOf(std::uint64_t line);
 
+    static std::uint64_t calibGlobTx(const Req &r);
+
     void requestIn(const fabric::TxnPtr &t, fabric::Tick now);
     void proxyForward(const fabric::TxnPtr &t, const std::shared_ptr<endpoints::ReqInfo> &info, Kind kind,
                       fabric::Tick now);
+    void emitProxyFwd(const fabric::GlobalPortId &remoteHome, std::uint64_t ptag, Kind kind,
+                      std::shared_ptr<endpoints::ReqInfo> fwdInfo, fabric::Tick base);
+    void proxyDispatchRead(Req &r, fabric::Cycle c);
+    void proxyDispatchWrite(Req &r, fabric::Cycle c);
     void rspIn(const fabric::TxnPtr &t, fabric::Tick now);
     void writeDataIn(const fabric::TxnPtr &t, fabric::Tick now);
     void kick(fabric::Tick now);

@@ -167,6 +167,9 @@ def summarize_moon(results_dir: Path, top_n_divs: int = 30) -> dict:
     dio_tx_ret: Dict[str, List[Optional[float]]] = {}
     ha_rx: Dict[str, List[Optional[float]]] = {}
     ha_tx: Dict[str, List[Optional[float]]] = {}
+    ha_tx_loc: Dict[str, Tuple[int, int]] = {}
+    sllc_rx_dat: Dict[str, float] = {}
+    sllc_tx_dat: Dict[str, float] = {}
     up_to_down: Dict[str, str] = {}
     stage_counts: collections.Counter = collections.Counter()
     l2_tags = collections.Counter()
@@ -179,6 +182,8 @@ def summarize_moon(results_dir: Path, top_n_divs: int = 30) -> dict:
                 idx = {c.strip(): i for i, c in enumerate(hdr)}
                 i_t = idx["time_ns"]
                 i_st = idx["stage"]
+                i_die = idx.get("die")
+                i_mod = idx.get("mod_id")
                 i_tx = idx["tx_id"]
                 i_dn = idx["down_id"]
                 i_ch = idx["ch"]
@@ -230,11 +235,21 @@ def summarize_moon(results_dir: Path, top_n_divs: int = 30) -> dict:
                     elif st == "HA_TX":
                         if tx != "0":
                             _max_pair_update(ha_tx, tx, t, ch in ("dat", "rsp"))
+                            if ch == "dat" and i_die is not None and i_mod is not None:
+                                ha_tx_loc[tx] = (int(r[i_die]), int(r[i_mod]))
+                    elif st == "SLLC_RX":
+                        if tx != "0" and ch == "dat" and (tx not in sllc_rx_dat or t < sllc_rx_dat[tx]):
+                            sllc_rx_dat[tx] = t
+                    elif st == "SLLC_TX":
+                        if tx != "0" and ch == "dat" and (tx not in sllc_tx_dat or t > sllc_tx_dat[tx]):
+                            sllc_tx_dat[tx] = t
                     elif st == "HA_TAG":
                         l2_tags["hit" if int(r[i_aux]) == 1 else "miss"] += 1
 
     # Stage breakdown per upstream tx_id (bridged via up_to_down -> down_id when COC is on).
     tx_stage_durs: Dict[str, List[float]] = collections.defaultdict(list)
+    bucket_data: Dict[int, Dict[str, List[float]]] = collections.defaultdict(lambda: collections.defaultdict(list))
+    by_ha_s6a: Dict[Tuple[int, int], List[float]] = collections.defaultdict(list)
     slow_heap: List[Tuple[float, float, int, dict]] = []
     heap_seq = 0
     for tx, (t0, addr) in stim_inj.items():
@@ -252,21 +267,31 @@ def summarize_moon(results_dir: Path, top_n_divs: int = 30) -> dict:
         t_dio_tx_f = _pick_pair(dio_tx, net_key)
         t_ha_rx = _pick_pair(ha_rx, net_key)
         t_ha_tx = _pick_pair(ha_tx, net_key)
+        t_sllc_rx = sllc_rx_dat.get(net_key)
+        t_sllc_tx = sllc_tx_dat.get(net_key)
         t_dio_rx_b = _pick_pair(dio_rx_ret, net_key)
         t_dio_tx_b = _pick_pair(dio_tx_ret, net_key)
         t_coc_rx_b = _pick_pair(coc_rx_io, dn_key)
         t_coc_up = coc_tx_up_max.get(tx)
         t_ret_coc = t_coc_up if t_coc_up is not None else t_coc_rx_b
 
+        s5_val = round(t_ha_tx - t_ha_rx, 3) if (t_ha_rx is not None and t_ha_tx is not None) else None
+        s6a_val = round(t_dio_rx_b - t_ha_tx, 3) if (t_ha_tx is not None and t_dio_rx_b is not None) else None
+        is_rem_ret = t_sllc_rx is not None
         segs: Dict[str, Optional[float]] = {
             "e2e_ns": e2e,
             "s1_top_fwd_ns": round(t_coc_rx - t0, 3) if t_coc_rx is not None else None,
             "s2_coc_fwd_ns": round(t_coc_tx - t_coc_rx, 3) if (t_coc_rx is not None and t_coc_tx is not None) else None,
             "s3_3dio_fwd_ns": round(t_dio_tx_f - t_dio_rx_f, 3) if (t_dio_rx_f is not None and t_dio_tx_f is not None) else None,
             "s4_bot_fwd_ns": round(t_ha_rx - t_dio_tx_f, 3) if (t_dio_tx_f is not None and t_ha_rx is not None) else None,
-            "s5_ha_mem_ns": round(t_ha_tx - t_ha_rx, 3) if (t_ha_rx is not None and t_ha_tx is not None) else None,
+            "s5_ha_mem_ns": s5_val,
             "s6_bot_3dio_coc_ret_ns": round(t_ret_coc - t_ha_tx, 3) if (t_ha_tx is not None and t_ret_coc is not None) else None,
-            "s6a_bot_ret_ns": round(t_dio_rx_b - t_ha_tx, 3) if (t_ha_tx is not None and t_dio_rx_b is not None) else None,
+            "s6a_bot_ret_ns": s6a_val,
+            "s6a_local_ns": s6a_val if (s6a_val is not None and not is_rem_ret) else None,
+            "s6a_remote_ns": s6a_val if (s6a_val is not None and is_rem_ret) else None,
+            "s6a_rem_ha_to_sllc_ns": round(t_sllc_rx - t_ha_tx, 3) if (t_ha_tx is not None and t_sllc_rx is not None) else None,
+            "s6a_rem_sllc_transit_ns": round(t_sllc_tx - t_sllc_rx, 3) if (t_sllc_rx is not None and t_sllc_tx is not None) else None,
+            "s6a_rem_sllc_to_3dio_ns": round(t_dio_rx_b - t_sllc_tx, 3) if (t_sllc_tx is not None and t_dio_rx_b is not None) else None,
             "s6b_3dio_ret_ns": round(t_dio_tx_b - t_dio_rx_b, 3) if (t_dio_rx_b is not None and t_dio_tx_b is not None) else None,
             "s6c_coc_ret_ns": round(t_ret_coc - t_dio_tx_b, 3) if (t_dio_tx_b is not None and t_ret_coc is not None) else None,
             "s7_top_ret_ns": round(t7 - t_coc_up, 3) if t_coc_up is not None else None,
@@ -274,6 +299,16 @@ def summarize_moon(results_dir: Path, top_n_divs: int = 30) -> dict:
         for k, v in segs.items():
             if v is not None and v >= 0.0:
                 tx_stage_durs[k].append(v)
+        b_id = int(t0 // 2000.0) * 2000
+        if e2e >= 0.0:
+            bucket_data[b_id]["e2e"].append(e2e)
+        if s5_val is not None and s5_val >= 0.0:
+            bucket_data[b_id]["s5"].append(s5_val)
+        if s6a_val is not None and s6a_val >= 0.0:
+            bucket_data[b_id]["s6a"].append(s6a_val)
+            loc = ha_tx_loc.get(net_key)
+            if loc is not None:
+                by_ha_s6a[loc].append(s6a_val)
         if top_n_divs > 0:
             row_d = {"tx": tx, "addr": addr, "t0": round(t0, 2), "t7": round(t7, 2), **segs}
             item = (e2e, -t0, heap_seq, row_d)
@@ -284,6 +319,83 @@ def summarize_moon(results_dir: Path, top_n_divs: int = 30) -> dict:
                 heapq.heapreplace(slow_heap, item)
 
     stages_summary = {k: dist_stats(v) for k, v in sorted(tx_stage_durs.items())}
+    time_buckets = [
+        {
+            "bucket_ns": b_id,
+            "count": len(d["e2e"]),
+            "e2e_mean": round(statistics.fmean(d["e2e"]), 2) if d["e2e"] else 0.0,
+            "s5_mean": round(statistics.fmean(d["s5"]), 2) if d["s5"] else 0.0,
+            "s6a_mean": round(statistics.fmean(d["s6a"]), 2) if d["s6a"] else 0.0,
+            "s6a_p95": round(pct(d["s6a"], 0.95), 2) if d["s6a"] else 0.0,
+        }
+        for b_id, d in sorted(bucket_data.items())[:24]
+    ]
+    top_slow_has = [
+        {
+            "die": die_id,
+            "ha_id": ha_id,
+            "count": len(vals),
+            "s6a_mean": round(statistics.fmean(vals), 2),
+            "s6a_max": round(max(vals), 2),
+        }
+        for (die_id, ha_id), vals in sorted(
+            by_ha_s6a.items(), key=lambda kv: (max(kv[1]), statistics.fmean(kv[1])), reverse=True
+        )[:10]
+    ]
+
+    # Optional detail=1 summary CSVs (sllc_*.csv, linkload_*.csv)
+    detail_hotspots: Dict[str, Any] = {}
+    sllc_dat_rows: List[Tuple[int, float, float, int, str, int]] = []
+    for sp in sorted(results_dir.glob("sllc_*.csv")):
+        try:
+            with sp.open("r", encoding="utf-8", errors="replace", newline="") as sf:
+                for row in csv.DictReader(sf):
+                    if row.get("channel") == "dat":
+                        sllc_dat_rows.append((
+                            int(float(row.get("maxTransitCycles", 0) or 0)),
+                            round(float(row.get("avgTransitCycles", 0) or 0), 2),
+                            round(float(row.get("pldUtil", 0) or 0), 4),
+                            int(float(row.get("flitsOut", 0) or 0)),
+                            _scrub_schema_line(row.get("link", "")),
+                            int(float(row.get("port", 0) or 0)),
+                        ))
+        except Exception:
+            pass
+    if sllc_dat_rows:
+        sllc_dat_rows.sort(reverse=True)
+        detail_hotspots["top_sllc_dat"] = [
+            {
+                "link": lnk,
+                "port": pt,
+                "flitsOut": fl,
+                "pldUtil": util,
+                "avgTransitCycles": avg,
+                "maxTransitCycles": mx,
+            }
+            for mx, avg, util, fl, lnk, pt in sllc_dat_rows[:8]
+        ]
+
+    bot_ring_max: Dict[Tuple[int, int, int, int], Tuple[float, int]] = {}
+    for lp in sorted(results_dir.glob("linkload_*.csv")):
+        try:
+            with lp.open("r", encoding="utf-8", errors="replace", newline="") as lf:
+                for row in csv.DictReader(lf):
+                    if row.get("channel") != "dat":
+                        continue
+                    d_id = int(row.get("die", -1))
+                    if d_id not in (0, 7):
+                        continue
+                    key = (d_id, int(row["ring"]), int(row["sub"]), int(row["dir"]))
+                    vl = round(float(row.get("validLoad", 0) or 0), 4)
+                    if key not in bot_ring_max or vl > bot_ring_max[key][0]:
+                        bot_ring_max[key] = (vl, int(row.get("cs", 0)))
+        except Exception:
+            pass
+    if bot_ring_max:
+        detail_hotspots["top_bot_rings"] = [
+            {"die": d_id, "ring": rg, "sub": sb, "dir": dr, "cs": cs, "validLoad": vl}
+            for (d_id, rg, sb, dr), (vl, cs) in sorted(bot_ring_max.items(), key=lambda kv: -kv[1][0])[:10]
+        ]
 
     # Routing consistency table from flit.csv (streaming)
     routing_by_addr: Dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
@@ -370,8 +482,12 @@ def summarize_moon(results_dir: Path, top_n_divs: int = 30) -> dict:
         "cocBypassSchdFull": int(stats.get("cocBypassSchdFull", 0.0)),
         "cocReschedules": int(stats.get("cocReschedules", 0.0)),
         "haReadsIn": int(stats.get("haReadsIn", 0.0)),
+        "haWritesIn": int(stats.get("haWritesIn", 0.0)),
         "haTagHit": int(stats.get("haTagHit", 0.0)),
         "haTagMiss": int(stats.get("haTagMiss", 0.0)),
+        "haEvictions": int(stats.get("haEvictions", 0.0)),
+        "haL2bRdBytes": int(stats.get("haL2bRdBytes", 0.0)),
+        "haL2bWrBytes": int(stats.get("haL2bWrBytes", 0.0)),
         "haHbmRdReqs": int(stats.get("haHbmRdReqs", 0.0)),
         "haHbmRowHit": int(stats.get("haHbmRowHit", 0.0)),
         "haHbmRowMiss": int(stats.get("haHbmRowMiss", 0.0)),
@@ -388,7 +504,14 @@ def summarize_moon(results_dir: Path, top_n_divs: int = 30) -> dict:
         "averageDio3dTransitCycles_DAT": round(stats.get("averageDio3dTransitCycles_DAT", 0.0), 3),
         "maxDio3dTransitCycles_DAT": int(stats.get("maxDio3dTransitCycles_DAT", 0.0)),
         "sllcTransactions": int(stats.get("sllcTransactions", 0.0)),
+        "sllcFlitsIn_REQ": int(stats.get("sllcFlitsIn_REQ", 0.0)),
+        "sllcFlitsIn_SNP": int(stats.get("sllcFlitsIn_SNP", 0.0)),
+        "sllcFlitsIn_RSP": int(stats.get("sllcFlitsIn_RSP", 0.0)),
+        "sllcFlitsIn_DAT": int(stats.get("sllcFlitsIn_DAT", 0.0)),
+        "sllcPldUtil": round(stats.get("sllcPldUtil", 0.0), 4),
         "sllcTxBlockedCycles": int(stats.get("sllcTxBlockedCycles", 0.0)),
+        "averageSllcTransitCycles_REQ": round(stats.get("averageSllcTransitCycles_REQ", 0.0), 3),
+        "averageSllcTransitCycles_RSP": round(stats.get("averageSllcTransitCycles_RSP", 0.0), 3),
         "averageSllcTransitCycles_DAT": round(stats.get("averageSllcTransitCycles_DAT", 0.0), 3),
         "maxSllcTransitCycles_DAT": int(stats.get("maxSllcTransitCycles_DAT", 0.0)),
         "ringHops": hop_count,
@@ -415,6 +538,9 @@ def summarize_moon(results_dir: Path, top_n_divs: int = 30) -> dict:
     return {
         "counters": counters,
         "stages": stages_summary,
+        "time_buckets": time_buckets,
+        "top_slow_has": top_slow_has,
+        "detail_hotspots": detail_hotspots,
         "stage_event_counts": dict(stage_counts),
         "routing": routing_summary,
         "hops_by_tier": dict(hop_by_tier),
@@ -871,6 +997,53 @@ def _render_moon_md(summary: dict, case_name: str) -> str:
             f"| {st} | {d['count']} | {d['min']} | {d['p50']} | {d['mean']} | {d['p95']} | {d['p99']} | {d['max']} |"
         )
     lines.append("")
+    if summary.get("time_buckets"):
+        lines.extend([
+            "## Time-Bucketed Latency (2000 ns)",
+            "",
+            "| WindowStartNs | Count | E2E Mean | s5 HA Mean | s6a Bot Mean | s6a Bot P95 |",
+            "| --- | ---: | ---: | ---: | ---: | ---: |",
+        ])
+        for b in summary["time_buckets"]:
+            lines.append(
+                f"| {b['bucket_ns']} | {b['count']} | {b['e2e_mean']} | {b['s5_mean']} | {b['s6a_mean']} | {b['s6a_p95']} |"
+            )
+        lines.append("")
+    if summary.get("top_slow_has"):
+        lines.extend([
+            "## Top 10 Slowest HAs (s6a)",
+            "",
+            "| Die | HA ID | Count | s6a Mean | s6a Max |",
+            "| ---: | ---: | ---: | ---: | ---: |",
+        ])
+        for h in summary["top_slow_has"]:
+            lines.append(f"| {h['die']} | {h['ha_id']} | {h['count']} | {h['s6a_mean']} | {h['s6a_max']} |")
+        lines.append("")
+    dh = summary.get("detail_hotspots") or {}
+    if dh.get("top_sllc_dat") or dh.get("top_bot_rings"):
+        lines.extend(["## Detail Hotspots (SLLC DAT & Bottom DAT Rings)", ""])
+        if dh.get("top_sllc_dat"):
+            lines.extend([
+                "### Top SLLC DAT Links",
+                "",
+                "| Link | Port | FlitsOut | PldUtil | AvgTransitCyc | MaxTransitCyc |",
+                "| --- | ---: | ---: | ---: | ---: | ---: |",
+            ])
+            for s in dh["top_sllc_dat"]:
+                lines.append(
+                    f"| {s['link']} | {s['port']} | {s['flitsOut']} | {s['pldUtil']} | {s['avgTransitCycles']} | {s['maxTransitCycles']} |"
+                )
+            lines.append("")
+        if dh.get("top_bot_rings"):
+            lines.extend([
+                "### Top Bottom DAT Ring Segments",
+                "",
+                "| Die | Ring | Sub | Dir | CS | ValidLoad |",
+                "| ---: | ---: | ---: | ---: | ---: | ---: |",
+            ])
+            for r in dh["top_bot_rings"]:
+                lines.append(f"| {r['die']} | {r['ring']} | {r['sub']} | {r['dir']} | {r['cs']} | {r['validLoad']} |")
+            lines.append("")
     if summary["routing"]:
         lines.append("## Address Routing Sample")
         lines.append("")
@@ -927,6 +1100,13 @@ def _trim_json_to_cap(obj: dict, max_bytes: int = MAX_JSON_BYTES) -> str:
     if len(txt.encode("utf-8")) <= max_bytes:
         return txt
     trimmed.pop("routing", None)
+    txt = json.dumps(trimmed, ensure_ascii=False) + "\n"
+    if len(txt.encode("utf-8")) <= max_bytes:
+        return txt
+    if isinstance(trimmed.get("moon"), dict):
+        trimmed["moon"].pop("detail_hotspots", None)
+        trimmed["moon"].pop("top_slow_has", None)
+        trimmed["moon"].pop("time_buckets", None)
     return json.dumps(trimmed, ensure_ascii=False) + "\n"
 
 

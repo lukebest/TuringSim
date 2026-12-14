@@ -1007,6 +1007,65 @@ class TestSocCalibToolchain(unittest.TestCase):
                 errs, _ = sanitize_check.audit_file(out / fname)
                 self.assertEqual(errs, [], f"{fname} failed sanitize: {errs}")
 
+    def test_soc_calib_diff_bottom_xray_s6a_split_buckets_and_detail(self):
+        import soc_calib_diff
+        import sanitize_check
+        with tempfile.TemporaryDirectory() as d:
+            dp = Path(d)
+            moon = dp / "moon"
+            (moon / "trace").mkdir(parents=True)
+            (moon / "statistics_t").write_text(
+                "drained 1\nleakedFlits 0\nstimInjected 2\nstimResponses 2\n"
+                "sllcFlitsIn_DAT 4\nsllcPldUtil 0.125\n",
+                encoding="utf-8",
+            )
+            # tx 10: local read (no SLLC); tx 20: remote read (via SLLC)
+            (moon / "trace/calib_events.csv").write_text(
+                "time_ns,stage,die,mod_id,tx_id,down_id,ch,op,addr,bytes,aux\n"
+                "10.00,STIM_INJ,1,0,10,0,req,4,0x90c0000000,256,0\n"
+                "15.00,HA_RX,0,5,10,0,req,4,0x90c0000000,256,0\n"
+                "40.00,HA_TX,0,5,10,0,dat,1028,0x90c0000000,256,0\n"
+                "52.00,DIO3D_RX,0,1,10,0,dat,1028,0x90c0000000,256,1\n"
+                "60.00,STIM_DONE,1,0,10,0,dat,1028,0x90c0000000,256,0\n"
+                "2500.00,STIM_INJ,1,0,20,0,req,4,0x90c0000200,256,0\n"
+                "2510.00,HA_RX,0,5,20,0,req,4,0x90c0000200,256,0\n"
+                "2580.00,HA_TX,7,112,20,0,dat,1028,0x90c0000200,256,0\n"
+                "2595.00,SLLC_RX,7,0,20,0,dat,1028,0x90c0000200,256,0\n"
+                "2615.00,SLLC_TX,0,1,20,0,dat,1028,0x90c0000200,256,12\n"
+                "2635.00,DIO3D_RX,0,1,20,0,dat,1028,0x90c0000200,256,1\n"
+                "2645.00,STIM_DONE,1,0,20,0,dat,1028,0x90c0000200,256,0\n",
+                encoding="utf-8",
+            )
+            (moon / "sllc_t.csv").write_text(
+                "link,port,channel,cycles,flitsIn,flitsOut,datBytes,pldBitsUsed,pldUtil,avgTransitCycles,maxTransitCycles,rxPeak,pipePeak,txPeak\n"
+                "sllc3,1,dat,1000,4,4,256,2048,0.125,12.0,15,2,2,2\n",
+                encoding="utf-8",
+            )
+            (moon / "linkload_t.csv").write_text(
+                "die,ring,channel,sub,cs,dir,busy,validBusy,validLoad\n"
+                "0,18,dat,0,28,1,100,80,0.45\n"
+                "1,0,dat,0,1,0,10,5,0.95\n",
+                encoding="utf-8",
+            )
+            out = dp / "out"
+            rc = soc_calib_diff.main(["--case", "xray", "--moon-only", str(moon), "--out-dir", str(out)])
+            self.assertEqual(rc, 0)
+            base = json.loads((out / "MOON_BASELINE.json").read_text(encoding="utf-8"))
+            self.assertAlmostEqual(base["stages"]["s6a_local_ns"]["mean"], 12.0)
+            self.assertAlmostEqual(base["stages"]["s6a_remote_ns"]["mean"], 55.0)
+            self.assertAlmostEqual(base["stages"]["s6a_rem_ha_to_sllc_ns"]["mean"], 15.0)
+            self.assertAlmostEqual(base["stages"]["s6a_rem_sllc_transit_ns"]["mean"], 20.0)
+            self.assertAlmostEqual(base["stages"]["s6a_rem_sllc_to_3dio_ns"]["mean"], 20.0)
+            self.assertEqual(len(base["time_buckets"]), 2)
+            self.assertEqual(base["top_slow_has"][0]["die"], 7)
+            self.assertEqual(base["top_slow_has"][0]["ha_id"], 112)
+            self.assertEqual(base["detail_hotspots"]["top_sllc_dat"][0]["link"], "sllc3")
+            self.assertEqual(base["detail_hotspots"]["top_bot_rings"][0]["die"], 0)
+            self.assertEqual(base["detail_hotspots"]["top_bot_rings"][0]["ring"], 18)
+            for fname in ("MOON_BASELINE.json", "MOON_BASELINE.md"):
+                errs, _ = sanitize_check.audit_file(out / fname)
+                self.assertEqual(errs, [], f"{fname} failed sanitize: {errs}")
+
 
 if __name__ == "__main__":
     unittest.main()

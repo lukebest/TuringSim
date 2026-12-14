@@ -33,6 +33,8 @@ class TagDir {
     // Marks `mask` valid (and dirty if `dirty`) in `line`, allocating it in
     // the LRU way of its set if absent. Returns the line it evicted.
     Victim fill(std::uint64_t line, std::uint32_t mask, bool dirty);
+    // Invalidates a cached line if present; returns true if found.
+    bool invalidate(std::uint64_t line);
     bool contains(std::uint64_t line) const;
     std::uint32_t dirtyMask(std::uint64_t line) const;
 

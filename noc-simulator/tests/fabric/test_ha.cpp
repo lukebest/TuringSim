@@ -5,12 +5,15 @@
 #include "endpoints/Endpoints.h"
 #include "graphs/ring/MultiRingFabric.h"
 #include "memsim/api/HaNodeIf.h"
+#include "memsim/api/Interleave.h"
 #include "memsim/homeagent/HaConfig.h"
 #include "memsim/homeagent/ha/LockTable.h"
 #include "memsim/homeagent/ha/TagDir.h"
 #include "test_main.h"
 #include "test_paths.h"
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <sstream>
 
 using namespace fabric;
@@ -464,4 +467,93 @@ TEST(ha_12top_spec_calibration) {
                                                            static_cast<std::uint64_t>(i) * 256ULL, 256, 0);
     CHECK(capped.run());
     CHECK_EQ(capped.received(), std::size_t(16));
+}
+
+TEST(ha_tagdir_invalidate) {
+    memsim::ha::TagDir t(1, 1, 2, 4);
+    CHECK(!t.fill(10, 0xf, true).valid);
+    CHECK(t.contains(10));
+    CHECK_EQ(t.dirtyMask(10), 0xfu);
+    CHECK(t.invalidate(10));
+    CHECK(!t.invalidate(10));
+    CHECK(!t.contains(10));
+    CHECK_EQ(t.missing(10, 0xf), 0xfu);
+}
+
+TEST(ha_proxy_l2_cache_hit_miss_coherence_and_no_deadlock) {
+    const auto topo = ring::MultiDieTopology::load(ft::dataDir() + "/dv200_12top/system.cfg");
+    const std::string mem = MEMSIM_DATA_DIR;
+    const std::string core = CORESIM_DATA_DIR;
+    const memsim::Interleaver intlv(memsim::MemParams::load(mem + "/dv200_12top_daw.cfg"), 188);
+
+    // Find 4 unique 256B lines homed on die0 (haId < 94) and 4 on die7 (haId >= 94),
+    // all on distinct 512B granules so each is fetched from HBM once.
+    std::vector<std::uint64_t> d0Addrs, d7Addrs;
+    for (std::uint64_t i = 0; i < 4096 && (d0Addrs.size() < 4 || d7Addrs.size() < 4); ++i) {
+        const std::uint64_t a = 0x90c0000000ULL + i * 512ULL;
+        const int hid = intlv.daw(a).haId;
+        if (hid < 94 && d0Addrs.size() < 4) d0Addrs.push_back(a);
+        else if (hid >= 94 && d7Addrs.size() < 4) d7Addrs.push_back(a);
+    }
+    CHECK_EQ(d0Addrs.size(), std::size_t(4));
+    CHECK_EQ(d7Addrs.size(), std::size_t(4));
+
+    auto firstAicNode = [&](int dieId) {
+        const auto &d = topo->dies.at(static_cast<std::size_t>(dieId));
+        for (const auto &dev : d.mr->devices) {
+            if (dev.deviceKind == ring::DeviceKind::AIC && !dev.legs.empty()) {
+                const auto &ni = dev.legs[0][0];
+                return "0." + std::to_string(dieId) + "." + std::to_string(ni.ring) + "." + std::to_string(ni.cs);
+            }
+        }
+        CHECK(false);
+        return std::string();
+    };
+    const std::string nDie1 = firstAicNode(1);
+    const std::string nDie8 = firstAicNode(8);
+
+    const std::filesystem::path tmpStim =
+        std::filesystem::temp_directory_path() / "moonsim_test_ha_proxy_l2_stim.csv";
+    {
+        std::ofstream os(tmpStim);
+        os << "#cycle,node,type,addr,size,axiid\n";
+        std::uint64_t seq = 1;
+        // Phase 1 (cycle 0): simultaneous cross-half remote misses (stress mutual D2D deadlock).
+        for (std::uint64_t a : d7Addrs) os << "0," << nDie1 << ",0,0x" << std::hex << a << std::dec << ",256," << seq++ << "\n";
+        for (std::uint64_t a : d0Addrs) os << "0," << nDie8 << ",0,0x" << std::hex << a << std::dec << ",256," << seq++ << "\n";
+        // Phase 2 (cycle 2500): repeat same 8 remote reads -> 100% Proxy HA L2 hits (0 SLLC flits).
+        for (std::uint64_t a : d7Addrs) os << "2500," << nDie1 << ",0,0x" << std::hex << a << std::dec << ",256," << seq++ << "\n";
+        for (std::uint64_t a : d0Addrs) os << "2500," << nDie8 << ",0,0x" << std::hex << a << std::dec << ",256," << seq++ << "\n";
+        // Phase 3 (cycle 5000): remote write to d7Addrs[0] -> invalidates die0 proxy L2, dirties die7 home L2.
+        os << "5000," << nDie1 << ",1,0x" << std::hex << d7Addrs[0] << std::dec << ",256," << seq++ << "\n";
+        // Phase 4 (cycle 7500): remote read of d7Addrs[0] -> proxy miss, hits die7 dirty L2 (0 HBM reads).
+        os << "7500," << nDie1 << ",0,0x" << std::hex << d7Addrs[0] << std::dec << ",256," << seq++ << "\n";
+        // Phase 5 (cycle 10000): repeat remote read of d7Addrs[0] -> proxy L2 hit (0 SLLC flits).
+        os << "10000," << nDie1 << ",0,0x" << std::hex << d7Addrs[0] << std::dec << ",256," << seq++ << "\n";
+    }
+    struct Cleanup {
+        std::filesystem::path p;
+        ~Cleanup() { std::error_code ec; std::filesystem::remove(p); }
+    } cleanup{tmpStim};
+
+    const std::string specStr = "stim=" + tmpStim.string() + " stimBypassBiu=on trace=off corecfg=" + core +
+                                "/dv200_12top_aicore.cfg cores=0 mem=ha haExclude=0x254,0x255 haProxy=auto "
+                                "ha.p_miss_buf_capacity=2 ha.p_datbuf_size=4 hacfg=" +
+                                mem + "/dv200_12top_hha.cfg l2cfg=" + mem + "/dv200_12top_l2buffer.cfg hbmcfg=" + mem +
+                                "/dv200_12top_hbm.cfg coc=on coccfg=" + mem + "/dv200_12top_coc.cfg intlv=daw dawcfg=" +
+                                mem + "/dv200_12top_daw.cfg maxNs=50000";
+    auto spec = CoreWorkloadSpec::parse(specStr);
+    ring::MultiRingFabric fab(topo, ring::Mechanisms());
+    auto res = runCoreWorkload(fab, spec, coresim::TaskTable(), coresim::CoreParams(), "", "proxy_l2_test");
+
+    CHECK(res.drained);
+    CHECK_EQ(res.stats.get("inFlightAtEnd"), 0.0);
+    CHECK_EQ(res.stats.get("stimInjected"), 19.0);
+    CHECK_EQ(res.stats.get("stimResponses"), 19.0);
+    // Only the 8 Phase-1 warmup lines fetch from HBM; Remote Home HA L2 does NOT duplicate-fill on ReadShared.
+    CHECK_EQ(res.stats.get("haHbmRdReqs"), 8.0);
+    // Phase 1 (8x4=32 CompData) + Phase 3 (1x4=4 NCBWrData) + Phase 4 (1x4=4 CompData) = 40 SLLC DAT flits.
+    CHECK_EQ(res.stats.get("sllcFlitsIn_DAT"), 40.0);
+    // 8 Phase-2 proxy hits + 1 Phase-4 remote dirty-L2 hit + 1 Phase-5 proxy re-hit = 10 L2 hits.
+    CHECK_EQ(res.stats.get("haTagHit"), 10.0);
 }
