@@ -1241,195 +1241,251 @@
   },
   {
    "module": "l2buffer",
-   "matched_count": 0,
-   "diff_count": 0,
-   "diffs": [],
-   "moon_only_count": 44,
-   "moon_only": [
-    {
-     "key": "bank_cnt",
-     "moon": "8"
-    },
-    {
-     "key": "bank_conflict_en",
-     "moon": "1"
-    },
-    {
-     "key": "bank_frequency_ratio",
-     "moon": "3"
-    },
-    {
-     "key": "bank_group_cnt",
-     "moon": "2"
-    },
-    {
-     "key": "bank_group_schd_en",
-     "moon": "0"
-    },
-    {
-     "key": "bank_intlv_correlate_pq_en",
-     "moon": "1"
-    },
-    {
-     "key": "bank_log_size",
-     "moon": "6"
-    },
+   "matched_count": 32,
+   "diff_count": 6,
+   "diffs": [
     {
      "key": "bank_schd_strategy",
-     "moon": "0"
+     "moon": "0",
+     "esl": "0 #0: RR"
     },
     {
-     "key": "bus_width",
-     "moon": "512"
+     "key": "l2_compression_enable",
+     "moon": "0",
+     "esl": "false #compression #modify with hha.conf"
     },
+    {
+     "key": "l2_pgrant_qos_wrr_ratio",
+     "moon": "1:1",
+     "esl": "1:1 #wherever sent 3 pgrants to high QoS masters"
+    },
+    {
+     "key": "sub_port_cnt_list",
+     "moon": "1,2,1,2",
+     "esl": "1 2 1 2"
+    },
+    {
+     "key": "tx_dat_buf_capacity",
+     "moon": "13",
+     "esl": "13 # 12 + 10"
+    },
+    {
+     "key": "tx_rsp_buf_capacity",
+     "moon": "2",
+     "esl": "2 #for bufferless backpress rsp"
+    }
+   ],
+   "moon_only_count": 6,
+   "moon_only": [
     {
      "key": "chi_credit_cnt",
      "moon": "8"
-    },
-    {
-     "key": "correlation_buffer_capacity",
-     "moon": "10"
     },
     {
      "key": "dat_sub_port_en",
      "moon": "0"
     },
     {
-     "key": "high_qos_req_fifo_capacity",
-     "moon": "16"
-    },
-    {
-     "key": "high_qos_threshold",
-     "moon": "16"
-    },
-    {
-     "key": "l2_compression_enable",
-     "moon": "0"
-    },
-    {
-     "key": "l2_compression_latency",
-     "moon": "10"
-    },
-    {
      "key": "l2_dat_latency",
      "moon": "0"
-    },
-    {
-     "key": "l2_decompression_latency",
-     "moon": "10"
-    },
-    {
-     "key": "l2_low_retry_qos_threshold",
-     "moon": "16"
-    },
-    {
-     "key": "l2_master_qos_level_num",
-     "moon": "16"
-    },
-    {
-     "key": "l2_mata_qos_level_num",
-     "moon": "8"
-    },
-    {
-     "key": "l2_pgrant_qos_wrr_ratio",
-     "moon": "1:1"
-    },
-    {
-     "key": "l2_pipe_depth",
-     "moon": "12"
-    },
-    {
-     "key": "l2_wr_buf_latency",
-     "moon": "5"
     },
     {
      "key": "l2b_clk_frequency",
      "moon": "1.8"
     },
     {
-     "key": "max_req_size",
-     "moon": "256"
-    },
-    {
-     "key": "merge_buffer_cache_capacity",
-     "moon": "16"
-    },
-    {
-     "key": "merge_buffer_cache_enable",
-     "moon": "0"
-    },
-    {
-     "key": "merge_buffer_capacity",
-     "moon": "32"
-    },
-    {
-     "key": "mix_queue_capacity",
-     "moon": "64"
-    },
-    {
-     "key": "pgrant_threshold",
-     "moon": "3"
-    },
-    {
-     "key": "rd_buf_depth",
-     "moon": "4"
-    },
-    {
      "key": "rd_link_cnt",
      "moon": "2"
-    },
-    {
-     "key": "req_fifo_capacity",
-     "moon": "64"
-    },
-    {
-     "key": "reserve_max_cnt",
-     "moon": "16"
-    },
-    {
-     "key": "retry_threshold",
-     "moon": "3"
-    },
-    {
-     "key": "rx_async_latency",
-     "moon": "0"
-    },
-    {
-     "key": "rx_dat_buf_capacity",
-     "moon": "512"
-    },
-    {
-     "key": "snp_fifo_capacity",
-     "moon": "64"
-    },
-    {
-     "key": "sub_port_cnt_list",
-     "moon": "1,2,1,2"
-    },
-    {
-     "key": "tx_dat_buf_capacity",
-     "moon": "13"
-    },
-    {
-     "key": "tx_rsp_buf_capacity",
-     "moon": "2"
-    },
-    {
-     "key": "tx_rsp_latency",
-     "moon": "0"
     },
     {
      "key": "wr_link_cnt",
      "moon": "2"
     }
    ],
-   "esl_only_count": 0,
-   "esl_only": [],
-   "esl_found": true,
-   "unparsed_hint": [
-    "######## log ########",
-    "log_enable,false"
-   ]
+   "esl_only_count": 45,
+   "esl_only": [
+    {
+     "key": "atomic_ops_strategy",
+     "esl": "0 #atomic strategy - 0: original 1: every two cycle schedule one atomic read operation"
+    },
+    {
+     "key": "bank_interleave_en",
+     "esl": "1"
+    },
+    {
+     "key": "bank_mask_schd_en",
+     "esl": "0"
+    },
+    {
+     "key": "bank_multi_schd_en",
+     "esl": "0"
+    },
+    {
+     "key": "comp_dbid_combine_enable",
+     "esl": "false # for atomic only"
+    },
+    {
+     "key": "force_bank_intlv_balance",
+     "esl": "0"
+    },
+    {
+     "key": "high_qos_credit_en",
+     "esl": "0"
+    },
+    {
+     "key": "high_qos_credit_max_cnt",
+     "esl": "16"
+    },
+    {
+     "key": "high_qos_credit_ratio",
+     "esl": "0.35"
+    },
+    {
+     "key": "l2_FP16_merge_latency",
+     "esl": "14"
+    },
+    {
+     "key": "l2_FP16_merge_rate",
+     "esl": "2"
+    },
+    {
+     "key": "l2_FP32_merge_latency",
+     "esl": "14"
+    },
+    {
+     "key": "l2_FP32_merge_rate",
+     "esl": "1"
+    },
+    {
+     "key": "l2_fifolist_en",
+     "esl": "1"
+    },
+    {
+     "key": "l2_high_qos_txn_queue_reserve_size",
+     "esl": "1"
+    },
+    {
+     "key": "l2_random_compression_enable",
+     "esl": "0"
+    },
+    {
+     "key": "l2_random_compression_probability",
+     "esl": "70 #number of percentage e.g. 70 means 70% of the total data need compression when access MEMORY"
+    },
+    {
+     "key": "l2_random_compression_ratio",
+     "esl": "75 #compression rate e.g. 75 means when data needs compression"
+    },
+    {
+     "key": "level1_bank_cnt",
+     "esl": "2"
+    },
+    {
+     "key": "level1_bank_log_size",
+     "esl": "9"
+    },
+    {
+     "key": "log_enable",
+     "esl": "0"
+    },
+    {
+     "key": "log_enable_chi_debug",
+     "esl": "1"
+    },
+    {
+     "key": "log_enable_txn_debug",
+     "esl": "1"
+    },
+    {
+     "key": "log_interval_time",
+     "esl": "1000"
+    },
+    {
+     "key": "log_rec_max_cnt",
+     "esl": "1000000"
+    },
+    {
+     "key": "log_start_time",
+     "esl": "0"
+    },
+    {
+     "key": "merge_buffer_cache_retire_threshold",
+     "esl": "128 #after 128 cycles without being accessed"
+    },
+    {
+     "key": "noc_aware_sched_en",
+     "esl": "0"
+    },
+    {
+     "key": "noc_aware_tx_dat_en",
+     "esl": "0"
+    },
+    {
+     "key": "noc_aware_txn_rr_en",
+     "esl": "0"
+    },
+    {
+     "key": "pipe_monitor_stage_id_list",
+     "esl": "0 1 2 3"
+    },
+    {
+     "key": "pmu_window_log_size",
+     "esl": "9"
+    },
+    {
+     "key": "read_receipt_enable",
+     "esl": "1"
+    },
+    {
+     "key": "req_rd_no_conflict",
+     "esl": "1"
+    },
+    {
+     "key": "schd_rd_bank_en",
+     "esl": "1"
+    },
+    {
+     "key": "schd_rd_separate_en",
+     "esl": "1"
+    },
+    {
+     "key": "schd_rd_tx_dat_reorder_en",
+     "esl": "0"
+    },
+    {
+     "key": "snp_correlation_enable",
+     "esl": "1"
+    },
+    {
+     "key": "snp_rd_no_conflict",
+     "esl": "1"
+    },
+    {
+     "key": "trace_enable",
+     "esl": "0"
+    },
+    {
+     "key": "tx_dat_latency",
+     "esl": "0"
+    },
+    {
+     "key": "tx_noc_dat_send_by_ha_enable",
+     "esl": "1"
+    },
+    {
+     "key": "wait_txn_rsp_en",
+     "esl": "1"
+    },
+    {
+     "key": "wr_2bank_en",
+     "esl": "0"
+    },
+    {
+     "key": "wr_dat_headblock_rsc",
+     "esl": "6"
+    }
+   ],
+   "esl_found": true
   },
   {
    "module": "daw",
