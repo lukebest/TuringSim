@@ -623,3 +623,98 @@ TEST(ha_proxy_remote_dirty_eviction_writeback_over_sllc) {
     // 3 MakeUnique + 1 WriteBackFull = 4 REQ/SNP flits across SLLC.
     CHECK_EQ(res.stats.get("sllcFlitsIn_REQ") + res.stats.get("sllcFlitsIn_SNP"), 4.0);
 }
+
+TEST(ha_two_die_proxy_no_hol_deadlock_under_saturation) {
+    const auto topo = ring::MultiDieTopology::load(ft::dataDir() + "/dv200_12top/system.cfg");
+    const std::string mem = MEMSIM_DATA_DIR;
+    const std::string core = CORESIM_DATA_DIR;
+    const memsim::Interleaver intlv(memsim::MemParams::load(mem + "/dv200_12top_daw.cfg"), 188);
+
+    // Pick addresses targeting 1 paired Die-0 HA and 1 paired Die-7 HA so a small
+    // bidirectional burst saturates rx_/pq_/datbuf simultaneously on both bottom dies.
+    std::vector<std::uint64_t> d0Addrs, d7Addrs;
+    int targetHa0 = -1, targetHa7 = -1;
+    for (std::uint64_t i = 0; i < 65536 && (d0Addrs.size() < 4 || d7Addrs.size() < 4); ++i) {
+        const std::uint64_t a = 0x90c0000000ULL + i * 512ULL;
+        const int hid = intlv.daw(a).haId;
+        if (hid < 94) {
+            if (targetHa0 < 0 || hid == targetHa0) {
+                targetHa0 = hid;
+                if (d0Addrs.size() < 4) d0Addrs.push_back(a);
+            }
+        } else {
+            if (targetHa7 < 0 || hid == targetHa7) {
+                targetHa7 = hid;
+                if (d7Addrs.size() < 4) d7Addrs.push_back(a);
+            }
+        }
+    }
+    CHECK_EQ(d0Addrs.size(), std::size_t(4));
+    CHECK_EQ(d7Addrs.size(), std::size_t(4));
+
+    std::vector<std::string> nDie1to6, nDie8to13;
+    for (int d = 1; d <= 13; ++d) {
+        if (d == 0 || d == 7 || d >= static_cast<int>(topo->dies.size())) continue;
+        for (const auto &dev : topo->dies[static_cast<std::size_t>(d)].mr->devices) {
+            if (dev.deviceKind == ring::DeviceKind::AIC && !dev.legs.empty()) {
+                const auto &ni = dev.legs[0][0];
+                const std::string s = "0." + std::to_string(d) + "." + std::to_string(ni.ring) + "." + std::to_string(ni.cs);
+                if (d < 7) nDie1to6.push_back(s);
+                else nDie8to13.push_back(s);
+            }
+        }
+    }
+    CHECK(!nDie1to6.empty());
+    CHECK(!nDie8to13.empty());
+
+    const std::filesystem::path tmpStim =
+        std::filesystem::temp_directory_path() / "moonsim_test_ha_2die_hol_stim.csv";
+    std::size_t totalStim = 0;
+    {
+        std::ofstream os(tmpStim);
+        os << "#cycle,node,type,addr,size,axiid\n";
+        std::uint64_t aid = 1;
+        // Local + cross-die bursts arriving simultaneously at both paired HAs.
+        for (int step = 0; step < 12; ++step) {
+            const int cyc = 100 + step;
+            for (int k = 0; k < 16; ++k) {
+                const int typ = (step % 3 == 0) ? 0 : 1; // mix reads & writes
+                const std::uint32_t sz = typ == 0 ? 128 : 256;
+                const std::string &nA = nDie1to6[static_cast<std::size_t>(k) % nDie1to6.size()];
+                const std::string &nB = nDie8to13[static_cast<std::size_t>(k) % nDie8to13.size()];
+                const std::uint64_t a7 = d7Addrs[static_cast<std::size_t>(k % 4)];
+                const std::uint64_t a0 = d0Addrs[static_cast<std::size_t>(k % 4)];
+                os << cyc << "," << nA << "," << typ << ",0x" << std::hex << a7 << std::dec << "," << sz << "," << aid++ << "\n";
+                os << cyc << "," << nB << "," << typ << ",0x" << std::hex << a0 << std::dec << "," << sz << "," << aid++ << "\n";
+                // Concurrent local traffic to the same HAs so Class-0 occupies the shared Bridge::rq.
+                os << cyc << "," << nA << "," << typ << ",0x" << std::hex << a0 << std::dec << "," << sz << "," << aid++ << "\n";
+                os << cyc << "," << nB << "," << typ << ",0x" << std::hex << a7 << std::dec << "," << sz << "," << aid++ << "\n";
+                totalStim += 4;
+            }
+        }
+    }
+    struct Cleanup {
+        std::filesystem::path p;
+        ~Cleanup() { std::error_code ec; std::filesystem::remove(p); }
+    } cleanup{tmpStim};
+
+    const std::string specStr =
+        "stim=" + tmpStim.string() + " stimBypassBiu=on trace=off corecfg=" + core +
+        "/dv200_12top_aicore.cfg cores=0 mem=ha haExclude=0x254,0x255 haProxy=auto "
+        "ha.p_rx_req_buffer_depth=4 ha.p_protocol_que_depth=8 ha.p_miss_buf_capacity=8 "
+        "ha.p_lock_table_capacity=16 ha.p_datbuf_size=16 hacfg=" +
+        mem + "/dv200_12top_hha.cfg l2cfg=" + mem + "/dv200_12top_l2buffer.cfg hbmcfg=" + mem +
+        "/dv200_12top_hbm.cfg coc=on coccfg=" + mem + "/dv200_12top_coc.cfg intlv=daw dawcfg=" +
+        mem + "/dv200_12top_daw.cfg maxNs=10000";
+    auto spec = CoreWorkloadSpec::parse(specStr);
+    ring::MultiRingFabric fab(topo, ring::Mechanisms());
+    auto res = runCoreWorkload(fab, spec, coresim::TaskTable(), coresim::CoreParams(), "", "ha_2die_hol_test");
+
+    CHECK(res.drained);
+    CHECK_EQ(res.stats.get("inFlightAtEnd"), 0.0);
+    CHECK_EQ(res.stats.get("stimInjected"), static_cast<double>(totalStim));
+    CHECK_EQ(res.stats.get("stimPending"), 0.0);
+    CHECK(res.stats.get("haPqFull") > 0.0);
+    CHECK(res.stats.get("haRxFull") > 0.0);
+    CHECK(res.stats.get("sllcFlitsIn_REQ") + res.stats.get("sllcFlitsIn_SNP") > 0.0);
+}

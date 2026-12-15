@@ -749,7 +749,26 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
         }
     }
     if (stimMode) {
-        kernel.runUntil([&] { return ++steps % 64 == 0 && !nodes.busy() && fab.quiescent(); }, limit);
+        const fabric::Tick progStep = fabric::nsToTicks(5000.0);
+        fabric::Tick nextProg = progStep;
+        kernel.runUntil(
+            [&] {
+                if (++steps % 64 != 0) return false;
+                const fabric::Tick now = kernel.now();
+                if (now >= nextProg) {
+                    std::size_t inj = 0, pend = 0;
+                    for (auto *sc : stimCores) {
+                        inj += sc->injected();
+                        pend += sc->pending();
+                    }
+                    std::cerr << "[progress] t=" << fabric::ticksToNs(now)
+                              << "ns stimInj=" << inj << " stimPend=" << pend
+                              << " inFlight=" << fab.inFlight() << std::endl;
+                    while (nextProg <= now) nextProg += progStep;
+                }
+                return !nodes.busy() && fab.quiescent();
+            },
+            limit);
     } else if (!disp->hasWarmup() || warmupDrained) {
         if (bwStep != 0) {
             bwNext = measureStart + bwStep;
@@ -864,8 +883,17 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
     if (!res.drained) {
         std::cerr << ">>> WARNING: " << name << " did not finish before maxNs (";
         if (disp) std::cerr << disp->completed() << "/" << disp->total() << " blocks";
-        else std::cerr << "stimulus mode";
-        std::cerr << ", " << fab.inFlight() << " transactions in flight)" << std::endl;
+        else std::cerr << "stimulus mode, stimPend=" << (s.has("stimPending") ? s.get("stimPending") : 0.0);
+        std::cerr << ", inFlight=" << fab.inFlight();
+        if (!haNodes.empty()) {
+            std::cerr << ", haRxFull=" << (s.has("haRxFull") ? s.get("haRxFull") : 0.0)
+                      << ", haPqFull=" << (s.has("haPqFull") ? s.get("haPqFull") : 0.0)
+                      << ", haLockFull=" << (s.has("haLockFull") ? s.get("haLockFull") : 0.0)
+                      << ", haMergeFull=" << (s.has("haMergeFull") ? s.get("haMergeFull") : 0.0);
+        }
+        std::cerr << ", sllcTxBlk=" << (s.has("sllcTxBlockedCycles") ? s.get("sllcTxBlockedCycles") : 0.0)
+                  << ", dio3dTxBlk=" << (s.has("dio3dTxBlockedCycles") ? s.get("dio3dTxBlockedCycles") : 0.0)
+                  << ")" << std::endl;
     }
     if (flitTrace) {
         mrf->setFlitTrace(nullptr);

@@ -126,6 +126,12 @@ std::uint64_t HomeAgent::calibGlobTx(const Req &r) {
 
 bool HomeAgent::canAccept(const fabric::Transaction &t) {
     if (t.channel != Channel::REQ && t.channel != Channel::SNP) return true;
+    // In multi-die D2D CHI-lite without RetryAck/PCrdGrant, stalling the shared
+    // bottom-ring REQ/SNP eject port on Class-0 local requests blocks Class-1 D2D
+    // ReadShared/MakeUnique/WriteBackFull and causes a 2-die cyclic deadlock;
+    // ingress pressure is still accounted in requestIn() and gated via
+    // localActive_/d2dActive_ and pq_/d2dPq_ in pump().
+    if (multiDieD2d()) return true;
     const int rxCap = cfg_.ingressBufDepth > 0 ? std::min(cfg_.rxReqDepth, cfg_.ingressBufDepth) : cfg_.rxReqDepth;
     const bool isD2d = (t.opcode == endpoints::ReadShared || t.opcode == endpoints::MakeUnique ||
                         t.opcode == endpoints::WriteBackFull);
@@ -219,6 +225,12 @@ void HomeAgent::requestIn(const TxnPtr &t, Tick now) {
     default: ctr_.atomicsIn++; break;
     }
     refused_.erase(r.src);
+    if (multiDieD2d()) {
+        const int rxCap = cfg_.ingressBufDepth > 0 ? std::min(cfg_.rxReqDepth, cfg_.ingressBufDepth) : cfg_.rxReqDepth;
+        const int rxSize = static_cast<int>(r.isD2d ? d2dRx_.size() : rx_.size());
+        const int active = r.isD2d ? d2dActive_ : localActive_;
+        if (rxSize >= rxCap || (cfg_.datBufSize > 0 && active >= cfg_.datBufSize)) ctr_.rxFull++;
+    }
     if (r.isD2d) {
         d2dRx_.push_back(r.id);
         d2dInFlight_++;
@@ -360,13 +372,14 @@ void HomeAgent::pump(Cycle c) {
 
     // 1. rx REQ buffers -> protocol queues (p_ingress_queue_num per cycle; D2D first for deadlock freedom).
     int qMoved = 0;
-    auto drainRx = [&](std::deque<std::uint64_t> &rxQ, ha::ProtocolQueue &pqTarget) {
+    auto drainRx = [&](std::deque<std::uint64_t> &rxQ, ha::ProtocolQueue &pqTarget, int &active) {
         while (qMoved < cfg_.ingressQueues && !rxQ.empty()) {
             const Tick rdy = reqs_.at(rxQ.front()).rxReady;
             if (rdy >= c * period_) {
                 kick(rdy);
                 break;
             }
+            if (cfg_.datBufSize > 0 && active >= cfg_.datBufSize) break;
             if (pqTarget.full()) {
                 ctr_.pqFull++;
                 break;
@@ -374,16 +387,18 @@ void HomeAgent::pump(Cycle c) {
             const std::uint64_t id = rxQ.front();
             rxQ.pop_front();
             pqTarget.push(reqs_.at(id).pipe, id);
+            active++;
             qMoved++;
         }
     };
-    drainRx(d2dRx_, d2dPq_);
-    drainRx(rx_, pq_);
+    drainRx(d2dRx_, d2dPq_, d2dActive_);
+    drainRx(rx_, pq_, localActive_);
     ctr_.pqPeak = std::max<std::int64_t>(ctr_.pqPeak, std::max(pq_.peak(), d2dPq_.peak()));
-    auto rxNeedsRetry = [&](const std::deque<std::uint64_t> &rxQ, const ha::ProtocolQueue &pqTarget) {
-        return !rxQ.empty() && !pqTarget.full() && reqs_.at(rxQ.front()).rxReady < c * period_;
+    auto rxNeedsRetry = [&](const std::deque<std::uint64_t> &rxQ, const ha::ProtocolQueue &pqTarget, int active) {
+        return !rxQ.empty() && !pqTarget.full() && (cfg_.datBufSize <= 0 || active < cfg_.datBufSize) &&
+               reqs_.at(rxQ.front()).rxReady < c * period_;
     };
-    if (rxNeedsRetry(d2dRx_, d2dPq_) || rxNeedsRetry(rx_, pq_)) again = true;
+    if (rxNeedsRetry(d2dRx_, d2dPq_, d2dActive_) || rxNeedsRetry(rx_, pq_, localActive_)) again = true;
 
     // 2. Each pipeline starts at most one request per cycle (Class-1 D2D has priority).
     auto tryQueue = [&](int p, ha::ProtocolQueue &qObj) -> bool {
@@ -428,7 +443,7 @@ void HomeAgent::pump(Cycle c) {
         }
         if (!tryQueue(p, d2dPq_)) tryQueue(p, pq_);
     }
-    if (rxNeedsRetry(d2dRx_, d2dPq_) || rxNeedsRetry(rx_, pq_)) again = true;
+    if (rxNeedsRetry(d2dRx_, d2dPq_, d2dActive_) || rxNeedsRetry(rx_, pq_, localActive_)) again = true;
     if (again) kick(c * period_);
 }
 
@@ -836,6 +851,7 @@ void HomeAgent::finish(std::uint64_t id) {
     const bool wasD2d = it->second.isD2d;
     const bool wasProxy = it->second.remoteHome.valid();
     (wasD2d ? d2dInFlight_ : localInFlight_)--;
+    (wasD2d ? d2dActive_ : localActive_)--;
     if (it->second.holdsMissBuf) {
         (wasProxy ? proxyMissInFlight_ : missInFlight_)--;
         it->second.holdsMissBuf = false;

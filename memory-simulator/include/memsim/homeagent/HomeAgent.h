@@ -141,6 +141,10 @@ class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
     int proxyMissInFlight_ = 0;                   // outstanding proxy D2D read misses
     int localInFlight_ = 0;                       // reqs_ count for Class-0 rx_/local/proxy
     int d2dInFlight_ = 0;                         // reqs_ count for Class-1 d2dRx_
+    int localActive_ = 0;                         // admitted past rx_ into pq_/pipeline
+    int d2dActive_ = 0;                           // admitted past d2dRx_ into d2dPq_/pipeline
+
+    bool multiDieD2d() const { return intlv_ && intlv_->memDieNum() > 1; }
 
     fabric::Cycle cycleOf(fabric::Tick t) const { return (t + period_ - 1) / period_; }
     fabric::Tick edge(fabric::Tick t) const { return cycleOf(t) * period_; }

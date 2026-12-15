@@ -19,7 +19,8 @@ std::uint64_t calibGlobTx(const fabric::Transaction &tx) {
     const bool isReq = tx.channel == fabric::Channel::REQ || tx.channel == fabric::Channel::SNP;
     fabric::GlobalPortId cocPort = isReq ? tx.src : tx.dst;
     std::uint64_t tag = tx.tag;
-    if (isReq && (tx.opcode == endpoints::ReadShared || tx.opcode == endpoints::MakeUnique) && tx.payload) {
+    if (isReq && (tx.opcode == endpoints::ReadShared || tx.opcode == endpoints::MakeUnique ||
+                  tx.opcode == endpoints::WriteBackFull) && tx.payload) {
         const auto *info = static_cast<const endpoints::ReqInfo *>(tx.payload.get());
         if (info && info->origRequester.valid()) {
             cocPort = info->origRequester;
