@@ -68,7 +68,7 @@ class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
     fabric::Tick txPeriod() const { return txPeriod_; }
 
   private:
-    enum class Kind : std::uint8_t { Read, Write, AtomicStore, AtomicLoad };
+    enum class Kind : std::uint8_t { Read, Write, WriteBack, AtomicStore, AtomicLoad };
     struct Req {
         std::uint64_t id = 0;
         Kind kind = Kind::Read;
@@ -80,7 +80,9 @@ class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
         std::uint64_t dataTag = 0;     // COC downstream tag for DMT/DCT (defaults to tag)
         fabric::GlobalPortId remoteHome; // valid iff this HA is acting as local Proxy HA for `r`
         std::shared_ptr<endpoints::ReqInfo> reqInfo;
-        bool isD2d = false;            // forwarded from remote proxy HA (ReadShared / MakeUnique)
+        bool isD2d = false;            // forwarded from remote proxy HA (ReadShared / MakeUnique / WriteBackFull)
+        bool waitD2dRsp = false;       // proxy write waiting on MakeUnique Comp from remoteHome
+        bool waitL2Write = false;      // proxy write waiting on local L2 write completion
         int datSlot = -1;
         int pipe = 0;
         std::uint64_t lineB = 0, lineE = 0; // locked lines [lineB, lineE)
@@ -96,6 +98,7 @@ class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
         std::uint64_t reqTag = 0;
         Kind kind = Kind::Read;
         std::uint64_t reqId = 0;       // owning proxy Req id when p_proxy_l2_cache_en=1
+        bool isWriteBack = false;      // dirty victim WriteBackFull from local proxy L2 to remoteHome
     };
     struct Refusal {
         int count = 0;
@@ -166,7 +169,9 @@ class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
     using Next = void (HomeAgent::*)(std::uint64_t);
     void fetch(std::uint64_t id, fabric::Tick when, bool fill, bool readHits, Next next);
     void accessDone(std::uint64_t id, fabric::Tick at, Next next);
-    void fillLine(std::uint64_t line, std::uint32_t mask, bool dirty, fabric::Tick when);
+    void fillLine(std::uint64_t line, std::uint32_t mask, bool dirty, fabric::Tick when,
+                  fabric::GlobalPortId remoteHome = {});
+    void writeBackDmc(std::uint64_t id, fabric::Tick when);
     void dmcIssue(IDmc::Op op, std::uint64_t addr, std::uint32_t bytes, fabric::Tick when, IDmc::Done done);
     void l2Read(std::uint64_t addr, std::uint32_t bytes, fabric::Tick when, IL2Buffer::Done done);
     void l2Write(std::uint64_t addr, std::uint32_t bytes, fabric::Tick when, IL2Buffer::Done done);
@@ -180,6 +185,8 @@ class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
     fabric::Tick sendRspTo(fabric::GlobalPortId dst, std::uint64_t tag, endpoints::Opcode op, fabric::Tick base,
                            std::shared_ptr<void> payload = nullptr);
     fabric::Tick sendData(const Req &r, fabric::Tick base);
+    fabric::Tick sendDataTo(fabric::GlobalPortId dst, std::uint64_t tag, int datSlot, endpoints::Opcode op,
+                            std::uint32_t size, fabric::Tick base);
 };
 
 } // namespace memsim

@@ -561,6 +561,35 @@ TEST(coc_buffer_dual_channel_req_snp_rate_limit) {
     CHECK_EQ(h.host.issues.size(), std::size_t(2));
 }
 
+TEST(coc_buffer_strict_order_write_bypass) {
+    CocConfig c;
+    c.strictOrderEn = true;
+    c.writeBypass = true;
+    Bench b(c);
+    b.pushAt(0, CocKind::Write, 0x6000, 256);
+    b.run(20);
+    CHECK_EQ(b.host.issues.size(), std::size_t(1));
+    CHECK(b.host.issues[0].first->bypass);
+    CHECK_EQ(b.ctr.schdBufPeak, std::int64_t(0));
+    CHECK_EQ(b.ctr.lockTablePeak, std::int64_t(0));
+    b.retireAt(20, b.host.issues[0].first->id);
+
+    // Same-line conflict with an active LockTable entry must NOT bypass ahead.
+    Bench ord(c);
+    ord.pushAt(0, CocKind::Read, 0x7000, 256);
+    ord.run(20);
+    CHECK_EQ(ord.host.issues.size(), std::size_t(1));
+    const std::uint64_t rdId = ord.host.issues[0].first->id;
+    ord.pushAt(21, CocKind::Write, 0x7000, 256);
+    ord.run(50);
+    CHECK_EQ(ord.host.issues.size(), std::size_t(1)); // parked behind Read in LockTable
+    ord.retireAt(60, rdId);
+    ord.run(120);
+    CHECK_EQ(ord.host.issues.size(), std::size_t(2));
+    CHECK(!ord.host.issues[1].first->bypass);
+    CHECK(ord.host.issues[1].first->kind == CocKind::Write);
+}
+
 // ---------------------------------------------------------------- fabric (IO ports)
 
 TEST(coc_fabric_io_ports) {

@@ -73,6 +73,7 @@ int FlitTrace::eslOpcode(Channel ch, std::uint16_t rawOp) {
     case 13: return (1 << 8) | 2; // CompAck -> 0x102 (258)
     case 14: return (1 << 8) | 5; // CompDBIDResp -> 0x105 (261)
     case 15: return (1 << 8) | 10; // RespSepData / D2D Rsp -> 0x10a (266)
+    case 16: return 27;          // WriteBackFull -> 0x01b
     default: return static_cast<int>(rawOp);
     }
 }

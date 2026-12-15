@@ -49,6 +49,7 @@ const std::set<std::string> kKeys = {
     "p_strict_order_en",
     "p_d2d_use_snp_channel",
     "p_proxy_l2_cache_en",
+    "p_dir_global_set_en",
     "p_req_lat_ring_to_rxReqBuf",
     "p_dat_lat_ring_to_rxDatBuf",
     "p_pipelineDepth",
@@ -175,6 +176,7 @@ HaConfig HaConfig::from(const MemParams &p) {
     c.strictOrderEn = p.flag("p_strict_order_en", c.strictOrderEn);
     c.d2dUseSnpChannel = p.flag("p_d2d_use_snp_channel", c.d2dUseSnpChannel);
     c.proxyL2Cache = p.flag("p_proxy_l2_cache_en", c.proxyL2Cache);
+    c.dirGlobalSets = p.flag("p_dir_global_set_en", c.dirGlobalSets);
     c.reqLatRingToRx = nonNegativeInt(p, "p_req_lat_ring_to_rxReqBuf", c.reqLatRingToRx);
     c.datLatRingToRx = nonNegativeInt(p, "p_dat_lat_ring_to_rxDatBuf", c.datLatRingToRx);
     c.pipelineDepth = nonNegativeInt(p, "p_pipelineDepth", c.pipelineDepth);

@@ -50,7 +50,10 @@ cd "$EXP" || exit 1
 TS="$(date +%Y%m%d_%H%M%S)"
 RUNLOG="$EXP/mb_run_logs/${CASE}_run_${TS}.out"
 
-CASE_DIR_REL="$(ls -d microbench_all/mbtest_${CASE}_* 2>/dev/null | head -1)"
+CASE_DIR_REL="$(ls -d case/mbtest_${CASE}_* 2>/dev/null | head -1)"
+if [ -z "$CASE_DIR_REL" ]; then
+    CASE_DIR_REL="$(ls -d microbench_all/mbtest_${CASE}_* 2>/dev/null | head -1)"
+fi
 if [ -z "$CASE_DIR_REL" ]; then
     CASE_DIR_REL="$(ls -d microbench_all/*_${CASE}_* 2>/dev/null | head -1)"
 fi
@@ -58,7 +61,7 @@ if [ -z "$CASE_DIR_REL" ]; then
     CASE_DIR_REL="$(ls -d microbench_all/*${CASE}* 2>/dev/null | head -1)"
 fi
 if [ -z "$CASE_DIR_REL" ] || [ ! -d "$CASE_DIR_REL" ] || [ ! -f "$CASE_DIR_REL/sq_top.toml" ]; then
-    echo "ERROR: case '$CASE' not found (missing sq_top.toml) under microbench_all/" >&2
+    echo "ERROR: case '$CASE' not found (missing sq_top.toml) under case/ or microbench_all/" >&2
     exit 1
 fi
 

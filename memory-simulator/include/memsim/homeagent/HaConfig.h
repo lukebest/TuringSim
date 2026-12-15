@@ -69,6 +69,7 @@ struct HaConfig {
     bool strictOrderEn = false;        // p_strict_order_en
     bool d2dUseSnpChannel = true;      // p_d2d_use_snp_channel
     bool proxyL2Cache = true;          // p_proxy_l2_cache_en
+    bool dirGlobalSets = true;         // p_dir_global_set_en (global_set 0..dirSets-1 across slices)
 
     // Spec 06 §3.3-3.4 fixed-stage latencies (HHA cycles, default 0 = legacy)
     // and optional buffer capacity caps (0 = unlimited).

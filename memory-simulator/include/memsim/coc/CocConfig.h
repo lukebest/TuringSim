@@ -49,6 +49,7 @@ struct CocConfig {
     int channelIntlvBit = 10;          // p_channel_interleave_bit
     int xorIntlvLoopCnt = 3;           // p_xor_interleave_loop_cnt
     bool strictOrderEn = false;        // p_strict_order_en (CompDBIDResp, CompAck, WriteNoSnpFull)
+    bool writeBypass = true;           // p_write_bypass_en (WriteNoSnpFull bypasses SchdBuf/LockTable)
 
     std::uint32_t datFlitBytes() const { return busBits / 8; }
     std::uint32_t sectorBytes() const { return cachelineBytes / static_cast<std::uint32_t>(sectors); }

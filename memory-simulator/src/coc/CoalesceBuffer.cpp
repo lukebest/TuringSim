@@ -134,6 +134,11 @@ void CoalesceBuffer::tick(Cycle c) {
 
 void CoalesceBuffer::push(CocReqPtr req, Tick) {
     const Cycle ready = cycleOf(req->arrived) + cfg_.rxReqLat;
+    if (cfg_.strictOrderEn && cfg_.writeBypass && req->kind == CocKind::Write && !bypass_.full() &&
+        lock_.lookup(*req).hit == LockTable::Hit::Miss) {
+        toBypass(req, ready);
+        return;
+    }
     if (!schd_.full()) {
         schd_.add(req, ready);
         peak(ctr_.schdBufPeak, schd_.size());

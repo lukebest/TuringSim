@@ -15,11 +15,35 @@ std::uint64_t mix(std::uint64_t x) {
 }
 } // namespace
 
-TagDir::TagDir(int l2Count, int sets, int ways, int, int deintlvWays, int intlvLog, int lineLog)
+TagDir::TagDir(int l2Count, int sets, int ways, int, int deintlvWays, int intlvLog, int lineLog,
+               bool globalSets, const Interleaver *intlv)
     : l2Count_(l2Count), sets_(sets), ways_(ways), deintlv_(deintlvWays), intlvLog_(intlvLog), lineLog_(lineLog),
-      w_(static_cast<std::size_t>(l2Count) * static_cast<std::size_t>(sets) * static_cast<std::size_t>(ways)) {}
+      globalSets_(globalSets), intlv_(intlv),
+      w_(static_cast<std::size_t>(globalSets ? 1 : l2Count) * static_cast<std::size_t>(sets) *
+         static_cast<std::size_t>(ways)) {}
 
 std::size_t TagDir::setBase(std::uint64_t line) const {
+    if (globalSets_) {
+        if (sets_ <= 1) return 0;
+        const std::uint64_t pa = line << lineLog_;
+        const std::uint64_t lin = intlv_ ? intlv_->linearize(pa) : pa;
+        const std::uint64_t p = lin >> lineLog_;
+        std::uint64_t localSet = 0;
+        for (int b = 0; b < 8; ++b) {
+            const std::uint64_t bit = ((p >> b) ^ (p >> (b + 8)) ^ (p >> (b + 16))) & 1ULL;
+            localSet |= (bit << b);
+        }
+        int pipeBit = static_cast<int>((p >> 1) & 1ULL);
+        if (intlv_) {
+            try {
+                pipeBit = intlv_->daw(pa).haPipId & 1;
+            } catch (const std::exception &) {
+            }
+        }
+        const std::uint64_t gset =
+            ((localSet << 1) | static_cast<std::uint64_t>(pipeBit)) % static_cast<std::uint64_t>(sets_);
+        return static_cast<std::size_t>(gset * static_cast<std::uint64_t>(ways_));
+    }
     const std::uint64_t h =
         deintlv_ > 0
             ? deinterleaveAddr(line << lineLog_, static_cast<std::uint64_t>(deintlv_), intlvLog_) >> lineLog_
@@ -54,7 +78,7 @@ std::uint32_t TagDir::missing(std::uint64_t line, std::uint32_t mask) {
     return mask & ~w->validMask;
 }
 
-TagDir::Victim TagDir::fill(std::uint64_t line, std::uint32_t mask, bool dirty) {
+TagDir::Victim TagDir::fill(std::uint64_t line, std::uint32_t mask, bool dirty, int homeDie, std::uint32_t homePort) {
     Victim v;
     Way *w = find(line);
     if (!w) {
@@ -68,11 +92,15 @@ TagDir::Victim TagDir::fill(std::uint64_t line, std::uint32_t mask, bool dirty) 
             v.valid = true;
             v.line = w->line;
             v.dirtyMask = w->dirtyMask;
+            v.homeDie = w->homeDie;
+            v.homePort = w->homePort;
         }
         *w = Way{};
         w->valid = true;
         w->line = line;
     }
+    w->homeDie = homeDie;
+    w->homePort = homePort;
     w->validMask |= mask;
     if (dirty) w->dirtyMask |= mask;
     w->lru = ++stamp_;

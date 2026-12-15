@@ -524,9 +524,9 @@ TEST(ha_proxy_l2_cache_hit_miss_coherence_and_no_deadlock) {
         // Phase 2 (cycle 2500): repeat same 8 remote reads -> 100% Proxy HA L2 hits (0 SLLC flits).
         for (std::uint64_t a : d7Addrs) os << "2500," << nDie1 << ",0,0x" << std::hex << a << std::dec << ",256," << seq++ << "\n";
         for (std::uint64_t a : d0Addrs) os << "2500," << nDie8 << ",0,0x" << std::hex << a << std::dec << ",256," << seq++ << "\n";
-        // Phase 3 (cycle 5000): remote write to d7Addrs[0] -> invalidates die0 proxy L2, dirties die7 home L2.
+        // Phase 3 (cycle 5000): remote write to d7Addrs[0] -> write-allocates/dirties in die0 proxy L2 (dataless MakeUnique to die7).
         os << "5000," << nDie1 << ",1,0x" << std::hex << d7Addrs[0] << std::dec << ",256," << seq++ << "\n";
-        // Phase 4 (cycle 7500): remote read of d7Addrs[0] -> proxy miss, hits die7 dirty L2 (0 HBM reads).
+        // Phase 4 (cycle 7500): remote read of d7Addrs[0] -> hits die0 proxy dirty L2 (0 SLLC DAT, 0 HBM reads).
         os << "7500," << nDie1 << ",0,0x" << std::hex << d7Addrs[0] << std::dec << ",256," << seq++ << "\n";
         // Phase 5 (cycle 10000): repeat remote read of d7Addrs[0] -> proxy L2 hit (0 SLLC flits).
         os << "10000," << nDie1 << ",0,0x" << std::hex << d7Addrs[0] << std::dec << ",256," << seq++ << "\n";
@@ -552,8 +552,74 @@ TEST(ha_proxy_l2_cache_hit_miss_coherence_and_no_deadlock) {
     CHECK_EQ(res.stats.get("stimResponses"), 19.0);
     // Only the 8 Phase-1 warmup lines fetch from HBM; Remote Home HA L2 does NOT duplicate-fill on ReadShared.
     CHECK_EQ(res.stats.get("haHbmRdReqs"), 8.0);
-    // Phase 1 (8x4=32 CompData) + Phase 3 (1x4=4 NCBWrData) + Phase 4 (1x4=4 CompData) = 40 SLLC DAT flits.
-    CHECK_EQ(res.stats.get("sllcFlitsIn_DAT"), 40.0);
-    // 8 Phase-2 proxy hits + 1 Phase-4 remote dirty-L2 hit + 1 Phase-5 proxy re-hit = 10 L2 hits.
-    CHECK_EQ(res.stats.get("haTagHit"), 10.0);
+    // Only the 8 Phase-1 misses transfer data across SLLC (8 x 4 = 32 DAT flits); Phase 3 write-allocates at proxy HA.
+    CHECK_EQ(res.stats.get("sllcFlitsIn_DAT"), 32.0);
+    // 8 Phase-2 proxy hits + 1 Phase-3 write hit + 1 Phase-4 proxy dirty hit + 1 Phase-5 proxy hit = 11 L2 hits.
+    CHECK_EQ(res.stats.get("haTagHit"), 11.0);
+}
+
+TEST(ha_proxy_remote_dirty_eviction_writeback_over_sllc) {
+    const auto topo = ring::MultiDieTopology::load(ft::dataDir() + "/dv200_12top/system.cfg");
+    const std::string mem = MEMSIM_DATA_DIR;
+    const std::string core = CORESIM_DATA_DIR;
+    const memsim::Interleaver intlv(memsim::MemParams::load(mem + "/dv200_12top_daw.cfg"), 188);
+
+    std::vector<std::uint64_t> remoteAddrs;
+    int targetHa = -1;
+    for (std::uint64_t i = 0; i < 65536 && remoteAddrs.size() < 3; ++i) {
+        const std::uint64_t a = 0x90c0000000ULL + i * 512ULL;
+        const int hid = intlv.daw(a).haId;
+        if (hid >= 94 && (targetHa < 0 || hid == targetHa)) {
+            targetHa = hid;
+            remoteAddrs.push_back(a);
+        }
+    }
+    CHECK_EQ(remoteAddrs.size(), std::size_t(3));
+
+    std::string nDie1;
+    const auto &d1 = topo->dies.at(1);
+    for (const auto &dev : d1.mr->devices) {
+        if (dev.deviceKind == ring::DeviceKind::AIC && !dev.legs.empty()) {
+            const auto &ni = dev.legs[0][0];
+            nDie1 = "0.1." + std::to_string(ni.ring) + "." + std::to_string(ni.cs);
+            break;
+        }
+    }
+    CHECK(!nDie1.empty());
+
+    const std::filesystem::path tmpStim =
+        std::filesystem::temp_directory_path() / "moonsim_test_ha_proxy_wb_stim.csv";
+    {
+        std::ofstream os(tmpStim);
+        os << "#cycle,node,type,addr,size,axiid\n";
+        os << "0," << nDie1 << ",1,0x" << std::hex << remoteAddrs[0] << std::dec << ",256,1\n";
+        os << "2500," << nDie1 << ",1,0x" << std::hex << remoteAddrs[1] << std::dec << ",256,2\n";
+        os << "5000," << nDie1 << ",1,0x" << std::hex << remoteAddrs[2] << std::dec << ",256,3\n";
+    }
+    struct Cleanup {
+        std::filesystem::path p;
+        ~Cleanup() { std::error_code ec; std::filesystem::remove(p); }
+    } cleanup{tmpStim};
+
+    const std::string specStr = "stim=" + tmpStim.string() + " stimBypassBiu=on trace=off corecfg=" + core +
+                                "/dv200_12top_aicore.cfg cores=0 mem=ha haExclude=0x254,0x255 haProxy=auto "
+                                "ha.p_dirSetCntPerL2=1 ha.p_l2CacheTagWayCnt=2 hacfg=" +
+                                mem + "/dv200_12top_hha.cfg l2cfg=" + mem + "/dv200_12top_l2buffer.cfg hbmcfg=" + mem +
+                                "/dv200_12top_hbm.cfg coc=on coccfg=" + mem + "/dv200_12top_coc.cfg intlv=daw dawcfg=" +
+                                mem + "/dv200_12top_daw.cfg maxNs=50000";
+    auto spec = CoreWorkloadSpec::parse(specStr);
+    ring::MultiRingFabric fab(topo, ring::Mechanisms());
+    auto res = runCoreWorkload(fab, spec, coresim::TaskTable(), coresim::CoreParams(), "", "proxy_wb_test");
+
+    CHECK(res.drained);
+    CHECK_EQ(res.stats.get("inFlightAtEnd"), 0.0);
+    CHECK_EQ(res.stats.get("stimInjected"), 3.0);
+    CHECK_EQ(res.stats.get("stimResponses"), 3.0);
+    CHECK_EQ(res.stats.get("haEvictions"), 1.0);
+    CHECK_EQ(res.stats.get("haDirtyWritebacks"), 1.0);
+    CHECK_EQ(res.stats.get("haHbmWrReqs"), 1.0);
+    // Only the 1 dirty victim WriteBackFull transfers 4 DAT flits across SLLC; the 3 writes transfer 0 SLLC DAT.
+    CHECK_EQ(res.stats.get("sllcFlitsIn_DAT"), 4.0);
+    // 3 MakeUnique + 1 WriteBackFull = 4 REQ/SNP flits across SLLC.
+    CHECK_EQ(res.stats.get("sllcFlitsIn_REQ") + res.stats.get("sllcFlitsIn_SNP"), 4.0);
 }
