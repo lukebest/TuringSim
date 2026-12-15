@@ -875,11 +875,18 @@ Tick HomeAgent::sendRsp(const Req &r, Opcode op, Tick base) {
 Tick HomeAgent::sendRspTo(fabric::GlobalPortId dst, std::uint64_t tag, Opcode op, Tick base,
                           std::shared_ptr<void> payload) {
     const fabric::PortInfo &pi = ports_[0]->info();
-    std::size_t sub = 0;
-    for (std::size_t s = 1; s < rspFree_.size(); s++)
-        if (rspFree_[s] < rspFree_[sub]) sub = s;
     const Tick slot = (std::max(base, kernel_->now()) + txPeriod_ - 1) / txPeriod_ * txPeriod_;
-    const Tick at = std::max(slot, rspFree_[sub]);
+    std::size_t sub = rspRr_ % rspFree_.size();
+    Tick at = std::max(slot, rspFree_[sub]);
+    for (std::size_t k = 1; k < rspFree_.size(); k++) {
+        const std::size_t cand = (rspRr_ + k) % rspFree_.size();
+        const Tick candAt = std::max(slot, rspFree_[cand]);
+        if (candAt < at) {
+            sub = cand;
+            at = candAt;
+        }
+    }
+    rspRr_ = (sub + 1) % rspFree_.size();
     rspFree_[sub] = at + txPeriod_;
     auto t = endpoints::makeTxn(Channel::RSP, op, pi.id, dst, tag, 0, std::move(payload));
     t->subChannel = static_cast<std::uint8_t>(sub);

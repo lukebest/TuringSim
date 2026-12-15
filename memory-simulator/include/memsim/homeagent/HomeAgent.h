@@ -132,6 +132,7 @@ class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
     std::map<fabric::GlobalPortId, Refusal> refused_;
     std::vector<fabric::Cycle> pipeFree_;         // next HHA cycle each pipeline can start a request
     std::vector<fabric::Tick> rspFree_, datFree_; // TX slots per sub-channel
+    std::size_t rspRr_ = 0;
     fabric::Tick reqFree_ = 0, snpFree_ = 0;      // TX slots for D2D proxy REQ/SNP forwarding
     std::uint64_t nextId_ = 0;
     std::set<fabric::Cycle> wakeups_;             // scheduled pump cycles

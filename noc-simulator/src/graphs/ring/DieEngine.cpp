@@ -342,7 +342,7 @@ std::uint32_t DieEngine::localTarget(std::uint32_t srcPort, const fabric::Global
     const bool isD2dSllc = !def.topDie && !fabric.topology().die(next).topDie;
     if (isD2dSllc) {
         std::vector<const Bridge *> cands;
-        if (dst.die == next && c != Channel::RSP) {
+        if (dst.die == next) {
             const auto &peerGws = fabric.gateways(next, def.id);
             int bestTotalTier = std::numeric_limits<int>::max();
             for (const Bridge *g : gws) {

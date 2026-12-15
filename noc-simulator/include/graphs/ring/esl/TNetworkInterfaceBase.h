@@ -198,6 +198,7 @@ class TNetworkInterfaceBase {
     HighwayDirection m_l1SwapDirectionRR;
     HighwayDirection m_l1SwapCandidateDir;
     uint64_t m_l1SwapBlockInputCnt = 0;
+    uint64_t m_l1SwapEmptyWaitCycles = 0;
     // level-2 swap
     bool m_l2SwapState = false;
     uint32_t m_l2SwapCycleRemain = 0;

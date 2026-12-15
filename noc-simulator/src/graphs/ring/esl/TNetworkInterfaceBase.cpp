@@ -7,6 +7,8 @@ AMU3dMXA8tv7jfZtzFzOSkq1NhgXPYJ5uQ1bHNImjJkUluuJEAZ1SXIgnm0PV4LJCd6Y/q/brY8i
 /* $$$!!Warning: Deleting or modifying the preceding information is prohibited.$$$ */
 #include "TNetworkInterfaceBase.h"
 
+#include <algorithm>
+
 #include "TCrossStation.h"
 #include "TCsConfig.h"
 #include "TCsHighWay.h"
@@ -81,6 +83,7 @@ TNetworkInterfaceBase::TNetworkInterfaceBase(std::string moduleName, TCrossStati
     m_l1SwapCurrDirection = CC_DIRECTION;
     m_l1SwapDirectionRR = CC_DIRECTION;
     m_l1SwapCandidateDir = CC_DIRECTION;
+    m_l1SwapEmptyWaitCycles = 0;
     // swap end
 
     // flow ctrl begin
@@ -347,19 +350,32 @@ void TNetworkInterfaceBase::popSplitBuffer(HighwayDirection direction) {
 void TNetworkInterfaceBase::candidateArb(HighwayDirection& highway_dir, HighwayDirection& buffer_dir) {
     highway_dir = HIGHWAY_DIRECTION_NUM;
     buffer_dir = HIGHWAY_DIRECTION_NUM;
+    auto canInjectSwap = [&](bool& hasOutput) -> bool {
+        hasOutput = true;
+        if (m_l1SwapCurrDirection >= HIGHWAY_DIRECTION_NUM) return true;
+        hasOutput = m_pBelongCS->m_pCsHighWay->m_hasOutputFlit.at(m_l1SwapCurrDirection);
+        if (hasOutput) {
+            m_l1SwapEmptyWaitCycles = 0;
+            return true;
+        }
+        const NetworkFlit* hwFlit = m_pBelongCS->m_pCsHighWay->m_sendFlit.at(m_l1SwapCurrDirection);
+        const uint64_t ringRev =
+            std::max<uint64_t>(1, m_pBelongCS->m_pCsConfig->m_pBelongRingConfig->m_oneCycleLatency);
+        const bool emptySlot = (hwFlit == nullptr) || !hwFlit->valid;
+        const bool stalledEmpty = emptySlot && (m_l1SwapEmptyWaitCycles >= ringRev);
+        if (!stalledEmpty) {
+            m_l1SwapEmptyWaitCycles++;
+            m_l1SwapBlockInputCnt++;
+            return false;
+        }
+        return true;
+    };
     if (m_portConfig->m_singleSplitEn) {
         if (m_inputHead[CC_DIRECTION].empty()) return;
         NetworkFlit* flit = m_inputHead.at(CC_DIRECTION).front();
         if (m_l1SwapState) {
-            if (m_l1SwapCurrDirection < HIGHWAY_DIRECTION_NUM) {
-                const NetworkFlit* hwFlit = m_pBelongCS->m_pCsHighWay->m_sendFlit.at(m_l1SwapCurrDirection);
-                const bool slotAvailable = (hwFlit == nullptr) || !hwFlit->valid ||
-                                           m_pBelongCS->m_pCsHighWay->m_hasOutputFlit.at(m_l1SwapCurrDirection);
-                if (!slotAvailable) {
-                    m_l1SwapBlockInputCnt++;
-                    return;
-                }
-            }
+            bool hasOutput = true;
+            if (!canInjectSwap(hasOutput)) return;
             highway_dir = m_l1SwapCurrDirection;
         } else {
             highway_dir = static_cast<HighwayDirection>(flit->outport_id);
@@ -418,18 +434,11 @@ void TNetworkInterfaceBase::candidateArb(HighwayDirection& highway_dir, HighwayD
     }
 
     if (m_l1SwapState) {
-        if (m_l1SwapCurrDirection < HIGHWAY_DIRECTION_NUM) {
-            const NetworkFlit* hwFlit = m_pBelongCS->m_pCsHighWay->m_sendFlit.at(m_l1SwapCurrDirection);
-            const bool slotAvailable = (hwFlit == nullptr) || !hwFlit->valid ||
-                                       m_pBelongCS->m_pCsHighWay->m_hasOutputFlit.at(m_l1SwapCurrDirection);
-            if (!slotAvailable) {
-                m_l1SwapBlockInputCnt++;
-                return;
-            }
-        }
-        // Priority 3-swap: RR between two heads, switch direction every 2 successful packets
+        bool hasOutput = true;
+        if (!canInjectSwap(hasOutput)) return;
+        // Priority 3-swap: RR between two heads on normal swap; prefer natural direction when breaking empty stall.
         highway_dir = m_l1SwapCurrDirection;
-        buffer_dir = m_l1SwapDirectionRR;
+        buffer_dir = hasOutput ? m_l1SwapDirectionRR : m_l1SwapCurrDirection;
         return;
     }
 
@@ -519,6 +528,7 @@ void TNetworkInterfaceBase::popCandidate(uint32_t highway_dir) {
 
     // swap
     if (m_l1SwapState) {
+        m_l1SwapEmptyWaitCycles = 0;
         m_l1SwapInputCurNum++;
         m_l1SwapInputAllNum++;
         if ((m_l1SwapInputAllNum % 2) == 0) {
@@ -728,12 +738,14 @@ void TNetworkInterfaceBase::updateSwapState() {
                 m_l1SwapEntriesCnt++;
                 m_l1SwapStateByIngress = enter_c1;
                 m_l1SwapInputCurNum = 0;
+                m_l1SwapEmptyWaitCycles = 0;
                 ESL_LOG_INFOI(m_pBelongCS->m_pBelongRing->m_debugLogger, "Time : {:d} {:s} enter level 1 swap state. c1={}, c2={}.", m_pBelongCS->m_currentTime, m_moduleName, enter_c1, enter_c2);
             }
         } else {
             m_l1SwapCyclesCnt++;
             if (exit_c2 && (exit_c1 || exit_c3)) {
                 m_l1SwapState = false;
+                m_l1SwapEmptyWaitCycles = 0;
                 ESL_LOG_INFOI(m_pBelongCS->m_pBelongRing->m_debugLogger, "Time : {:d} {:s} exit level 1 swap state. c1={}, c2={}, c3={}.", m_pBelongCS->m_currentTime, m_moduleName, exit_c1, exit_c2,
                               exit_c3);
             }

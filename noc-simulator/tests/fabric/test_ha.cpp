@@ -777,3 +777,91 @@ TEST(ha_rbrg_l1swap_no_empty_highway_deadlock) {
     CHECK_EQ(res.stats.get("stimInjected"), static_cast<double>(totalStim));
     CHECK_EQ(res.stats.get("stimPending"), 0.0);
 }
+
+TEST(ha_and_coc_rsp_subchannel_balanced) {
+    const auto topo = ring::MultiDieTopology::load(ft::dataDir() + "/dv200_12top/system.cfg");
+    const std::string mem = MEMSIM_DATA_DIR;
+    const std::string core = CORESIM_DATA_DIR;
+
+    std::vector<std::string> nodes;
+    for (int d = 1; d <= 13; ++d) {
+        if (d == 0 || d == 7 || d >= static_cast<int>(topo->dies.size())) continue;
+        for (const auto &dev : topo->dies[static_cast<std::size_t>(d)].mr->devices) {
+            if (dev.deviceKind == ring::DeviceKind::AIC && (dev.portId & 1u) == 0 && !dev.legs.empty()) {
+                const auto &ni = dev.legs[0][0];
+                nodes.push_back("0." + std::to_string(d) + "." + std::to_string(ni.ring) + "." + std::to_string(ni.cs));
+            }
+        }
+    }
+    CHECK_EQ(nodes.size(), std::size_t(120));
+
+    const std::filesystem::path tmpDir = std::filesystem::temp_directory_path() / "moonsim_test_rsp_bal";
+    std::filesystem::create_directories(tmpDir);
+    const std::filesystem::path tmpStim = tmpDir / "stim.csv";
+    std::size_t totalStim = 0;
+    {
+        std::ofstream os(tmpStim);
+        os << "#cycle,node,type,addr,size,axiid\n";
+        std::uint64_t aid = 1;
+        // 16 read bursts across all 120 cores hitting both local and remote bottom dies -> exercises HA RSP + COC CompAck.
+        for (int step = 0; step < 16; ++step) {
+            const int cyc = 100 + step * 2;
+            for (std::size_t i = 0; i < nodes.size(); ++i) {
+                const std::uint64_t addr = 0x90c0000000ULL + (static_cast<std::uint64_t>(step) * 120 + i) * 4608ULL;
+                os << cyc << "," << nodes[i] << ",0,0x" << std::hex << addr << std::dec << ",128," << aid++ << "\n";
+                totalStim++;
+            }
+        }
+    }
+    struct Cleanup {
+        std::filesystem::path p;
+        ~Cleanup() { std::error_code ec; std::filesystem::remove_all(p); }
+    } cleanup{tmpDir};
+
+    const std::string specStr =
+        "stim=" + tmpStim.string() + " stimBypassBiu=on detail=1 trace=off corecfg=" + core +
+        "/dv200_12top_aicore.cfg cores=0 mem=ha haExclude=0x254,0x255 haProxy=auto "
+        "ha.p_dirSetCntPerL2=16 hbm.close_page_ap=1 hacfg=" +
+        mem + "/dv200_12top_hha.cfg l2cfg=" + mem + "/dv200_12top_l2buffer.cfg hbmcfg=" + mem +
+        "/dv200_12top_hbm.cfg coc=on coccfg=" + mem + "/dv200_12top_coc.cfg intlv=daw dawcfg=" +
+        mem + "/dv200_12top_daw.cfg maxNs=8000";
+    auto spec = CoreWorkloadSpec::parse(specStr);
+    ring::MultiRingFabric fab(topo, ring::Mechanisms());
+    auto res = runCoreWorkload(fab, spec, coresim::TaskTable(), coresim::CoreParams(), tmpDir.string(), "rsp_bal_test");
+
+    CHECK(res.drained);
+    CHECK_EQ(res.stats.get("inFlightAtEnd"), 0.0);
+    CHECK_EQ(res.stats.get("leakedFlits"), 0.0);
+    CHECK_EQ(res.stats.get("stimInjected"), static_cast<double>(totalStim));
+
+    const std::filesystem::path linkLoadPath = tmpDir / "linkload_rsp_bal_test.csv";
+    std::ifstream lf(linkLoadPath);
+    CHECK(lf.is_open());
+    std::string line;
+    std::getline(lf, line); // header: die,ring,channel,sub,cs,dir,busy,validBusy,validLoad
+    double rspSum[2] = {0.0, 0.0};
+    while (std::getline(lf, line)) {
+        std::stringstream ss(line);
+        std::string dieS, ringS, chS, subS, csS, dirS, busyS, vbusyS, vloadS;
+        if (!std::getline(ss, dieS, ',')) continue;
+        std::getline(ss, ringS, ',');
+        std::getline(ss, chS, ',');
+        std::getline(ss, subS, ',');
+        std::getline(ss, csS, ',');
+        std::getline(ss, dirS, ',');
+        std::getline(ss, busyS, ',');
+        std::getline(ss, vbusyS, ',');
+        std::getline(ss, vloadS, ',');
+        const int die = std::stoi(dieS);
+        if ((die == 0 || die == 7) && chS == "RSP") {
+            const int sub = std::stoi(subS);
+            if (sub == 0 || sub == 1) rspSum[sub] += std::stod(vloadS);
+        }
+    }
+    const double totalRsp = rspSum[0] + rspSum[1];
+    CHECK(totalRsp > 0.0);
+    const double sub0Share = rspSum[0] / totalRsp;
+    std::cout << "   12top bottom RSP subchannel share: sub0=" << sub0Share << " (sum0=" << rspSum[0]
+              << ", sum1=" << rspSum[1] << ")" << std::endl;
+    CHECK(sub0Share >= 0.35 && sub0Share <= 0.65);
+}
