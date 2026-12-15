@@ -1,55 +1,66 @@
-1. 执行状态
-- Step 1：退出码 0（5 个 grep 均命中；cmake 配置 0；强制重编 0；simulator/ESL sim/用例检查 0；`df` Avail=754G）
-- Step 2：`cfg_audit.py` 退出码 0（1 value mismatch / 7 modules）；`sanitize_check.py` 退出码 0（[SAFE TO EXPORT] 2 file(s), total=37637 B）
-- Step 3：退出码 0；`reuse_full=1`；CSV 行数 1018921
-- Step 4：退出码 0；`stimIncludeSys=on`；已生成 `statistics_*`、`trace/calib_events.csv` 及 detail 附加 CSV
-- Step 5：主命令退出码 0（`REPORT_bl00_full.md` 16255 B；`DIFF_bl00_full.json` 39444 B ≤ 262144 B）；可选 Ring：flit 0、shim 0、event_diff 1（2515 处分歧，报告已生成）
-- Step 6：退出码 0（[SAFE TO EXPORT] 5 file(s), total=96495 B）
+Step 2 已结束：d07 完成 full-run + MoonSim + diff；ll17 ESL 成功但 MoonSim 超时；e06/g01/af01 在 ESL 阶段返回 rc=1。先核对各用例元信息再执行 Step 3。
 
-2. `CONFIG_DIFF.md` 完整内容
 
-# Static Parameter Config Diff (MoonSim vs Internal)
 
-| Module | ESL Found | Matched | Diffs | Moon-only | ESL-only |
-| --- | --- | ---: | ---: | ---: | ---: |
-| 3dio | YES | 48 | 0 | 0 | 6 |
-| sllc | YES | 1 | 0 | 34 | 80 |
-| coc | YES | 28 | 0 | 6 | 80 |
-| hha | YES | 31 | 0 | 11 | 80 |
-| l2buffer | YES | 38 | 0 | 6 | 45 |
-| daw | YES | 6 | 0 | 22 | 43 |
-| hbm | YES | 46 | 1 | 16 | 80 |
+## 1. 执行状态
 
-## Diffs: hbm
+- **Step 1：退出码 0**。脚本可执行、差分工具参数、config 键、CMake 配置、Release 编译、MoonSim simulator、ESL sim 可执行检查均 rc=0。
+  - 用例发现：`ll17 found=yes`、`d07 found=yes`、`e06 found=yes`、`g01 found=yes`、`af01 found=yes`
+  - `df` Avail：ESL 侧 **901G**，OUT_DIR 侧 **901G**
+- **Step 2：循环脚本退出码 0**（单用例故障隔离生效，未使用 `set -e`）。逐用例结果：
+  - `ll17`：ESL 全量成功（exit_cycle=49000，激励 1,725,641 行）；MoonSim 首次重放失败后按流程回退 `stimIncludeSys=off`，最终 `moon_rc=124`（1800s 超时），diff 跳过。
+  - `d07`：ESL 全量成功（exit_cycle=35560）；MoonSim 重放成功；配对差分成功。
+  - `e06`：ESL 未正常结束（模拟器 rc=139、okmsg=0），仅产出部分 CSV，`esl_rc=1`；moon/diff 跳过。
+  - `g01`：ESL 未正常结束（模拟器 rc=134、okmsg=0），仅产出部分 CSV，`esl_rc=1`；moon/diff 跳过。
+  - `af01`：ESL 未正常结束（模拟器 rc=134、okmsg=0），仅产出部分 CSV，`esl_rc=1`；moon/diff 跳过。
+- **Step 3：退出码 0**。生成 `SUMMARY_phase3.md`（`Cases summarized: 1`）。
+- **Step 4：退出码 0**。`sanitize_check.py` 全部通过，待带出文件共 3 个、总计 **55,269 bytes**（严格小于 900 KB）。
 
-| Key | MoonSim | Internal |
-| --- | --- | --- |
-| STATE_LOG | 0 | 1 |
+## 2. 逐用例 `CASE_STATUS` 清单
 
-3. `REPORT_bl00_full.md` 完整内容
+```text
+CASE_STATUS case=ll17 reuse=0 stim_sys=off esl_rc=0 moon_rc=124 diff_rc=SKIP
+CASE_STATUS case=d07 reuse=0 stim_sys=on exit_cycle=35560 esl_rc=0 moon_rc=0 diff_rc=0
+CASE_STATUS case=e06 reuse=0 esl_rc=1 moon_rc=SKIP diff_rc=SKIP
+CASE_STATUS case=g01 reuse=0 esl_rc=1 moon_rc=SKIP diff_rc=SKIP
+CASE_STATUS case=af01 reuse=0 esl_rc=1 moon_rc=SKIP diff_rc=SKIP
+```
 
-# SoC Paired Calibration Report: bl00_full
+## 3. `SUMMARY_phase3.md` 完整内容
 
-## ESL Log Coverage
+```markdown
+# SoC Phase 3 Multi-Case Summary (phase3)
 
-| Log Kind | Files |
-| --- | ---: |
-| coc | 96 |
-| dio3d | 96 |
-| ha | 564 |
-| hbmc | 376 |
-| l2 | 190 |
-| ring_debug | 1297 |
-| sllc | 56 |
+Cases summarized: 1
 
+## Overview: Timing, Stimulus & E2E Latency
+
+| Case | Stim (Rd/Wr/Sys) | ESL Exit Cyc (ns) | Moon ns (Drained) | E2E Mean / P95 (ns) | Moon COC In (Rd/Wr) |
+| --- | --- | --- | --- | --- | --- |
+| d07 | 741244 (3364/737880/1564) | 35560 (14224.0) | 21857.2 (1) | 2048.726 / 7170.8 | 3364 / 737880 |
+
+## Module Counters: HA / L2 / HBM / SLLC (MoonSim vs ESL)
+
+| Case | Moon HA Rd/Wr/Evict/DirtyWB | L2 WrLines (Moon vs ESL) | L2 RdLines (Moon vs ESL) | HBM Rd/Wr (Moon vs ESL) | SLLC DAT (Moon vs ESL) | Blk (SLLC/3DIO) |
+| --- | --- | --- | --- | --- | --- | --- |
+| d07 | 581/1106844/0/0 | 737451.2 vs 700904.0 | 179.8 vs 162.2 | 41/0 vs 45/111230 | 1474930 vs 32820 | 45566/862806 |
+```
+
+## 4. 各用例关键摘要正文
+
+```text
+=== REPORT_d07.md (key sections) ===
 ## Cross-Simulator Counters
 
-- Moon ring hops: 89242731 vs ESL ring hops (body skipped by flag): 0 (inject=0, eject=0, ejt_fail=0)
-- Moon HA reads: 1060298 vs ESL HA req/rsp seen (cached): 1062069/5404293 (plain=531006, snp=531063, retry=3238092)
-- Moon L2 hit/miss: 922832/138666 vs ESL L2 hit/miss (cached): 10904/0
-- Moon HBM reads: 92197 vs ESL DRAM cmds: READ=92201
-- Routing channel check [reused_from_cache]: 92790/92790 matched (0 mismatched)
-- Moon E2E mean/p95 (ns): 209.224 / 606.4
+- Total simulated ns: Moon 21857.2 ns vs ESL 14224.0 ns (exit cycle 35560 @ 2.5 GHz, diff 53.66%)
+- Stimulus rows: total=741244 (rd=3364, wr=737880, other=0, sys=1564), cycles=1878..30782
+- Moon COC in/out (rd/wr): in=3364/737880, out=547/737880
+- Moon ring hops: 162797562 vs ESL ring hops (body skipped by flag): 0 (inject=0, eject=0, ejt_fail=0)
+- Moon HA reads/writes/evictions/dirtyWB: 581/1106844/0/0 vs ESL HA req/rsp seen (skipped): 0/0 (plain=0, snp=0, retry=0)
+- Moon L2 hit/miss: 746/737715 vs ESL L2 hit/miss (skipped): 0/0
+- Moon HBM reads/writes: 41/0 vs ESL DRAM cmds: none
+- Routing channel check [skipped]: 0/737916 matched (0 mismatched)
+- Moon E2E mean/p95 (ns): 2048.726 / 7170.8
 
 ## ESL Text Perf Tail Sums
 
@@ -57,435 +68,292 @@
 
 | Metric | Sum |
 | --- | ---: |
-| Population_Variance | 83889.94 |
-| READ_NO_SNP | 1015920 |
-| READ_ONCE | 1800 |
-| Total_delay_req_cnt_in_PQ | 924608 |
-| WRITE_NO_SNP_FULL | 1200 |
-| bypass_bw | 8 |
-| coalesce_fail | 4074050 |
-| coalesce_rate | 1.24 |
-| coalesce_succ | 6580 |
-| doze_bypass | 516 |
-| full | 1054227 |
-| hint_bypass | 173016 |
-| input_req_bank0 | 1019885 |
-| input_req_bank1 | 1020430 |
-| interval_bypass_bw | 8 |
-| interval_input_req_bw | 533.2 |
-| interval_rx_Rd_bw | 359.3 |
-| rd_miss_or_uc | 2215290 |
-| rsc_cnfl_bypass | 9028 |
+| Population_Variance | 5368.08 |
+| READ_NO_SNP | 1800 |
+| READ_ONCE | 1564 |
+| Total_delay_req_cnt_in_PQ | 520 |
+| WRITE_NO_SNP_FULL | 737880 |
+| bypass_bw | 6983.7 |
+| coalesce_fail | 1040 |
+| coalesce_rate | 122.7 |
+| coalesce_succ | 5688 |
+| hint_bypass | 1475760 |
+| input_req_bank0 | 1160 |
+| input_req_bank1 | 2204 |
+| interval_bypass_bw | 6983.2 |
+| interval_rx_Wr_bw | 6983.2 |
 | rx_128B_Rd_req | 1440 |
-| rx_256B_Rd_req | 1013760 |
-| rx_64B_Rd_req | 2520 |
-| rx_64B_Wr_req | 1200 |
-| rx_Rd_bw | 359.2 |
-| rx_coalescable_req | 1017720 |
+| rx_256B_Wr_req | 737280 |
+| rx_64B_Rd_req | 1924 |
+| rx_64B_Wr_req | 600 |
+| rx_Wr_bw | 6983.7 |
+| rx_coalescable_req | 3364 |
+| rx_dat_subchl_0 | 1473234 |
+| rx_dat_subchl_1 | 1473135 |
+| rx_req | 741244 |
+| rx_req_subchl_0 | 741244 |
+| rx_rsp_subchl_0 | 368968 |
+| rx_rsp_subchl_1 | 368912 |
+| send_rsp_no_credit | 4 |
+| total_input_req | 3364 |
+| total_processed_req_cnt | 520 |
+| total_req | 3364 |
+| tx_dat_subchl_0 | 1473221 |
+| tx_dat_subchl_1 | 1473124 |
+| tx_req_subchl_0 | 369227 |
+| tx_rsp_subchl_0 | 738139 |
+| tx_rsp_subchl_1 | 261 |
 
 ### dio3d
 
 | Metric | Sum |
 | --- | ---: |
-| pipeBufRxFlitCnt | 5998540 |
-| pipeBufTxFlitCnt | 5998540 |
-| rxBufRxFlitCnt | 5998540 |
-| rxBufTxFlitCnt | 5998540 |
-| txBufRxFlitCnt | 5998540 |
-| txBufTxFlitCnt | 5998540 |
+| pipeBufRxFlitCnt | 4423082 |
+| pipeBufTxFlitCnt | 4422965 |
+| rxBufRxFlitCnt | 4423147 |
+| rxBufTxFlitCnt | 4423082 |
+| txBufRxFlitCnt | 4422965 |
+| txBufTxFlitCnt | 4422941 |
 
 ### hbmc
 
 | Metric | Sum |
 | --- | ---: |
-| Active_cnt | 92185 |
-| Bank0_FuncPbr | 1446 |
-| Bank10_FuncPbr | 1134 |
-| Bank11_FuncPbr | 1132 |
-| Bank12_FuncPbr | 1131 |
-| Bank13_FuncPbr | 1130 |
-| Bank14_FuncPbr | 1130 |
-| Bank15_FuncPbr | 1130 |
-| Bank16_FuncPbr | 1130 |
-| Bank17_FuncPbr | 1130 |
-| Bank18_FuncPbr | 1130 |
-| Bank19_FuncPbr | 1130 |
-| Bank1_FuncPbr | 1413 |
-| Bank20_FuncPbr | 1130 |
-| Bank21_FuncPbr | 1130 |
-| Bank22_FuncPbr | 1130 |
-| Bank23_FuncPbr | 1130 |
-| Bank24_FuncPbr | 1130 |
-| Bank25_FuncPbr | 1130 |
-| Bank26_FuncPbr | 1130 |
-| Bank27_FuncPbr | 1130 |
-| Bank28_FuncPbr | 1130 |
-| Bank29_FuncPbr | 1130 |
-| Bank2_FuncPbr | 1377 |
-| Bank30_FuncPbr | 1130 |
+| Active_cnt | 15914 |
+| Asref_Block_Read_cnt | 140 |
+| Bank_slot_Backpress_Level | 2256 |
+| Cmd_Met_Asref_cnt | 868 |
+| Gbuf_write | 128 |
+| Pd_Block_Read_cnt | 136 |
+| Read_cnt | 92 |
+| Read_with_AP | 24 |
+| Row_hit | 111322 |
+| Row_hit_ratio | 330.77 |
+| Row_miss | 15914 |
+| Row_miss_ratio | 45.23 |
+| Same_row_mask_read_cnt | 3 |
+| Same_row_mask_write_cnt | 1124 |
+| Total_Gbuf_read | 45 |
+| Total_Gbuf_write | 15890 |
+| Total_RW_switch_cnt | 376 |
+| Total_access | 15935 |
+| Total_act_cnt | 15914 |
+| Total_bg_switch_cnt | 107003 |
+| Total_cmd_valid | 15935 |
+| Total_read_cnt | 92 |
+| Total_read_with_AP | 24 |
+| Total_row_hit | 111322 |
+| Total_row_hit_ratio | 330.77 |
+| Total_row_miss | 15914 |
+| Total_row_miss_ratio | 45.23 |
+| Total_write_cnt | 111230 |
+| Total_write_with_AP | 15890 |
+| Write_cnt | 111230 |
+| Write_with_AP | 15890 |
+| inhere_latency | 18800 |
+| int_cmd2dfi_average_latency | 1038.57 |
+| max_latency | 1969.39 |
+| min_latency | 1646.25 |
 
 ### l2
 
 | Metric | Sum |
 | --- | ---: |
-| Interval_Rx_ha_snp_cnt | 40661 |
-| Interval_Tx_ha_rdrsp_cnt | 42875 |
-| Interval_Tx_noc_dat_cnt | 42875 |
-| Total_Rx_ha_dat_cnt | 739856 |
-| Total_Rx_ha_snp_cnt | 7373899 |
-| Total_Tx_ha_rdrsp_cnt | 7373869 |
-| Total_Tx_ha_wrrsp_cnt | 739856 |
-| Total_Tx_noc_dat_cnt | 7373869 |
-| Total_Tx_noc_dat_nocredit_cnt | 485282 |
-| Total_wr_dat_fifo_ready_for_ha_cnt | 739856 |
+| Interval_Rx_ha_dat_cnt | 394512 |
+| Interval_Rx_ha_snp_cnt | 47757 |
+| Interval_Tx_ha_dat_cnt | 47544 |
+| Interval_Tx_ha_wrrsp_cnt | 394595 |
+| Interval_wr_dat_fifo_ready_for_ha_cnt | 394647 |
+| Total_Rx_ha_dat_cnt | 5607232 |
+| Total_Rx_ha_snp_cnt | 123385 |
+| Total_Tx_ha_dat_cnt | 121309 |
+| Total_Tx_ha_rdrsp_cnt | 1298 |
+| Total_Tx_ha_wrrsp_cnt | 5606226 |
+| Total_Tx_noc_dat_cnt | 1298 |
+| Total_wr_dat_fifo_ready_for_ha_cnt | 5607232 |
 
 ### sllc
 
 | Metric | Sum |
 | --- | ---: |
-| CHI_Flit | 574956 |
-| Cycle_CHI_Flit | 287478 |
-| Cycle_DAT_Flit | 184364 |
-| Cycle_REQ_Flit | 23216 |
-| Cycle_RSP_Flit | 56678 |
-| Cycle_SNP_Flit | 23220 |
-| DAT_Flit | 368728 |
-| REQ_Flit | 46432 |
-| RSP_Flit | 113356 |
-| SNP_Flit | 46440 |
-| Total_CHI_LAT | 1871.44 |
-| Total_DAT_LAT | 1897.69 |
-| Total_IN_CHI_BW | 824.75 |
-| Total_IN_DAT_BW | 746.81 |
-| Total_IN_REQ_BW | 25 |
-| Total_IN_RSP_BW | 27.98 |
-| Total_IN_SNP_BW | 24.97 |
-| Total_OUT_CHI_BW | 824.75 |
-| Total_OUT_DAT_BW | 746.81 |
-| Total_OUT_REQ_BW | 25 |
-| Total_OUT_RSP_BW | 27.98 |
-| Total_OUT_SNP_BW | 24.97 |
-| Total_REQ_LAT | 1829.06 |
-| Total_RSP_LAT | 1829.45 |
-| Total_SNP_LAT | 1828.99 |
-
-## ESL Log Schemas (Sanitized)
-
-### coc
-- text: `================================================================================`
-- text: `current time: <N>,`
-- text: `==== PORT[<N>] ====`
-
-### coc_tail
-- text: `current time: <N>, ALL TASK`
-- text: `==== PORT[<N>] ====`
-- text: `tx req subchl_0 : <N>( <N>)|tx rsp subchl_0 : <N>( <N>)|tx rsp subchl_1 : <N>( <N>)|tx snp subchl_0 : <N>( <N>)|tx dat subchl_0 : <N>( <N>)|`
-- text: `rx req subchl_0 : <N>( <N>)|rx rsp subchl_0 : <N>( <N>)|rx rsp subchl_1 : <N>( <N>)|rx snp subchl_0 : <N>( <N>)|rx dat subchl_0 : <N>( <N>)|`
-- text: `rx 64B Rd req : <N>( <N>)|rx 128B Rd req : <N>( <N>)|rx 256B Rd req : <N>( <N>)|rx 512B Rd req : <N>( <N>)|`
-- text: `rx 64B Wr req : <N>( <N>)|rx 128B Wr req : <N>( <N>)|rx 256B Wr req : <N>( <N>)|rx 512B Wr req : <N>( <N>)|`
-- text: `port[<N>] interval rx Rd bw = <N> GB/s`
-- text: `port[<N>] interval rx Wr bw = <N> GB/s`
-- text: `port[<N>] interval bypass bw = <N> GB/s`
-- text: `port[<N>] interval coalesce bw = <N> GB/s`
-- text: `READ_SHARE : <N>( <N>)|READ_ONCE : <N>( <N>)|READ_NO_SNP : <N>( <N>)|READ_UNIQUE : <N>( <N>)|`
-- text: `WRITE_UNIQUE_FULL : <N>( <N>)|WRITE_UNIQUE_PTL : <N>( <N>)|WRITE_NO_SNP_FULL : <N>( <N>)|WRITE_NO_SNP_PTL : <N>( <N>)|`
-- text: `EVICT : <N>( <N>)|WRITE_BACK_FULL : <N>( <N>)|WRITE_BACK_PTL : <N>( <N>)|CLEAN_INVALID : <N>( <N>)|MAKE_INVALID : <N>( <N>)|`
-- text: `RX RETRY_MANY : <N>( <N>)|RX RETRY_ACK : <N>( <N>)|RX PCRD_GRNT : <N>( <N>)|`
-- text: `send req no credit: <N>( <N>)|send rsp no credit: <N>( <N>)|send snp no credit: <N>( <N>)|send dat no credit: <N>( <N>)|`
-
-### dio3d
-- text: `================================================================================`
-- text: `current time: <N>`
-- text: `port Id : <N> <N> <N>`
-
-### dio3d_tail
-- text: `================================================================================`
-- text: `port Id : <N> <N> <N>`
-- text: `[PORT[ <N>] REQ channel]rxBufSize: <N>( <N>)|rxBufRxFlitCnt: <N>( <N>)|rxBufTxFlitCnt: <N>( <N>)|txBufSize: <N>( <N>)|txBufRxFlitCnt: <`
-- text: `[PORT[ <N>] RSP channel]rxBufSize: <N>( <N>)|rxBufRxFlitCnt: <N>( <N>)|rxBufTxFlitCnt: <N>( <N>)|txBufSize: <N>( <N>)|txBufRxFlitCnt: <`
-- text: `rxBufSize: <N>( <N>)|rxBufRxFlitCnt: <N>( <N>)|rxBufTxFlitCnt: <N>( <N>)|txBufSize: <N>( <N>)|txBufRxFlitCnt: <N>( <N>)|txBufTxFlitCnt: <N>(`
-- text: `[PORT[ <N>] SNP channel]rxBufSize: <N>( <N>)|rxBufRxFlitCnt: <N>( <N>)|rxBufTxFlitCnt: <N>( <N>)|txBufSize: <N>( <N>)|txBufRxFlitCnt: <`
-- text: `[PORT[ <N>] DAT channel]rxBufSize: <N>( <N>)|rxBufRxFlitCnt: <N>( <N>)|rxBufTxFlitCnt: <N>( <N>)|txBufSize: <N>( <N>)|txBufRxFlitCnt: <`
-
-### ha
-- text: `[<N> ns] [DEBUG ] [<PATH> : <N> : hha_core ] --------------HHA_0 alloc rsc num=<N>--------------`
-- text: `[<N> ns] [DEBUG ] [<PATH> : <N> : recvChiFlit ] <N> <<N> > : [TOP RXREQ(SNP)] port_0, subPort_0, [detail: task=<N>, <REQ, srcid:<HEX>, Globa`
-- text: `[<N> ns] [DEBUG ] [<PATH> : <N> : recvChiFlit ] <N> <<N> > : [TOP RXREQ] port_0, subPort_0, rx req ptr = <HEX> [detail: task=<N>, <REQ, srci`
-
-### hbmc
-- text: `[<N> ns] [INFO ] ======================================== START ========================================`
-- text: `-------------------- Base Message -----------------------------------------------------`
-- text: `hbm3 12800Mbps, x32, DMC Data Width: <N>, CKR: <N>`
-
-### hbmc_tail
-- text: `RANK0 bg11 read : <N> | write : <N> |`
-- text: `Ptc_schedule period_bgbal : <N>`
-- text: `-------------------- Row Conflict Precharge Count (Counter) ---------------------------`
-- text: `Bank0 RowConfPre : <N> | Bank1 RowConfPre : <N> | Bank2 RowConfPre : <N> | Bank3 RowConfPre : <N> |`
-- text: `Bank4 RowConfPre : <N> | Bank5 RowConfPre : <N> | Bank6 RowConfPre : <N> | Bank7 RowConfPre : <N> |`
-- text: `Bank8 RowConfPre : <N> | Bank9 RowConfPre : <N> | Bank10 RowConfPre : <N> | Bank11 RowConfPre : <N> |`
-- text: `Bank12 RowConfPre : <N> | Bank13 RowConfPre : <N> | Bank14 RowConfPre : <N> | Bank15 RowConfPre : <N> |`
-- text: `Bank16 RowConfPre : <N> | Bank17 RowConfPre : <N> | Bank18 RowConfPre : <N> | Bank19 RowConfPre : <N> |`
-- text: `Bank20 RowConfPre : <N> | Bank21 RowConfPre : <N> | Bank22 RowConfPre : <N> | Bank23 RowConfPre : <N> |`
-- text: `Bank24 RowConfPre : <N> | Bank25 RowConfPre : <N> | Bank26 RowConfPre : <N> | Bank27 RowConfPre : <N> |`
-- text: `Bank28 RowConfPre : <N> | Bank29 RowConfPre : <N> | Bank30 RowConfPre : <N> | Bank31 RowConfPre : <N> |`
-- text: `Bank32 RowConfPre : <N> | Bank33 RowConfPre : <N> | Bank34 RowConfPre : <N> | Bank35 RowConfPre : <N> |`
-- text: `Bank36 RowConfPre : <N> | Bank37 RowConfPre : <N> | Bank38 RowConfPre : <N> | Bank39 RowConfPre : <N> |`
-- text: `Bank40 RowConfPre : <N> | Bank41 RowConfPre : <N> | Bank42 RowConfPre : <N> | Bank43 RowConfPre : <N> |`
-- text: `Bank44 RowConfPre : <N> | Bank45 RowConfPre : <N> | Bank46 RowConfPre : <N> | Bank47 RowConfPre : <N> |`
-
-### l2
-- text: `[<N> ns] [INFO ]`
-- text: `Current Time:<N>`
-- text: `Total Rx ha snp cnt: <N>`
-
-### l2_tail
-- text: `Current Time:<N>`
-- text: `Total Rx ha snp cnt: <N>`
-- text: `Total Rx ha dat cnt: <N>`
-- text: `Total Rx noc dat cnt: <N>`
-- text: `Total Tx ha dat cnt: <N>`
-- text: `Total Tx ha dat nocredit cnt: <N>`
-- text: `Total Tx ha dat buf full cnt: <N>`
-- text: `Total Tx ha dat(bypass) cnt: <N>`
-- text: `Total Tx ha dat(bypass) nocredit cnt: <N>`
-- text: `Total Tx ha dat(bypass) buf full cnt: <N>`
-- text: `Total Tx noc dat cnt: <N>`
-- text: `Total Tx noc dat nocredit cnt: <N>`
-- text: `Total Tx noc dat buf full cnt: <N>`
-- text: `Total Tx ha rdrsp cnt: <N>`
-- text: `Total Tx ha rdrsp nocredit cnt: <N>`
-
-### ring_debug
-- text: `[<N> ns] [DEBUG ] [<PATH> : <N> : work_phase ] Time : <N> ManyRing_0_0_0_0Dat_sub0CS16_highWay sendFlit to direction:<N>, PayLoadInfo: "flit`
-- text: `[<N> ns] [DEBUG ] [<PATH> : <N> : work_phase ] Time : <N> ManyRing_0_0_0_0Dat_sub0CS17_highWay sendFlit to direction:<N>, PayLoadInfo: "flit`
-- text: `[<N> ns] [DEBUG ] [<PATH> : <N> : work_phase ] Time : <N> ManyRing_0_0_0_0Dat_sub0CS18_highWay sendFlit to direction:<N>, PayLoadInfo: "flit`
-
-### sllc
-- text: `[<N> ns] [INFO ] [LP FSM init] core=<N> is_d2d=<N> lpModeEn=<N>`
-- text: `[<N> ns] [INFO ] [LP FSM init] state_num=<N> util_method=<N> stat_window=<N>`
-- text: `[<N> ns] [INFO ] [LP FSM init] laneNum=<N> (per-port FSM)`
-- text: `[<N> ns] [INFO ] ------------------------------OutputPMU---------------------------`
-- text: `[<N> ns] [INFO ] ---- Bandwidth & Cycle Rate & Buffer Rate---- Port <N>---- Port <N>----`
-- text: `[<N> ns] [INFO ] [Port:<N>] Period IN REQ BW: <N> GBps REQ Flit: <N>`
-
-### sllc_tail
-- text: `[<N> ns] [INFO ] [LP FSM init] core=<N> is_d2d=<N> lpModeEn=<N>`
-- text: `[<N> ns] [INFO ] [LP FSM init] state_num=<N> util_method=<N> stat_window=<N>`
-- text: `[<N> ns] [INFO ] [LP FSM init] laneNum=<N> (per-port FSM)`
-- text: `[<N> ns] [INFO ] [LP FSM init] port=<N> currState=S0 nextState=S0 inTransition=false`
-- text: `[<N> ns] [INFO ] [LP FSM init] thres_up=[] thres_dn=[]`
-- text: `[<N> ns] [INFO ] [LP FSM init] cycle_up=[] cycle_dn=[]`
-- text: `[<N> ns] [INFO ] [LP FSM init] trans_time=[]`
-- text: `[<N> ns] [INFO ] [LP FSM init] lane[<N>] enabled[port0]=<N> enabled[port1]=<N>`
-
-# MoonSim Calibration Baseline: bl00_full
+| CHI_Flit | 1718606 |
+| Cycle_CHI_Flit | 859597 |
+| Cycle_DAT_Flit | 32820 |
+| Cycle_REQ_Flit | 188392 |
+| Cycle_RSP_Flit | 449993 |
+| Cycle_SNP_Flit | 188392 |
+| DAT_Flit | 65422 |
+| Period_CHI_LAT | 1991.02 |
+| Period_DAT_LAT | 1996.72 |
+| Period_IN_CHI_BW | 505.01 |
+| Period_IN_DAT_BW | 456 |
+| Period_IN_RSP_BW | 48.99 |
+| Period_OUT_CHI_BW | 589.3 |
+| Period_OUT_DAT_BW | 525.76 |
+| Period_OUT_RSP_BW | 63.49 |
+| Period_RSP_LAT | 1985.26 |
+| REQ_Flit | 376784 |
+| RSP_Flit | 899616 |
+| SNP_Flit | 376784 |
+| Total_CHI_LAT | 1921.89 |
+| Total_DAT_LAT | 2010.76 |
+| Total_IN_CHI_BW | 944.25 |
+| Total_IN_DAT_BW | 158.33 |
+| Total_IN_REQ_BW | 254.19 |
+| Total_IN_RSP_BW | 277.56 |
+| Total_IN_SNP_BW | 254.12 |
+| Total_OUT_CHI_BW | 944.25 |
+| Total_OUT_DAT_BW | 158.33 |
+| Total_OUT_REQ_BW | 254.19 |
+| Total_OUT_RSP_BW | 277.56 |
+| Total_OUT_SNP_BW | 254.12 |
+| Total_REQ_LAT | 1917.77 |
+| Total_RSP_LAT | 1919.13 |
+| Total_SNP_LAT | 1917.63 |
 
 ## Summary Counters
 
 | Metric | Value |
 | --- | ---: |
-| simulatedNs | 15788.732 |
+| simulatedNs | 21857.2 |
 | drained | 1 |
 | inFlightAtEnd | 0 |
 | leakedFlits | 0 |
-| stimInjected | 1018920 |
-| stimResponses | 1018920 |
-| cocReadsIn | 1017720 |
-| cocReadsOut | 1014189 |
-| cocCoalesceSucc | 3531 |
-| cocCoalesceFail | 2172 |
-| cocSchdBufFull | 2750 |
-| cocLockTableFull | 50416 |
-| cocTxReqBufFull | 519257 |
-| cocIoStallCycles | 46304 |
-| cocRateLimitStallCycles | 1358704 |
-| cocBypassLockFull | 21965 |
-| cocBypassSchdFull | 407 |
-| cocReschedules | 30623 |
-| haReadsIn | 1060298 |
-| haWritesIn | 1848 |
-| haTagHit | 922832 |
-| haTagMiss | 138666 |
+| stimInjected | 741244 |
+| stimResponses | 741244 |
+| cocReadsIn | 3364 |
+| cocReadsOut | 547 |
+| cocWritesIn | 737880 |
+| cocWritesOut | 737880 |
+| cocReadBytesIn | 307456 |
+| cocWriteBytesIn | 188782080 |
+| cocAvgReadResidencyNs | 511.562 |
+| cocAvgWriteResidencyNs | 10.902 |
+| cocCoalesceSucc | 2817 |
+| cocCoalesceFail | 1224 |
+| cocSchdBufFull | 713019 |
+| cocLockTableFull | 659337 |
+| cocTxReqBufFull | 25076 |
+| cocIoStallCycles | 509800 |
+| cocRateLimitStallCycles | 0 |
+| cocBypassLockFull | 210012 |
+| cocBypassSchdFull | 46527 |
+| cocReschedules | 450549 |
+| haReadsIn | 581 |
+| haWritesIn | 1106844 |
+| haTagHit | 746 |
+| haTagMiss | 737715 |
 | haEvictions | 0 |
-| haL2bRdBytes | 235963008 |
-| haL2bWrBytes | 23675072 |
-| haHbmRdReqs | 92197 |
-| haHbmRowHit | 697739 |
-| haHbmRowMiss | 20874 |
-| haHbmRowConflict | 18769 |
-| haRxFull | 227929 |
-| haPqFull | 49043 |
-| haTxDatLimitStallCycles | 988314 |
-| dio3dTransactions | 3000058 |
-| dio3dFlitsIn_REQ | 507775 |
-| dio3dFlitsIn_SNP | 507614 |
-| dio3dFlitsIn_DAT | 4056813 |
-| dio3dCbusyMarks | 4654326 |
-| dio3dTxBlockedCycles | 0 |
-| averageDio3dTransitCycles_DAT | 14.55 |
-| maxDio3dTransitCycles_DAT | 18 |
-| sllcTransactions | 186380 |
-| sllcFlitsIn_REQ | 23383 |
-| sllcFlitsIn_SNP | 23374 |
-| sllcFlitsIn_RSP | 92866 |
-| sllcFlitsIn_DAT | 185009 |
-| sllcPldUtil | 0.0632 |
-| sllcTxBlockedCycles | 0 |
-| averageSllcTransitCycles_REQ | 19.197 |
-| averageSllcTransitCycles_RSP | 19.208 |
-| averageSllcTransitCycles_DAT | 24.583 |
-| maxSllcTransitCycles_DAT | 43 |
-| ringHops | 89242731 |
-| topFlitInjections | 5081752 |
-| topFlitEjections | 5081760 |
-| topEjectFailures | 33353 |
+| haDirtyWritebacks | 0 |
+| haL2bRdBytes | 46016 |
+| haL2bWrBytes | 188787520 |
+| haDmcRdBytes | 3392 |
+| haDmcWrBytes | 0 |
+| haHbmRdReqs | 41 |
+| haHbmWrReqs | 0 |
+| haHbmRdBytes | 3392 |
+| haHbmWrBytes | 0 |
+| haHbmRowHit | 91 |
+| haHbmRowMiss | 15 |
+| haHbmRowConflict | 0 |
+| haHbmAct | 15 |
+| haHbmPre | 0 |
+| haHbmRd | 106 |
+| haHbmWr | 0 |
+| haHbmRef | 609 |
+| haHbmWrDrains | 0 |
+| haHbmAvgReadLatencyNs | 129.042 |
+| haHbmAvgWriteLatencyNs | 0.0 |
+| haRxFull | 4426205 |
+| haPqFull | 52146 |
+| haLockFull | 1263135 |
+| haMergeFull | 675969 |
+| haLockConflicts | 3045 |
+| haTxDatLimitStallCycles | 0 |
+| haAvgReadLatencyNs | 309.896 |
+| haAvgWriteLatencyNs | 735.218 |
+| dio3dTransactions | 2215247 |
+| dio3dFlitsIn_REQ | 369218 |
+| dio3dFlitsIn_SNP | 369209 |
+| dio3dFlitsIn_DAT | 2950492 |
+| dio3dCbusyMarks | 2945112 |
+| dio3dTxBlockedCycles | 862806 |
+| averageDio3dTransitCycles_DAT | 11.44 |
+| maxDio3dTransitCycles_DAT | 1365 |
+| sllcTransactions | 1107028 |
+| sllcFlitsIn_REQ | 184495 |
+| sllcFlitsIn_SNP | 184503 |
+| sllcFlitsIn_RSP | 369032 |
+| sllcFlitsIn_DAT | 1474930 |
+| sllcPldUtil | 0.356 |
+| sllcTxBlockedCycles | 45566 |
+| averageSllcTransitCycles_REQ | 19.272 |
+| averageSllcTransitCycles_RSP | 19.066 |
+| averageSllcTransitCycles_DAT | 21.555 |
+| maxSllcTransitCycles_DAT | 197 |
+| ringHops | 162797562 |
+| topFlitInjections | 4429224 |
+| topFlitEjections | 4433648 |
+| topEjectFailures | 750566 |
 | topFlowCtrlBlocks | 0 |
 | topL1SwapEntries | 0 |
 | topL2SwapEntries | 0 |
-| topItagIssued | 6 |
-| topEtagHits | 512 |
-| topHighwayValidUtilAvg | 0.1147 |
-| die0_EjectFailures | 17379 |
-| die7_EjectFailures | 4635 |
-| botEjectFailures | 22014 |
-| botDetourFlits | 19170 |
-| botL1SwapEntries | 1219 |
-| botL2SwapEntries | 0 |
-| botItagIssued | 91 |
+| topItagIssued | 2419 |
+| topEtagHits | 2787 |
+| topHighwayValidUtilAvg | 0.1181 |
+| die0_EjectFailures | 880022 |
+| die7_EjectFailures | 1184258 |
+| botEjectFailures | 2064280 |
+| botDetourFlits | 73902 |
+| botL1SwapEntries | 25075 |
+| botL2SwapEntries | 14031 |
+| botItagIssued | 6320 |
 | botFlowCtrlBlocks | 0 |
-| botHighwayValidUtilAvg | 0.1043 |
+| botHighwayValidUtilAvg | 0.1508 |
 
 ## Seven-Stage Latency Breakdown (ns)
 
 | Stage | Count | Min | P50 | Mean | P95 | P99 | Max |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| e2e_ns | 1018920 | 7.6 | 159.6 | 209.224 | 606.4 | 1013.6 | 1919.6 |
-| s1_top_fwd_ns | 1018920 | 2.0 | 7.2 | 7.608 | 12.0 | 32.8 | 80.4 |
-| s2_coc_fwd_ns | 1017543 | 0.0 | 11.6 | 31.547 | 122.8 | 161.6 | 894.0 |
-| s3_3dio_fwd_ns | 1018920 | 3.6 | 3.6 | 3.6 | 3.6 | 3.6 | 3.6 |
-| s4_bot_fwd_ns | 1018920 | 4.45 | 22.4 | 24.536 | 41.1 | 122.5 | 694.74 |
-| s5_ha_mem_ns | 1018920 | 18.9 | 38.92 | 81.299 | 383.64 | 731.69 | 1296.04 |
-| s6_bot_3dio_coc_ret_ns | 1017720 | 10.97 | 42.7 | 46.967 | 75.76 | 197.22 | 650.63 |
-| s6a_bot_ret_ns | 1018920 | 6.16 | 34.0 | 38.072 | 66.45 | 190.16 | 644.23 |
-| s6a_local_ns | 972559 | 6.16 | 33.06 | 33.57 | 57.3 | 68.07 | 642.8 |
-| s6a_rem_ha_to_sllc_ns | 46361 | 5.0 | 40.59 | 82.165 | 256.87 | 353.62 | 610.49 |
-| s6a_rem_sllc_to_3dio_ns | 46361 | 5.66 | 37.26 | 36.753 | 60.13 | 71.19 | 135.71 |
-| s6a_rem_sllc_transit_ns | 46361 | 10.56 | 14.46 | 13.588 | 16.68 | 17.79 | 23.36 |
-| s6a_remote_ns | 46361 | 26.37 | 97.09 | 132.506 | 311.09 | 409.44 | 644.23 |
-| s6b_3dio_ret_ns | 1018920 | 4.0 | 6.0 | 5.708 | 7.2 | 7.2 | 7.2 |
-| s6c_coc_ret_ns | 1017720 | 0.8 | 3.2 | 3.168 | 4.0 | 4.4 | 8.4 |
-| s7_top_ret_ns | 1018920 | 2.0 | 11.6 | 12.9 | 24.0 | 38.0 | 186.4 |
+| e2e_ns | 741244 | 6.0 | 1026.8 | 2048.726 | 7170.8 | 8482.0 | 10225.2 |
+| s1_top_fwd_ns | 741244 | 2.0 | 993.6 | 2022.115 | 7133.2 | 8453.2 | 9930.4 |
+| s2_coc_fwd_ns | 740032 | 0.0 | 3.6 | 22.771 | 13.2 | 650.0 | 6436.8 |
+| s3_3dio_fwd_ns | 741244 | 3.6 | 3.6 | 8.513 | 7.6 | 118.0 | 4195.6 |
+| s4_bot_fwd_ns | 741244 | 4.45 | 113.71 | 388.507 | 1680.78 | 2671.3 | 11018.38 |
+| s5_ha_mem_ns | 741244 | 9.45 | 101.19 | 240.091 | 792.86 | 1372.76 | 2952.91 |
+| s6_bot_3dio_coc_ret_ns | 3364 | 11.02 | 34.14 | 36.299 | 62.43 | 89.27 | 217.77 |
+| s6a_bot_ret_ns | 741244 | 6.12 | 23.56 | 23.56 | 43.07 | 50.06 | 212.57 |
+| s6a_local_ns | 740983 | 6.12 | 23.56 | 23.548 | 43.06 | 49.88 | 179.39 |
+| s6a_rem_ha_to_sllc_ns | 261 | 5.0 | 15.56 | 18.796 | 37.25 | 37.81 | 37.81 |
+| s6a_rem_sllc_to_3dio_ns | 261 | 5.66 | 32.53 | 29.556 | 56.25 | 59.83 | 168.65 |
+| s6a_rem_sllc_transit_ns | 261 | 10.56 | 10.57 | 10.818 | 11.68 | 15.57 | 15.57 |
+| s6a_remote_ns | 261 | 31.78 | 51.4 | 59.17 | 98.01 | 112.1 | 212.57 |
+| s6b_3dio_ret_ns | 741244 | 4.0 | 4.0 | 4.024 | 4.4 | 4.4 | 5.6 |
+| s6c_coc_ret_ns | 3364 | 0.8 | 2.4 | 2.654 | 4.8 | 5.2 | 5.2 |
+| s7_top_ret_ns | 741244 | 2.0 | 8.4 | 13.436 | 45.2 | 95.6 | 164.0 |
 
 ## Time-Bucketed Latency (2000 ns)
 
 | WindowStartNs | Count | E2E Mean | s5 HA Mean | s6a Bot Mean | s6a Bot P95 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| 0 | 600 | 329.37 | 256.16 | 29.35 | 53.08 |
-| 2000 | 2400 | 452.4 | 223.51 | 29.32 | 54.24 |
-| 4000 | 93240 | 665.81 | 448.55 | 82.55 | 263.78 |
-| 6000 | 161215 | 216.09 | 45.13 | 33.01 | 56.37 |
-| 8000 | 220317 | 153.45 | 44.83 | 33.85 | 57.48 |
-| 10000 | 222842 | 151.39 | 43.91 | 33.89 | 57.63 |
-| 12000 | 222600 | 151.27 | 43.21 | 33.74 | 57.46 |
-| 14000 | 95706 | 143.84 | 39.36 | 33.08 | 57.06 |
-
-## Top 10 Slowest HAs (s6a)
-
-| Die | HA ID | Count | s6a Mean | s6a Max |
-| ---: | ---: | ---: | ---: | ---: |
-| 7 | 137 | 5418 | 44.06 | 644.23 |
-| 0 | 48 | 5544 | 55.33 | 642.8 |
-| 7 | 186 | 5284 | 37.16 | 637.24 |
-| 7 | 187 | 5652 | 40.74 | 599.65 |
-| 0 | 29 | 5456 | 47.09 | 543.8 |
-| 0 | 49 | 5352 | 44.33 | 543.51 |
-| 7 | 135 | 5378 | 41.59 | 541.94 |
-| 7 | 124 | 5372 | 43.87 | 531.33 |
-| 7 | 106 | 5414 | 40.08 | 519.9 |
-| 7 | 133 | 5406 | 34.66 | 516.66 |
-
-## Address Routing Sample
-
-| Addr | Die | Sub-Ch | HA ID | Partition | Count |
-| --- | ---: | --- | ---: | ---: | ---: |
-| 0x15000000 | 1 | REQ | 82 | 13 | 10 |
-| 0x15400000 | 1 | REQ | 135 | 6 | 10 |
-| 0x15800000 | 1 | REQ | 177 | 13 | 10 |
-| 0x2100000 | 1 | REQ | 42 | 7 | 2 |
-| 0x2103ec0 | 0 | REQ | 183 | 15 | 4 |
-| 0x2103f00 | 0 | REQ | 183 | 15 | 4 |
-| 0x2103f40 | 0 | REQ | 183 | 15 | 4 |
-| 0x2103f80 | 0 | REQ | 183 | 15 | 4 |
-| 0x2104000 | 1 | REQ | 72 | 12 | 2 |
-| 0x2107ec0 | 1 | REQ | 119 | 4 | 2 |
-| 0x2107f00 | 1 | REQ | 119 | 4 | 2 |
-| 0x2107f40 | 1 | REQ | 119 | 4 | 2 |
-| 0x2107f80 | 1 | REQ | 119 | 4 | 2 |
-| 0x2108000 | 1 | REQ | 76 | 12 | 2 |
-| 0x210bec0 | 1 | REQ | 123 | 4 | 2 |
-| 0x210bf00 | 1 | REQ | 123 | 4 | 2 |
-| 0x210bf40 | 1 | REQ | 123 | 4 | 2 |
-| 0x210bf80 | 1 | REQ | 123 | 4 | 2 |
-| 0x210c000 | 1 | REQ | 12 | 2 | 2 |
-| 0x210fec0 | 0 | REQ | 153 | 9 | 4 |
-| 0x210ff00 | 0 | REQ | 153 | 9 | 4 |
-| 0x210ff40 | 0 | REQ | 153 | 9 | 4 |
-| 0x210ff80 | 0 | REQ | 153 | 9 | 4 |
-| 0x2110000 | 1 | REQ | 68 | 11 | 2 |
-| 0x2113ec0 | 1 | REQ | 115 | 3 | 2 |
-
-4. `REPORT_ring_bl00_full.md` 状态
-已生成；event_diff 退出码 1（2515 处分歧），以下为前 40 行。
-
-# 同机差分诊断报告：bl00_full_win
-
-- 验收状态：FAIL (2515 处事件偏差)
-- 事件规模：内部 708 条 / 外部 2000 条
-- 偏差特征：第 0 拍之前已有 0 条事务完全对齐；首条偏差在第 0 拍的事务 0xa0208/REQ（事件 ARRIVE）：外部第 0 拍多出 ARRIVE（第 1 次），内部未触发。
-
-## 一、故障摘要（可直接粘贴给内部弱 agent）
-
-```text
-探针编号：bl00_full_win
-偏差现象：第 0 拍之前已有 0 条事务完全对齐；首条偏差在第 0 拍的事务 0xa0208/REQ（事件 ARRIVE）：外部第 0 拍多出 ARRIVE（第 1 次），内部未触发。
-首条偏差事务：0xa0208/REQ / 事件 ARRIVE
-涉及节点：内部 NONE / 外部 d10_r0_cs4
+| 0 | 600 | 318.68 | 245.05 | 29.35 | 53.08 |
+| 2000 | 2401 | 515.26 | 274.2 | 30.17 | 55.86 |
+| 4000 | 178865 | 18.69 | 195.38 | 23.54 | 43.06 |
+| 6000 | 180817 | 1331.62 | 170.75 | 23.57 | 43.06 |
+| 8000 | 180002 | 3556.95 | 249.33 | 23.53 | 43.06 |
+| 10000 | 180000 | 3244.0 | 331.23 | 23.51 | 43.05 |
+| 12000 | 18559 | 2633.59 | 368.58 | 23.5 | 43.06 |
 ```
 
-## 二、最早的 10 条事件级偏差
+## 5. 待带出文件清单
 
-| 序号 | 周期(内/外) | 事务 | 事件 | 节点(内/外) | 类型 | eject(内/外) |
-| --- | --- | --- | --- | --- | --- | --- |
-| 1 | - / 0 | 0xa0208/REQ | ARRIVE | NONE / d10_r0_cs4 | EXTRA_IN_EXT | - / 0 |
-| 2 | 2 / - | 0x70206/RSP | ARRIVE | ManyRing_0_0_7_12Rsp_sub0CS33_highWay / NONE | MISSING_IN_EXT | 0 / - |
-| 3 | - / 2 | 0xa0208/REQ | ARRIVE | NONE / d10_r0_cs4 | EXTRA_IN_EXT | - / 0 |
-| 4 | - / 2 | 0xa0208/REQ | ARRIVE | NONE / d10_r0_cs6 | EXTRA_IN_EXT | - / 0 |
-| 5 | - / 3 | 0xa0208/REQ | ARRIVE | NONE / d10_r0_cs3 | EXTRA_IN_EXT | - / 0 |
-| 6 | 4 / - | 0x70206/RSP | ARRIVE | ManyRing_0_0_7_12Rsp_sub0CS34_highWay / NONE | MISSING_IN_EXT | 0 / - |
-| 7 | - / 4 | 0xa0208/REQ | ARRIVE | NONE / d10_r0_cs4 | EXTRA_IN_EXT | - / 0 |
-| 8 | - / 4 | 0xa0208/REQ | ARRIVE | NONE / d10_r0_cs6 | EXTRA_IN_EXT | - / 0 |
-| 9 | - / 4 | 0xa0208/REQ | ARRIVE | NONE / d10_r0_cs8 | EXTRA_IN_EXT | - / 0 |
-| 10 | - / 5 | 0x80208/REQ | ARRIVE | NONE / d8_r0_cs4 | EXTRA_IN_EXT | - / 0 |
-
-### 首条偏差事务 0xa0208/REQ 的里程碑对比
-
-| 事件 | 内部周期 | 外部周期 | 差(外-内) |
-| --- | --- | --- | --- |
-
-## 三、分通道宏观指标对比
-
-| 通道 | 指标 | 内部 | 外部 | 差(外-内) |
-| --- | --- | --- | --- | --- |
-| ALL | 事务数 | 141.0 | 239.0 | +98.0 |
-
-5. 待带出文件清单
-| 文件名 | 字节数 | sanitize_check.py 校验结果 |
+| 文件名 | 字节数 | `sanitize_check.py` 校验结果 |
 | --- | ---: | --- |
-| CONFIG_DIFF.md | 479 | SAFE TO EXPORT |
-| CONFIG_DIFF.json | 37158 | SAFE TO EXPORT |
-| REPORT_bl00_full.md | 16255 | SAFE TO EXPORT |
-| DIFF_bl00_full.json | 39444 | SAFE TO EXPORT |
-| REPORT_ring_bl00_full.md | 3159 | SAFE TO EXPORT |
+| `DIFF_d07.json` | 37,425 | `[SAFE TO EXPORT]` |
+| `REPORT_d07.md` | 17,095 | `[SAFE TO EXPORT]` |
+| `SUMMARY_phase3.md` | 749 | `[SAFE TO EXPORT]` |
 
-合计 5 个文件，96495 字节，严格小于 900 KB。
+- 合计：**55,269 bytes < 921,600 bytes（900 KB）**，目录内共 3 个文件。
+- `$EXPORT_DIR` 内无任何原始 CSV、`*_meta.txt` 或原始日志（已审计：0 个）。
+- 本次未读取或引用内部 ESL 源码，未修改任何内部 ESL 源码或 MoonSim 源码。
+
