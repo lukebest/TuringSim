@@ -99,6 +99,7 @@ class DieEngine : public fabric::Clocked {
     std::map<std::uint32_t, Bridge *> bridgeByPort_;
     std::vector<std::uint64_t> disabledD2dMask_;
     std::set<std::uint32_t> disabledD2dPorts_;
+    std::set<std::uint32_t> pgSllcPorts_;
     friend class MultiRingFabric;
 };
 

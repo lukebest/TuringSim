@@ -27,6 +27,49 @@ MultiRingFabric::MultiRingFabric(std::shared_ptr<const MultiDieTopology> topo, M
                 }
             }
         }
+        // D2D 2x2 NIXbar wiring per portIdGroup: connect all ring NIs in the group
+        // (including PG-partner ring NIs, left_port_en=[true, true]) to all live
+        // SLLC LinkGateways in the same group.
+        for (auto &b : de->bridges()) {
+            if (b->dev.deviceKind == DeviceKind::D2D && !b->gateway()) de->pgSllcPorts_.insert(b->dev.portId);
+        }
+        for (const auto &kv : de->mr.groups) {
+            std::vector<Bridge *> groupBridges;
+            std::vector<LinkGateway *> groupGws;
+            bool allD2d = !kv.second.empty();
+            int peerDie = -1;
+            for (std::uint32_t pid : kv.second) {
+                Bridge *b = de->bridge(pid);
+                if (!b || b->dev.deviceKind != DeviceKind::D2D) {
+                    allD2d = false;
+                    break;
+                }
+                groupBridges.push_back(b);
+                if (LinkGateway *gw = b->gateway()) {
+                    if (std::find(groupGws.begin(), groupGws.end(), gw) == groupGws.end()) groupGws.push_back(gw);
+                    if (peerDie < 0) {
+                        for (const auto &gkv : gateways_) {
+                            if (gkv.first.first == de->def.id &&
+                                std::find(gkv.second.begin(), gkv.second.end(), b) != gkv.second.end()) {
+                                peerDie = gkv.first.second;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            if (!allD2d || groupGws.empty() || peerDie < 0) continue;
+            for (Bridge *b : groupBridges) {
+                b->setXbarGateways(groupGws);
+                if (!b->gateway()) {
+                    b->setGateway(groupGws[0]);
+                    gateways_[{de->def.id, peerDie}].push_back(b);
+                }
+                for (LinkGateway *gw : groupGws) gw->addMember(b);
+            }
+        }
+        // Fallback: strip any D2D port that still has no SLLC gateway (e.g. an entire
+        // V-ring group with zero SLLC links).
         for (auto &b : de->bridges()) {
             if (b->dev.deviceKind != DeviceKind::D2D || b->gateway()) continue;
             de->disabledD2dPorts_.insert(b->dev.portId);

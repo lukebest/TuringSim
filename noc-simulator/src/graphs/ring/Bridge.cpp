@@ -435,13 +435,31 @@ void Bridge::drain(std::int64_t cycle) {
                 ++it;
                 continue;
             }
-            if (!gateway_->canTake(*t)) {
+            LinkGateway *targetGw = gateway_;
+            if (xbarGateways_.size() > 1) {
+                targetGw = nullptr;
+                const std::size_t n = xbarGateways_.size();
+                const std::size_t start = static_cast<std::size_t>(xbarRr_[ch][sub]) % n;
+                for (std::size_t k = 0; k < n; k++) {
+                    LinkGateway *cand = xbarGateways_[(start + k) % n];
+                    if (cand->canTake(*t)) {
+                        targetGw = cand;
+                        xbarRr_[ch][sub] = static_cast<int>((start + k + 1) % n);
+                        break;
+                    }
+                }
+                if (!targetGw) {
+                    subBlocked[sub] = true;
+                    ++it;
+                    continue;
+                }
+            } else if (!gateway_->canTake(*t)) {
                 subBlocked[sub] = true;
                 ++it;
                 continue;
             }
             t->dieCrossings++;
-            gateway_->take(std::move(t));
+            targetGw->take(std::move(t));
             it = tq.erase(it);
             txnsForwarded++;
         }

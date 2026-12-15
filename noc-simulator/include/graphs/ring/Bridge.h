@@ -41,9 +41,11 @@ class Bridge : public fabric::NocPort {
     double costTo(const fabric::GlobalPortId &dst, fabric::Channel ch) const override;
     void setFlitInjectHook(fabric::NocPort::FlitInjectHook h) override { flitInjectHook_ = std::move(h); }
 
-    // Gateway wiring (one link port per gateway bridge).
+    // Gateway wiring (one link port per gateway bridge, or shared D2D NIXbar gateways).
     void setGateway(LinkGateway *gw) { gateway_ = gw; }
     LinkGateway *gateway() const { return gateway_; }
+    void setXbarGateways(std::vector<LinkGateway *> gws) { xbarGateways_ = std::move(gws); }
+    const std::vector<LinkGateway *> &xbarGateways() const { return xbarGateways_; }
     bool canAcceptForward(fabric::Channel ch, int sub) const;
     void acceptForward(fabric::TxnPtr txn);
 
@@ -88,6 +90,8 @@ class Bridge : public fabric::NocPort {
     std::array<std::deque<fabric::TxnPtr>, fabric::kChannelCount> ready_;
     std::array<std::deque<fabric::TxnPtr>, fabric::kChannelCount> toLink_;
     LinkGateway *gateway_ = nullptr;
+    std::vector<LinkGateway *> xbarGateways_;
+    std::array<std::array<int, kMaxSub>, fabric::kChannelCount> xbarRr_{};
     fabric::NocPort::FlitInjectHook flitInjectHook_;
 
     // Device port pacing (setDevicePort); portMhz_ == 0 means the die clock.

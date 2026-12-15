@@ -393,6 +393,11 @@ std::uint32_t DieEngine::localTarget(std::uint32_t srcPort, const fabric::Global
                 std::uint32_t port;
                 const Bridge *br;
                 int weight;
+                std::vector<const fabric::DieLink *> links;
+            };
+            auto addLink = [](RingRep &rep, const fabric::DieLink *l) {
+                if (!l) return;
+                if (std::find(rep.links.begin(), rep.links.end(), l) == rep.links.end()) rep.links.push_back(l);
             };
             std::vector<RingRep> buckets;
             for (const Bridge *g : cands) {
@@ -401,15 +406,19 @@ std::uint32_t DieEngine::localTarget(std::uint32_t srcPort, const fabric::Global
                 auto it = std::find_if(buckets.begin(), buckets.end(),
                                        [ringId](const RingRep &r) { return r.ring == ringId; });
                 if (it == buckets.end()) {
-                    buckets.push_back({ringId, cst, g->dev.portId, g, 1});
-                } else {
-                    it->weight++;
-                    if (cst < it->cst || (cst == it->cst && g->dev.portId < it->port)) {
-                        it->cst = cst;
-                        it->port = g->dev.portId;
-                        it->br = g;
-                    }
+                    buckets.push_back({ringId, cst, g->dev.portId, g, 0, {}});
+                    it = std::prev(buckets.end());
+                } else if (cst < it->cst || (cst == it->cst && g->dev.portId < it->port)) {
+                    it->cst = cst;
+                    it->port = g->dev.portId;
+                    it->br = g;
                 }
+                if (!g->xbarGateways().empty()) {
+                    for (const LinkGateway *gw : g->xbarGateways()) addLink(*it, &gw->link());
+                } else {
+                    addLink(*it, linkOf(g));
+                }
+                it->weight = std::max(1, static_cast<int>(it->links.size()));
             }
             std::sort(buckets.begin(), buckets.end(),
                       [](const RingRep &a, const RingRep &b) { return a.ring < b.ring; });
@@ -489,11 +498,11 @@ std::uint32_t DieEngine::localTarget(std::uint32_t srcPort, const fabric::Global
 }
 
 bool DieEngine::hasPgPartner(std::uint32_t port) const {
-    if (disabledD2dPorts_.empty()) return false;
+    if (pgSllcPorts_.empty() && disabledD2dPorts_.empty()) return false;
     auto git = mr.groupOfPort.find(port);
     if (git == mr.groupOfPort.end()) return false;
     for (std::uint32_t member : mr.groups.at(git->second))
-        if (member != port && disabledD2dPorts_.count(member)) return true;
+        if (pgSllcPorts_.count(member) || (member != port && disabledD2dPorts_.count(member))) return true;
     return false;
 }
 
