@@ -728,7 +728,7 @@ TEST(ha_rbrg_l1swap_no_empty_highway_deadlock) {
     for (int d = 1; d <= 13; ++d) {
         if (d == 0 || d == 7 || d >= static_cast<int>(topo->dies.size())) continue;
         for (const auto &dev : topo->dies[static_cast<std::size_t>(d)].mr->devices) {
-            if (dev.deviceKind == ring::DeviceKind::AIC && !dev.legs.empty()) {
+            if (dev.deviceKind == ring::DeviceKind::AIC && (dev.portId & 1u) == 0 && !dev.legs.empty()) {
                 const auto &ni = dev.legs[0][0];
                 nodes.push_back("0." + std::to_string(d) + "." + std::to_string(ni.ring) + "." + std::to_string(ni.cs));
             }

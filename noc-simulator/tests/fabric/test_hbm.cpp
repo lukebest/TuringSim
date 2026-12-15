@@ -304,23 +304,25 @@ TEST(hbm_close_page_auto_precharge) {
     const auto rowsOpen = sameBankRows(HbmConfig::from(p), n);
 
     HbmBench openRd(flat + "AREF_EN=0 TDM_BYP=1");
-    for (int i = 0; i < n; i++) openRd.at(0, true, rowsOpen[static_cast<std::size_t>(i)], 128);
+    for (int i = 0; i < n; i++) openRd.at(i * 150.0, true, rowsOpen[static_cast<std::size_t>(i)], 128);
     openRd.run(1e7);
-    const double openGbps = openRd.gbps(static_cast<std::uint64_t>(n) * 128ULL);
+    const double openLat = openRd.ctr.readLatencyNs.avg();
 
     HbmBench closeRd(flat + "AREF_EN=0 TDM_BYP=1 close_page_ap=1");
-    for (int i = 0; i < n; i++) closeRd.at(0, true, rowsOpen[static_cast<std::size_t>(i)], 128);
+    for (int i = 0; i < n; i++) closeRd.at(i * 150.0, true, rowsOpen[static_cast<std::size_t>(i)], 128);
     closeRd.run(1e7);
-    const double closeGbps = closeRd.gbps(static_cast<std::uint64_t>(n) * 128ULL);
+    const double closeLat = closeRd.ctr.readLatencyNs.avg();
 
-    std::cout << "   12top HBM 128B row-conflicting reads: open=" << openGbps << " GB/s (pre=" << openRd.ctr.pre
-              << "), close_page_ap=" << closeGbps << " GB/s (pre=" << closeRd.ctr.pre << ")" << std::endl;
+    std::cout << "   12top HBM 128B spaced row-conflicting reads: open=" << openLat << " ns (pre=" << openRd.ctr.pre
+              << "), close_page_ap=" << closeLat << " ns (pre=" << closeRd.ctr.pre << ")" << std::endl;
+    CHECK_EQ(openRd.ctr.pre, n - 1);
+    CHECK_EQ(openRd.ctr.rowConflict, n - 1);
     CHECK_EQ(closeRd.done.size(), std::size_t(n));
     CHECK_EQ(closeRd.ctr.pre, 0);
     CHECK_EQ(closeRd.ctr.rowConflict, 0);
     CHECK_EQ(closeRd.ctr.act, n);
     CHECK_EQ(closeRd.ctr.rd, 4 * n);
-    CHECK(closeGbps > openGbps);
+    CHECK(openLat - closeLat >= 18.0);
 
     HbmBench closeWr(flat + "AREF_EN=0 TDM_BYP=1 close_page_ap=1");
     for (int i = 0; i < n; i++) closeWr.at(0, false, rowsOpen[static_cast<std::size_t>(i)], 256);
