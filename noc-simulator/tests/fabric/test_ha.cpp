@@ -718,3 +718,62 @@ TEST(ha_two_die_proxy_no_hol_deadlock_under_saturation) {
     CHECK(res.stats.get("haRxFull") > 0.0);
     CHECK(res.stats.get("sllcFlitsIn_REQ") + res.stats.get("sllcFlitsIn_SNP") > 0.0);
 }
+
+TEST(ha_rbrg_l1swap_no_empty_highway_deadlock) {
+    const auto topo = ring::MultiDieTopology::load(ft::dataDir() + "/dv200_12top/system.cfg");
+    const std::string mem = MEMSIM_DATA_DIR;
+    const std::string core = CORESIM_DATA_DIR;
+
+    std::vector<std::string> nodes;
+    for (int d = 1; d <= 13; ++d) {
+        if (d == 0 || d == 7 || d >= static_cast<int>(topo->dies.size())) continue;
+        for (const auto &dev : topo->dies[static_cast<std::size_t>(d)].mr->devices) {
+            if (dev.deviceKind == ring::DeviceKind::AIC && !dev.legs.empty()) {
+                const auto &ni = dev.legs[0][0];
+                nodes.push_back("0." + std::to_string(d) + "." + std::to_string(ni.ring) + "." + std::to_string(ni.cs));
+            }
+        }
+    }
+    CHECK_EQ(nodes.size(), std::size_t(120));
+
+    const std::filesystem::path tmpStim =
+        std::filesystem::temp_directory_path() / "moonsim_test_rbrg_l1swap_stim.csv";
+    std::size_t totalStim = 0;
+    {
+        std::ofstream os(tmpStim);
+        os << "#cycle,node,type,addr,size,axiid\n";
+        std::uint64_t aid = 1;
+        // 30 bursts of 256B read + 256B write across all 120 cores to trigger RBRG L1Swap without long runtime.
+        for (int step = 0; step < 30; ++step) {
+            const int cyc = 100 + step * 2;
+            for (std::size_t i = 0; i < nodes.size(); ++i) {
+                const std::uint64_t aRd = 0x90c0000000ULL + (static_cast<std::uint64_t>(step) * 120 + i) * 256ULL;
+                const std::uint64_t aWr = 0x90d0000000ULL + (static_cast<std::uint64_t>(step) * 120 + i) * 256ULL;
+                os << cyc << "," << nodes[i] << ",0,0x" << std::hex << aRd << std::dec << ",256," << aid++ << "\n";
+                os << (cyc + 1) << "," << nodes[i] << ",1,0x" << std::hex << aWr << std::dec << ",256," << aid++ << "\n";
+                totalStim += 2;
+            }
+        }
+    }
+    struct Cleanup {
+        std::filesystem::path p;
+        ~Cleanup() { std::error_code ec; std::filesystem::remove(p); }
+    } cleanup{tmpStim};
+
+    const std::string specStr =
+        "stim=" + tmpStim.string() + " stimBypassBiu=on trace=off corecfg=" + core +
+        "/dv200_12top_aicore.cfg cores=0 mem=ha haExclude=0x254,0x255 haProxy=auto "
+        "ha.p_dirSetCntPerL2=16 hbm.close_page_ap=1 hacfg=" +
+        mem + "/dv200_12top_hha.cfg l2cfg=" + mem + "/dv200_12top_l2buffer.cfg hbmcfg=" + mem +
+        "/dv200_12top_hbm.cfg coc=on coccfg=" + mem + "/dv200_12top_coc.cfg intlv=daw dawcfg=" +
+        mem + "/dv200_12top_daw.cfg maxNs=8000";
+    auto spec = CoreWorkloadSpec::parse(specStr);
+    ring::MultiRingFabric fab(topo, ring::Mechanisms());
+    auto res = runCoreWorkload(fab, spec, coresim::TaskTable(), coresim::CoreParams(), "", "ha_rbrg_l1swap_test");
+
+    CHECK(res.drained);
+    CHECK_EQ(res.stats.get("inFlightAtEnd"), 0.0);
+    CHECK_EQ(res.stats.get("leakedFlits"), 0.0);
+    CHECK_EQ(res.stats.get("stimInjected"), static_cast<double>(totalStim));
+    CHECK_EQ(res.stats.get("stimPending"), 0.0);
+}

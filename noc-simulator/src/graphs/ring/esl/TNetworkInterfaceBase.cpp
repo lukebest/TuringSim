@@ -351,10 +351,14 @@ void TNetworkInterfaceBase::candidateArb(HighwayDirection& highway_dir, HighwayD
         if (m_inputHead[CC_DIRECTION].empty()) return;
         NetworkFlit* flit = m_inputHead.at(CC_DIRECTION).front();
         if (m_l1SwapState) {
-            if (m_l1SwapCurrDirection < HIGHWAY_DIRECTION_NUM &&
-                !m_pBelongCS->m_pCsHighWay->m_hasOutputFlit.at(m_l1SwapCurrDirection)) {
-                m_l1SwapBlockInputCnt++;
-                return;
+            if (m_l1SwapCurrDirection < HIGHWAY_DIRECTION_NUM) {
+                const NetworkFlit* hwFlit = m_pBelongCS->m_pCsHighWay->m_sendFlit.at(m_l1SwapCurrDirection);
+                const bool slotAvailable = (hwFlit == nullptr) || !hwFlit->valid ||
+                                           m_pBelongCS->m_pCsHighWay->m_hasOutputFlit.at(m_l1SwapCurrDirection);
+                if (!slotAvailable) {
+                    m_l1SwapBlockInputCnt++;
+                    return;
+                }
             }
             highway_dir = m_l1SwapCurrDirection;
         } else {
@@ -414,10 +418,14 @@ void TNetworkInterfaceBase::candidateArb(HighwayDirection& highway_dir, HighwayD
     }
 
     if (m_l1SwapState) {
-        if (m_l1SwapCurrDirection < HIGHWAY_DIRECTION_NUM &&
-            !m_pBelongCS->m_pCsHighWay->m_hasOutputFlit.at(m_l1SwapCurrDirection)) {
-            m_l1SwapBlockInputCnt++;
-            return;
+        if (m_l1SwapCurrDirection < HIGHWAY_DIRECTION_NUM) {
+            const NetworkFlit* hwFlit = m_pBelongCS->m_pCsHighWay->m_sendFlit.at(m_l1SwapCurrDirection);
+            const bool slotAvailable = (hwFlit == nullptr) || !hwFlit->valid ||
+                                       m_pBelongCS->m_pCsHighWay->m_hasOutputFlit.at(m_l1SwapCurrDirection);
+            if (!slotAvailable) {
+                m_l1SwapBlockInputCnt++;
+                return;
+            }
         }
         // Priority 3-swap: RR between two heads, switch direction every 2 successful packets
         highway_dir = m_l1SwapCurrDirection;

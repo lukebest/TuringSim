@@ -294,3 +294,39 @@ TEST(hbm_12top_spec_calibration) {
     std::cout << "   12top HBM aligned streaming read: " << gbps << " GB/s" << std::endl;
     CHECK(gbps >= 45.0 && gbps <= 52.0);
 }
+
+TEST(hbm_close_page_auto_precharge) {
+    const auto p = MemParams::load(std::string(MEMSIM_DATA_DIR) + "/dv200_12top_hbm.cfg");
+    std::string flat;
+    for (const auto &kv : p.values()) flat += kv.first + "=" + kv.second + " ";
+
+    const int n = 128;
+    const auto rowsOpen = sameBankRows(HbmConfig::from(p), n);
+
+    HbmBench openRd(flat + "AREF_EN=0 TDM_BYP=1");
+    for (int i = 0; i < n; i++) openRd.at(0, true, rowsOpen[static_cast<std::size_t>(i)], 128);
+    openRd.run(1e7);
+    const double openGbps = openRd.gbps(static_cast<std::uint64_t>(n) * 128ULL);
+
+    HbmBench closeRd(flat + "AREF_EN=0 TDM_BYP=1 close_page_ap=1");
+    for (int i = 0; i < n; i++) closeRd.at(0, true, rowsOpen[static_cast<std::size_t>(i)], 128);
+    closeRd.run(1e7);
+    const double closeGbps = closeRd.gbps(static_cast<std::uint64_t>(n) * 128ULL);
+
+    std::cout << "   12top HBM 128B row-conflicting reads: open=" << openGbps << " GB/s (pre=" << openRd.ctr.pre
+              << "), close_page_ap=" << closeGbps << " GB/s (pre=" << closeRd.ctr.pre << ")" << std::endl;
+    CHECK_EQ(closeRd.done.size(), std::size_t(n));
+    CHECK_EQ(closeRd.ctr.pre, 0);
+    CHECK_EQ(closeRd.ctr.rowConflict, 0);
+    CHECK_EQ(closeRd.ctr.act, n);
+    CHECK_EQ(closeRd.ctr.rd, 4 * n);
+    CHECK(closeGbps > openGbps);
+
+    HbmBench closeWr(flat + "AREF_EN=0 TDM_BYP=1 close_page_ap=1");
+    for (int i = 0; i < n; i++) closeWr.at(0, false, rowsOpen[static_cast<std::size_t>(i)], 256);
+    closeWr.run(1e7);
+    CHECK_EQ(closeWr.done.size(), std::size_t(n));
+    CHECK(!closeWr.hbm->busy());
+    CHECK_EQ(closeWr.ctr.pre, 0);
+    CHECK_EQ(closeWr.ctr.wr, 8 * n);
+}

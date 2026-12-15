@@ -1158,6 +1158,31 @@ class TestSocCalibToolchain(unittest.TestCase):
             sum_md = (out / "SUMMARY_phase3.md").read_text(encoding="utf-8")
             self.assertIn("| e06 |", sum_md)
             self.assertIn("25000 (10000.0)", sum_md)
+
+            # Total_Gbuf_write should be preferred over Write_cnt, and L2 RdLines includes Total_Tx_ha_dat_cnt.
+            (esl / "HBMCLog/HBMC_0.txt").write_text(
+                "================================================================================\n"
+                "==================== HBMC END ====================\n"
+                "Active_cnt : 3 | Total_Gbuf_read : 3 | Total_Gbuf_write : 1 | Write_cnt : 8\n",
+                encoding="utf-8",
+            )
+            (esl / "L2Log/L2_0.txt").write_text(
+                "Current Time: 25000\n"
+                "Total Rx ha dat cnt: 16\n"
+                "Total Tx noc dat cnt: 8\n"
+                "Total Tx ha dat cnt: 8\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(soc_calib_diff.main([
+                "--case", "e06", "--esl-exit-cycle", "25000", "--moon", str(moon), "--esl-logs", str(esl),
+                "--out-dir", str(out),
+            ]), 0)
+            self.assertEqual(soc_calib_diff.main([
+                "--case", "phase3", "--summarize-dir", str(out), "--out-dir", str(out),
+            ]), 0)
+            sum_md2 = (out / "SUMMARY_phase3.md").read_text(encoding="utf-8")
+            self.assertIn("| 2.0 vs 2.0 | 1.0 vs 2.0 | 1/2 vs 3/1 |", sum_md2)
+
             for fname in ("DIFF_e06.json", "REPORT_e06.md", "SUMMARY_phase3.md"):
                 errs, _ = sanitize_check.audit_file(out / fname)
                 self.assertEqual(errs, [], f"{fname} failed sanitize: {errs}")

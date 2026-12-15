@@ -1250,12 +1250,12 @@ def summarize_phase3_dir(diff_dir: Path, title_case: str = "phase3") -> str:
         m_l2_wr = round(mc.get("haL2bWrBytes", 0) / 256.0, 1)
         m_l2_rd = round(mc.get("haL2bRdBytes", 0) / 256.0, 1)
         e_l2_wr = round(esl_l2.get("Total_Rx_ha_dat_cnt", 0) / 8.0, 1)
-        e_l2_rd = round(esl_l2.get("Total_Tx_noc_dat_cnt", 0) / 8.0, 1)
+        e_l2_rd = round((esl_l2.get("Total_Tx_noc_dat_cnt", 0) + esl_l2.get("Total_Tx_ha_dat_cnt", 0)) / 8.0, 1)
 
         m_hbm_rd = mc.get("haHbmRdReqs", 0)
         m_hbm_wr = mc.get("haHbmWrReqs", 0)
         e_hbm_rd = esl_hbmc.get("Total_Gbuf_read", esl_hbmc.get("Active_cnt", esl.get("dram_cmds", {}).get("READ", 0)))
-        e_hbm_wr = esl_hbmc.get("Write_cnt", esl.get("dram_cmds", {}).get("WRITE", 0))
+        e_hbm_wr = esl_hbmc.get("Total_Gbuf_write", esl_hbmc.get("Write_cnt", esl.get("dram_cmds", {}).get("WRITE", 0)))
 
         m_sllc_dat = mc.get("sllcFlitsIn_DAT", 0)
         e_sllc_dat = esl_sllc.get("Cycle_DAT_Flit", 0)

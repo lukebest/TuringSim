@@ -195,10 +195,14 @@ void Dmc::tick(Cycle c) {
         }
         if (i >= 0) {
             Burst &b = q[static_cast<std::size_t>(i)];
+            const auto &users = rowUsers_[writes ? 1 : 0][static_cast<std::size_t>(b.dram.bank)];
+            auto uit = users.find(b.dram.row);
+            const bool lastOnRow = (uit != users.end() && uit->second <= 1);
+            const bool autoPre = cfg_.closePageAp && !cfg_.perfectDmc && lastOnRow;
             if (writes) {
-                banks_.write(b.dram.bank, c);
+                banks_.write(b.dram.bank, c, autoPre);
             } else {
-                const Tick at = (banks_.read(b.dram.bank, c) + cfg_.tCmdPhy + cfg_.tDatPhy) * period_;
+                const Tick at = (banks_.read(b.dram.bank, c, autoPre) + cfg_.tCmdPhy + cfg_.tDatPhy) * period_;
                 const DmcReqPtr r = b.req;
                 inFlight_++;
                 k_.scheduleAt(at, [this, r, at] {
