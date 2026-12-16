@@ -132,6 +132,9 @@ class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
     std::map<fabric::GlobalPortId, Refusal> refused_;
     std::vector<fabric::Cycle> pipeFree_;         // next HHA cycle each pipeline can start a request
     std::vector<fabric::Tick> rspFree_, datFree_; // TX slots per sub-channel
+    // Reads waiting for a free TX DAT buffer entry (p_tx_dat_buffer_depth).
+    std::deque<std::uint64_t> txDatWait_;
+    bool txDatGated_ = false;   // a pipeline paused read dispatch on a full TX DAT buffer
     std::size_t rspRr_ = 0;
     fabric::Tick reqFree_ = 0, snpFree_ = 0;      // TX slots for D2D proxy REQ/SNP forwarding
     std::uint64_t nextId_ = 0;
@@ -181,6 +184,7 @@ class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
     void l2Read(std::uint64_t addr, std::uint32_t bytes, fabric::Tick when, IL2Buffer::Done done);
     void l2Write(std::uint64_t addr, std::uint32_t bytes, fabric::Tick when, IL2Buffer::Done done);
     void readReady(std::uint64_t id);
+    void emitReadReady(std::uint64_t id);
     void writeL2(std::uint64_t id);
     void writeDone(std::uint64_t id);
     void finish(std::uint64_t id);

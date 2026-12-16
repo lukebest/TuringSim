@@ -20,6 +20,7 @@ const std::set<std::string> kKeys = {
     "p_req_mem_size",
     "p_rx_req_buffer_depth",
     "p_tx_req_buffer_depth",
+    "p_tx_dat_buffer_depth",
     "p_l2_cnt_per_hha",
     "p_pipelineCnt",
     "p_hardenCnt",
@@ -50,6 +51,7 @@ const std::set<std::string> kKeys = {
     "p_d2d_use_snp_channel",
     "p_proxy_l2_cache_en",
     "p_dir_global_set_en",
+    "p_d2d_resp_comp_ack",
     "p_req_lat_ring_to_rxReqBuf",
     "p_dat_lat_ring_to_rxDatBuf",
     "p_pipelineDepth",
@@ -58,6 +60,7 @@ const std::set<std::string> kKeys = {
     "p_ingress_buf_depth",
     "p_miss_buf_capacity",
     "p_datbuf_size",
+    "p_tx_dat_dispatch_gate",
 };
 
 const std::string kL2bPrefix = "l2b.";
@@ -148,6 +151,7 @@ HaConfig HaConfig::from(const MemParams &p) {
     c.reqMemSize = positiveInt(p, "p_req_mem_size", c.reqMemSize);
     c.rxReqDepth = positiveInt(p, "p_rx_req_buffer_depth", c.rxReqDepth);
     c.txReqDepth = positiveInt(p, "p_tx_req_buffer_depth", c.txReqDepth);
+    c.txDatBufDepth = nonNegativeInt(p, "p_tx_dat_buffer_depth", c.txDatBufDepth);
     c.l2Count = positiveInt(p, "p_l2_cnt_per_hha", c.l2Count);
     c.pipelines = positiveInt(p, "p_pipelineCnt", c.pipelines);
     c.hardens = positiveInt(p, "p_hardenCnt", c.hardens);
@@ -177,6 +181,7 @@ HaConfig HaConfig::from(const MemParams &p) {
     c.d2dUseSnpChannel = p.flag("p_d2d_use_snp_channel", c.d2dUseSnpChannel);
     c.proxyL2Cache = p.flag("p_proxy_l2_cache_en", c.proxyL2Cache);
     c.dirGlobalSets = p.flag("p_dir_global_set_en", c.dirGlobalSets);
+    c.d2dRespCompAck = p.flag("p_d2d_resp_comp_ack", c.d2dRespCompAck);
     c.reqLatRingToRx = nonNegativeInt(p, "p_req_lat_ring_to_rxReqBuf", c.reqLatRingToRx);
     c.datLatRingToRx = nonNegativeInt(p, "p_dat_lat_ring_to_rxDatBuf", c.datLatRingToRx);
     c.pipelineDepth = nonNegativeInt(p, "p_pipelineDepth", c.pipelineDepth);
@@ -185,7 +190,7 @@ HaConfig HaConfig::from(const MemParams &p) {
     c.ingressBufDepth = nonNegativeInt(p, "p_ingress_buf_depth", c.ingressBufDepth);
     c.missBufCapacity = nonNegativeInt(p, "p_miss_buf_capacity", c.missBufCapacity);
     c.datBufSize = nonNegativeInt(p, "p_datbuf_size", c.datBufSize);
-    const std::string model = p.str("l2_model", "l2buffer");
+    c.txDatDispatchGate = p.flag("p_tx_dat_dispatch_gate", c.txDatDispatchGate);    const std::string model = p.str("l2_model", "l2buffer");
     if (model == "l2buffer") c.l2Model = L2Model::L2Buffer;
     else if (model == "stub") c.l2Model = L2Model::Stub;
     else throw std::runtime_error("ha param 'l2_model' must be l2buffer or stub");

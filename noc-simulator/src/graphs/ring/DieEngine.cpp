@@ -383,10 +383,9 @@ std::uint32_t DieEngine::localTarget(std::uint32_t srcPort, const fabric::Global
             }
         }
         if (!cands.empty()) {
-            // Composite highway+SLLC weighting across distinct V-rings: when a V-ring pair has
-            // unequal live SLLC counts (e.g. 1:2 on PG pairs), blend 1:1 highway capacity with
-            // w0:w1 SLLC eject capacity -> (w + 1), yielding 2:3 (40%/60%), while keeping
-            // strict 1:1 alternating across 2:2 non-PG pairs and nearest SLLC per ring.
+            // Weight each distinct V-ring by its live SLLC eject capacity: a PG pair has 1 live
+            // SLLC on the PG ring and 2 on its twin -> 1:2 (33.3%/66.7%), a non-PG pair 1:1.
+            // Inflating the ratio (e.g. 2:3) makes the single-link PG SLLC saturate first.
             struct RingRep {
                 int ring;
                 int cst;
@@ -422,15 +421,8 @@ std::uint32_t DieEngine::localTarget(std::uint32_t srcPort, const fabric::Global
             }
             std::sort(buckets.begin(), buckets.end(),
                       [](const RingRep &a, const RingRep &b) { return a.ring < b.ring; });
-            int minW = buckets[0].weight, maxW = buckets[0].weight;
-            for (const auto &b : buckets) {
-                minW = std::min(minW, b.weight);
-                maxW = std::max(maxW, b.weight);
-            }
-            if (buckets.size() > 1 && minW != maxW) {
-                for (auto &b : buckets) b.weight++;
-                maxW++;
-            }
+            int maxW = 1;
+            for (const auto &b : buckets) maxW = std::max(maxW, b.weight);
             std::vector<std::size_t> sched;
             sched.reserve(cands.size() + buckets.size());
             for (int layer = 0; layer < maxW; layer++)

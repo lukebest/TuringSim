@@ -66,6 +66,15 @@ void HomeAgent::start() {
     datFree_.assign(static_cast<std::size_t>(datSubs), 0);
     datLimiter_.assign(static_cast<std::size_t>(datSubs),
                        RateLimiter(cfg_.txDatLimit, cfg_.txDatLimitBytesPerCycle, cfg_.txDatLimitThreshold));
+    // ESL p_tx_dat_buffer_depth: a read response occupies a TX DAT entry until the ring
+    // accepts it. When the entry frees up, wake the pipeline so held responses (and the
+    // reads gated behind them) make progress again.
+    if (!adapters_.empty()) {
+        adapters_[0]->setOnSend([this](Channel ch, int, Tick now) {
+            if (ch != Channel::DAT || cfg_.txDatBufDepth <= 0) return;
+            if (!txDatWait_.empty() || txDatGated_) kick(now);
+        });
+    }
     l2_ = cfg_.l2Model == HaConfig::L2Model::Stub ? makeL2BufferStub(cfg_, *kernel_, ctr_)
                                                   : makeL2Buffer(cfg_.l2b, *kernel_, ctr_.l2b);
     if (cfg_.dmcModel == HaConfig::DmcModel::Hbm) {
@@ -80,7 +89,8 @@ void HomeAgent::start() {
 }
 
 bool HomeAgent::busy() const {
-    if (!reqs_.empty() || !proxyReqs_.empty() || !earlyWriteData_.empty() || writebacks_ > 0 || pendingSends() > 0 ||
+    if (!reqs_.empty() || !proxyReqs_.empty() || !earlyWriteData_.empty() || writebacks_ > 0 || !txDatWait_.empty() ||
+        pendingSends() > 0 ||
         (l2_ && l2_->busy()))
         return true;
     for (const IDmc *d : dmc_)
@@ -304,7 +314,9 @@ void HomeAgent::rspIn(const TxnPtr &t, Tick now) {
     const ProxyReq preq = it->second;
     proxyReqs_.erase(it);
     if (t->opcode == endpoints::RespSepData) {
-        sendRspTo(t->src, t->tag, endpoints::CompAck, edge(now) + period_);
+        // The remote HA drops a CompAck on this path, so emitting it would only burn
+        // SLLC RSP bandwidth (one 70-bit flit displaces a 760-bit DAT flit per cycle).
+        if (cfg_.d2dRespCompAck) sendRspTo(t->src, t->tag, endpoints::CompAck, edge(now) + period_);
         if (preq.reqId != 0) {
             Req &r = reqs_.at(preq.reqId);
             if (r.kind == Kind::Read && cfg_.l2AllocOnReadMiss) {
@@ -382,6 +394,18 @@ void HomeAgent::pump(Cycle c) {
     if (c <= lastPump_) return;
     lastPump_ = c;
     bool again = false;
+    txDatGated_ = false;
+
+    // 0. TX DAT buffer (p_tx_dat_buffer_depth): release read responses the ring had no slot for.
+    if (!txDatWait_.empty() && cfg_.txDatBufDepth > 0) {
+        const auto cap = static_cast<std::size_t>(cfg_.txDatBufDepth);
+        while (!txDatWait_.empty() && adapters_[0]->pending(Channel::DAT) < cap) {
+            const std::uint64_t id = txDatWait_.front();
+            txDatWait_.pop_front();
+            emitReadReady(id);
+        }
+        if (!txDatWait_.empty()) again = true;
+    }
 
     // 1. rx REQ buffers -> protocol queues (p_ingress_queue_num per cycle; D2D first for deadlock freedom).
     int qMoved = 0;
@@ -430,6 +454,14 @@ void HomeAgent::pump(Cycle c) {
         int &missCnt = useProxyLock ? proxyMissInFlight_[pu] : missInFlight_[pu];
         ha::LockTable &lt = useProxyLock ? proxyLock_[pu] : lock_[pu];
         if (cfg_.missBufCapacity > 0 && r.kind == Kind::Read && missCnt >= cfg_.missBufCapacity) {
+            return false;
+        }
+        // A read only completes once its CompData gets a TX DAT entry; when the buffer is
+        // full, stop starting new reads so the L2/DMC (and HBM) feel the back-pressure.
+        if (cfg_.txDatDispatchGate && cfg_.txDatBufDepth > 0 && r.kind == Kind::Read &&
+            adapters_[0]->pending(Channel::DAT) >= static_cast<std::size_t>(cfg_.txDatBufDepth)) {
+            ctr_.txDatFull++;
+            txDatGated_ = true;
             return false;
         }
         if (const std::uint64_t owner = lt.conflict(r.lineB, r.lineE)) {
@@ -792,6 +824,20 @@ void HomeAgent::l2Write(std::uint64_t addr, std::uint32_t bytes, Tick when, IL2B
 }
 
 void HomeAgent::readReady(std::uint64_t id) {
+    // ESL TX DAT buffer (p_tx_dat_buffer_depth): keep the response (with its lock, miss
+    // buffer entry and pipeline slot) until the ring drains a DAT entry. Without this the
+    // port queue in front of the ring would grow without bound and keep the ring saturated.
+    if (cfg_.txDatBufDepth > 0 &&
+        adapters_[0]->pending(Channel::DAT) >= static_cast<std::size_t>(cfg_.txDatBufDepth)) {
+        ctr_.txDatFull++;
+        txDatWait_.push_back(id);
+        kick(kernel_->now());
+        return;
+    }
+    emitReadReady(id);
+}
+
+void HomeAgent::emitReadReady(std::uint64_t id) {
     Req &r = reqs_.at(id);
     const Tick base = r.ready + cfg_.dataDelay * period_;
     const Tick sent = sendData(r, base);

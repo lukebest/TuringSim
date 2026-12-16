@@ -915,3 +915,106 @@ TEST(ha_per_pipeline_buffer_capacities) {
     CHECK_EQ(wr.received(), std::size_t(8));
     CHECK(wr.total().mergePeak <= 2);
 }
+
+TEST(ha_tx_dat_buffer_backpressure_bounds_queue_and_drains) {
+    // ESL hha.conf p_tx_dat_buffer_depth=20: a read response occupies a TX DAT entry until
+    // the ring accepts it; when the buffer is full the response (and the L2/DMC behind it)
+    // stalls. Before Round 14 the responses were queued in an unbounded port adapter, so the
+    // HHA kept pumping HBM reads into a saturated bottom ring.
+    auto run = [](const std::string &extra) {
+        // A slow DAT limiter guarantees the TX DAT buffer actually fills up.
+        Rig r(16, true, "dmc_model=stub p_tx_dat_buffer_depth=1 p_txdat_limit_byte_per_cycle=8 " + extra);
+        const GlobalPortId h = r.mems[0];
+        std::uint64_t tag = 0;
+        for (auto *q : r.reqs)
+            for (int i = 0; i < 32; i++, tag++) q->send(endpoints::ReadNoSnp, h, tag, tag * 256, 256, 0);
+        CHECK(r.run(1e6));
+        CHECK_EQ(r.received(), r.reqs.size() * 32);
+        Tick last = 0;
+        for (auto *q : r.reqs)
+            for (auto &t : q->got) last = std::max(last, t->delivered);
+        return std::make_pair(ticksToNs(last), r.total());
+    };
+    const auto capped = run("");
+    // 0 = unlimited: the legacy behaviour, kept for A/B comparison.
+    const auto open = run("p_tx_dat_buffer_depth=0");
+    std::cout << "   TX DAT buffer: depth=1 " << capped.first << " ns (txDatFull=" << capped.second.txDatFull
+              << "), unlimited " << open.first << " ns (txDatFull=" << open.second.txDatFull << ")" << std::endl;
+    CHECK(capped.second.txDatFull > 0);
+    CHECK_EQ(open.second.txDatFull, 0);
+    // The cap only bounds the TX queue; it must not lose or serialise the traffic away.
+    CHECK(capped.first <= open.first * 1.5 + 20.0);
+    CHECK_EQ(capped.second.readsIn, open.second.readsIn);
+    // Every response still leaves the HA: no response is stranded behind a full buffer.
+    CHECK_EQ(capped.second.chiTx[0] + capped.second.chiTx[1] + capped.second.chiTx[2] + capped.second.chiTx[3],
+             open.second.chiTx[0] + open.second.chiTx[1] + open.second.chiTx[2] + open.second.chiTx[3]);
+}
+
+TEST(ha_d2d_respsepdata_skips_compack_by_default) {
+    // The remote HA drops the CompAck a proxy HA sends back on RespSepData, so by
+    // default it must not be emitted: each one is a 70-bit SLLC RSP flit that
+    // displaces a 760-bit DAT flit and costs ~35% of a PG SLLC's DAT bandwidth.
+    const auto topo = ring::MultiDieTopology::load(ft::dataDir() + "/dv200_12top/system.cfg");
+    const std::string mem = MEMSIM_DATA_DIR;
+    const std::string core = CORESIM_DATA_DIR;
+
+    std::vector<std::string> nodes;
+    for (int d = 1; d <= 13; ++d) {
+        if (d == 0 || d == 7 || d >= static_cast<int>(topo->dies.size())) continue;
+        for (const auto &dev : topo->dies[static_cast<std::size_t>(d)].mr->devices) {
+            if (dev.deviceKind == ring::DeviceKind::AIC && (dev.portId & 1u) == 0 && !dev.legs.empty()) {
+                const auto &ni = dev.legs[0][0];
+                nodes.push_back("0." + std::to_string(d) + "." + std::to_string(ni.ring) + "." + std::to_string(ni.cs));
+            }
+        }
+    }
+    CHECK_EQ(nodes.size(), std::size_t(120));
+
+    const std::filesystem::path tmpDir = std::filesystem::temp_directory_path() / "moonsim_test_ha_compack";
+    std::filesystem::create_directories(tmpDir);
+    const std::filesystem::path tmpStim = tmpDir / "stim.csv";
+    std::size_t totalStim = 0;
+    {
+        std::ofstream os(tmpStim);
+        os << "#cycle,node,type,addr,size,axiid\n";
+        std::uint64_t aid = 1;
+        // 6 read bursts over all 120 cores: every one is a remote read, i.e. a proxy HA
+        // on a bottom die forwarding to the other bottom die and getting RespSepData back.
+        for (int step = 0; step < 6; ++step) {
+            const int cyc = 100 + step * 2;
+            for (std::size_t i = 0; i < nodes.size(); ++i) {
+                const std::uint64_t addr = 0x90c0000000ULL + (static_cast<std::uint64_t>(step) * 120 + i) * 4608ULL;
+                os << cyc << "," << nodes[i] << ",0,0x" << std::hex << addr << std::dec << ",128," << aid++ << "\n";
+                totalStim++;
+            }
+        }
+    }
+    struct Cleanup {
+        std::filesystem::path p;
+        ~Cleanup() { std::error_code ec; std::filesystem::remove_all(p); }
+    } cleanup{tmpDir};
+
+    auto run = [&](const std::string &extra) {
+        const std::string specStr =
+            "stim=" + tmpStim.string() + " stimBypassBiu=on detail=1 trace=off corecfg=" + core +
+            "/dv200_12top_aicore.cfg cores=0 mem=ha haExclude=0x254,0x255 haProxy=auto "
+            "ha.p_dirSetCntPerL2=16 hbm.close_page_ap=1 hacfg=" + mem + "/dv200_12top_hha.cfg l2cfg=" + mem +
+            "/dv200_12top_l2buffer.cfg hbmcfg=" + mem + "/dv200_12top_hbm.cfg coc=on coccfg=" + mem +
+            "/dv200_12top_coc.cfg intlv=daw dawcfg=" + mem + "/dv200_12top_daw.cfg maxNs=8000 " + extra;
+        auto spec = CoreWorkloadSpec::parse(specStr);
+        ring::MultiRingFabric fab(topo, ring::Mechanisms());
+        auto res = runCoreWorkload(fab, spec, coresim::TaskTable(), coresim::CoreParams(), tmpDir.string(),
+                                   "ha_compack_test");
+        CHECK(res.drained);
+        CHECK_EQ(res.stats.get("inFlightAtEnd"), 0.0);
+        CHECK_EQ(res.stats.get("leakedFlits"), 0.0);
+        CHECK_EQ(res.stats.get("stimInjected"), static_cast<double>(totalStim));
+        return res.stats.get("sllcFlitsIn_RSP");
+    };
+    const double dflt = run("");
+    const double legacy = run("ha.p_d2d_resp_comp_ack=1");
+    std::cout << "   SLLC RSP flits: default=" << dflt << ", p_d2d_resp_comp_ack=1=" << legacy << std::endl;
+    CHECK(dflt > 0.0);
+    // One CompAck per RespSepData: the legacy switch doubles the SLLC RSP flits.
+    CHECK_EQ(legacy, dflt * 2.0);
+}
