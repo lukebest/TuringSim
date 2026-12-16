@@ -1,7 +1,7 @@
 # MoonSim SoC 校准交接文档（Handoff）
 
-> 更新时间：2026-12-15  
-> 当前分支：`align`（最新提交 `18de922 round 12 update`，工作区干净）  
+> 更新时间：2026-12-16（Round 12 内部实测结果已回传并归档）  
+> 当前分支：`align`（HEAD `c81fd8d`，工作区干净；Round 12 代码 = `18de922`，Round 12 实测产物 = `04834c1`）  
 > 目标：将 MoonSim 整颗 SoC（DAW/Interleave、COC、3DIO、SLLC D2D、HHA、L2Buffer、HBM/DMC、Ring/Gateway 胶水；AI Core 暂缓）与内部 ESL 仿真器对齐。
 
 ---
@@ -15,10 +15,11 @@
   - HBM reads：`92,197` vs ESL `92,201`（`-0.004%`）
   - HA reads：`1,060,298` vs ESL `1,062,069`（`-0.17%`）
   - 总时长：`simulatedNs = 15,788.732 ns`，`drained = 1`，`leakedFlits = 0`
-- **Phase 3（跨 workload 泛化）**：**进行中——当前处于 Round 12 同步等待内部实测结果阶段**。
+- **Phase 3（跨 workload 泛化）**：**进行中——Round 12 内部实测已回传**（`04834c1`）。
   - 当前核心用例集（`CASES` 默认）：`ll17`（HBM 读密集）、`d07`（L2 写密集）、`af01`（混合读写 + miss-alloc + evictions）。
   - 待扩展第二批用例：`af02`、`af03`（miss-alloc + clean-evict）、`e06`（HBM 写密集）、`g01`（混合读写 L2 hit）。
-  - **Round 12（commit `18de922`）已在本地完成修改、编译、C++/Python 测试及合成 A/B 验证，并已更新 `docs/calibration/prompt.md`；尚未使用内部机器跑出 Round 12 的 `docs/calibration/output.md` 与 `out_calib_phase3/`**（当前仓库中的 `out_calib_phase3/` 与 `docs/calibration/output.md` 仍为 Round 11 的产物）。
+  - **Round 12（`18de922`）内部实测**：`ll17` `22,072.4 ns`（**+12.61%**，R11 为 +28.90%）、`af01` `17,760.4 ns`（**+5.72%**，R11 为 +20.98%）、`d07` `13,563.6 ns`（**−4.64%**）；三者均 `drained=1`、`leakedFlits=0`。
+  - 判定：`d07` / `af01` 已进入 ±10% 窗；`ll17` 仍 +12.61%，继续按 §4 分支 B 追（缺口 2,472 ns）。结构性计数偏差（§4 分支 C）不受本轮改动影响，未改善。
 
 ---
 
@@ -44,17 +45,17 @@
 
 | 用例 | 激励规模 (Rd / Wr / Sys) | ESL 参考时长 | R9 (`9a2049a`) | R10 (`db03a81`) | R11 (`2276633`) | R12 (`18de922`) |
 | --- | --- | --- | --- | --- | --- | --- |
-| `af01` | 850,941 (426,861 / 424,080 / 1,701) | `16,800.0 ns` (42,000 cyc) | `60,000.0 ns` (`drained=0`, RBRG L1Swap 死锁) | **`17,506.216 ns (+4.20%)`** (`drained=1`, `slotAvailable` + `ap=1`) | `20,325.2 ns (+20.98%)` (`drained=1`, `stalledEmpty` 过严回退) | 待内部实测 |
-| `d07` | 741,244 (3,364 / 737,880 / 1,564) | `14,224.0 ns` (35,560 cyc) | `13,545.828 ns (-4.77%)` (`drained=1`) | `13,504.4 ns (-5.06%)` (`drained=1`) | **`13,527.2 ns (-4.90%)`** (`drained=1`) | 待内部实测 |
-| `ll17` | 1,725,640 (1,724,920 / 720 / 2,800) | `19,600.0 ns` (49,000 cyc) | `22,747.2 ns (+16.06%)` (`ap=0`, `drained=1`) | `26,268.4 ns (+34.02%)` (`ap=1`, `drained=1`) | `25,264.084 ns (+28.90%)` (`drained=1`) | 待内部实测 |
+| `af01` | 850,941 (426,861 / 424,080 / 1,701) | `16,800.0 ns` (42,000 cyc) | `60,000.0 ns` (`drained=0`, RBRG L1Swap 死锁) | `17,506.216 ns (+4.20%)` (`slotAvailable` + `ap=1`) | `20,325.2 ns (+20.98%)` (`stalledEmpty` 过严回退) | **`17,760.4 ns (+5.72%)`** (`drained=1`) |
+| `d07` | 741,244 (3,364 / 737,880 / 1,564) | `14,224.0 ns` (35,560 cyc) | `13,545.828 ns (-4.77%)` (`drained=1`) | `13,504.4 ns (-5.06%)` (`drained=1`) | `13,527.2 ns (-4.90%)` (`drained=1`) | **`13,563.6 ns (-4.64%)`** (`drained=1`) |
+| `ll17` | 1,725,640 (1,724,920 / 720 / 2,800) | `19,600.0 ns` (49,000 cyc) | `22,747.2 ns (+16.06%)` (`ap=0`, `drained=1`) | `26,268.4 ns (+34.02%)` (`ap=1`, `drained=1`) | `25,264.084 ns (+28.90%)` (`drained=1`) | **`22,072.4 ns (+12.61%)`** (`drained=1`) |
 
-### 3.2 模块计数对照（R11 `out_calib_phase3/SUMMARY_phase3.md`）
+### 3.2 模块计数对照（R12 `out_calib_phase3/SUMMARY_phase3.md`）
 
 | 用例 | Moon HA Rd/Wr/Evict/DirtyWB | L2 WrLines (Moon vs ESL) | L2 RdLines (Moon vs ESL) | HBM Rd/Wr (Moon vs ESL) | SLLC DAT (Moon vs ESL) | Blk (SLLC / 3DIO) |
 | --- | --- | --- | --- | --- | --- | --- |
-| `af01` | 635,523 / 642,083 / 56,317 / 11,964 | 846,925.5 vs 846,926.0 | 12,081.8 vs 9,336.5 | 423,420 / 11,964 vs 423,420 / 9,157 | 870,533 vs 865,630 | 67,658 / 317,896 |
-| `d07` | 469 / 1,117,940 / 22,075 / 22,070 | 737,451.2 vs 700,904.0 | 22,218.0 vs 15,325.9 | 44 / 22,070 vs 45 / 15,890 | 44,424 vs 32,820 | 0 / 0 |
-| `ll17` | 2,581,069 / 1,145 / 59,228 / 92 | 860,362.0 vs 860,362.2 | 229.8 vs 316.2 | 1,720,360 / 92 vs 1,720,363 / 98 | 1,720,520 vs 1,720,552 | 143,244 / 51,496 |
+| `af01` | 635,528 / 642,189 / 56,316 / 12,131 | 846,925.2 vs 846,926.0 | 12,250.5 vs 9,336.5 | 423,418 / 12,131 vs 423,420 / 9,157 | 870,957 vs 865,630 | 37,616 / 278,019 |
+| `d07` | 469 / 1,117,934 / 22,075 / 22,070 | 737,451.2 vs 700,904.0 | 22,218.0 vs 15,325.9 | 44 / 22,070 vs 45 / 15,890 | 44,400 vs 32,820 | 0 / 0 |
+| `ll17` | 2,581,079 / 1,143 / 59,226 / 90 | 860,362.0 vs 860,362.2 | 230.2 vs 316.2 | 1,720,360 / 90 vs 1,720,363 / 98 | 1,720,512 vs 1,720,552 | 2,062 / 0 |
 
 ### 3.3 Round 12（`18de922`）做了什么 & 本地合成验证结果
 R10/R11 中，`ll17` 慢 `+28.9% ~ +34.0%` 的主因定位为：Bottom Die 缺失 D2D SLLC 2×2 NIXbar，PG 环一侧 D2D NI 被整体禁用、非 PG 孪生环出向流量未跨双 SLLC 链路 50/50 均分，导致大量顺时针流量集中在单条 PG SLLC 链路/环上并引发 `EjectFailures`/`L1Swap` 拥塞雪崩；同时 R11 引入的 `stalledEmpty` 门控导致 `af01` 从 `+4.20%` 回退至 `+20.98%`。
@@ -75,27 +76,53 @@ Round 12（`18de922`）改动清单：
 - `d7 r19 cs=0 CW DAT validBusy`：`3244` → **`2476` cycles**（`-23.7%`），相对 `d7 r18 cs=0 CW` 的不均衡度从 `7.26x` 降至 `2.07x`
 - 所有 PG 与孪生 SLLC 链路 `DAT`/`RSP` flits 均 `<= 2346`
 
+### 3.4 Round 12 内部实测结果（vs R11）
+
+| 用例 | R11 | R12 | 相对改善 | ESL |
+| --- | ---: | ---: | ---: | ---: |
+| `ll17` | 25,264.084 ns (+28.90%) | **22,072.4 ns (+12.61%)** | −12.63% | 19,600.0 ns |
+| `af01` | 20,325.2 ns (+20.98%) | **17,760.4 ns (+5.72%)** | −12.62% | 16,800.0 ns |
+| `d07` | 13,527.2 ns (−4.90%) | **13,563.6 ns (−4.64%)** | +0.27%（噪声） | 14,224.0 ns |
+
+`ll17` 的 R11→R12 细项（同一份报告口径）：
+- **3DIO 反压清零**：`dio3dTxBlockedCycles` `51,496 → 0`；`Blk (SLLC/3DIO)` `143,244/51,496 → 2,062/0`；`sllcTxBlockedCycles` `51,496 → 2,062`。
+- **但 Bottom Die 环仍重度拥塞**：`die0/die7_EjectFailures = 662,600 / 712,739`、`botL1SwapEntries = 27,198`、`botDetourFlits = 283,210`、`botHighwayValidUtilAvg = 0.1726`。而 R12 本地 110k 合成 A/B 的是 `0/1`、`L1Swap 1/1` —— **合成长度不足，未进入稳态，给出的是假阴性**（见 §6 第 7 条）。
+- **工作量计数与 ESL 几乎逐项相等**：`dio3d DAT` 3,442,071 vs 3,441,103、`sllc DAT` 1,720,512 vs 1,720,552、`l2 Total_Rx_ha_dat` 6,882,898（完全相同）、`hbmc Total_Gbuf_read` 1,720,360 vs 1,720,363。⇒ `ll17` 的 +12.61% 是**同等工作量多花周期**，属调度/带宽效率问题，不是多做功。
+- **延迟结构**：`s5_ha_mem` 均值 1,180.954 ns / P95 2,100.57，但 `haHbmAvgReadLatencyNs` 仅 108.622 ns ⇒ HA 侧排队是主项；回流侧 `s6a_bot_ret` P95 3,001.6 ns / `s6a_remote` P95 3,072.65 ns。
+- **HA 入向队列**：`haRxFull = 1,562,678`、`haPqFull = 1,263,225`（`haLockFull = 0`、`haMergeFull = 0`）。
+- **COC 侧**：`cocCoalesceSucc 4,033`（ESL `coalesce_succ 7,592`）、`cocLockTableFull 833,991`、`cocSchdBufFull 919,367`、`cocBypassLockFull 579,335`、`cocBypassSchdFull 692,866`、`cocReschedules 298,307`（ESL `rsc_cnfl_bypass = 1,441,764`）。
+
 ---
 
-## 4. 下一步执行计划与决策树（收到 Round 12 内部结果后）
+## 4. 当前执行计划（Round 12 结果已到，方向已确认）
 
-### 第 0 步：等待并读取 Round 12 内部实测结果
-- 用户会在内部机器同步 `18de922`，按 `docs/calibration/prompt.md` 执行并带回最新的 `docs/calibration/output.md` 与 `out_calib_phase3/`（包含 `SUMMARY_phase3.md`、`REPORT_{ll17,d07,af01}.md`、`DIFF_{ll17,d07,af01}.json`）。
+### 4.0 判定结果
+- **分支 A（收敛）**：`d07`（−4.64%）、`af01`（+5.72%）已进入 ±10% 窗 ⇒ **满足**。
+- **分支 B（`ll17` 仍 > +10%）**：`ll17` +12.61%，缺口 2,472 ns ⇒ **继续追**。
+- **分支 C（结构性计数偏差）**：本轮未变 ⇒ 独立根因，另行处理，不能被 `d07`/`af01` 的总时长接近所掩盖。
 
-### 分支 A：若 `ll17`、`af01`、`d07` 时长均收敛至可接受区间（如 ±5%~10% 内）
-- 扩展到第二批内部微基准用例：`af02`、`af03`、`e06`、`g01`。
-- 更新 `docs/calibration/prompt.md`（例如修改 `CASES` 默认值，注意 `< 900 KB` 导出体积上限，可分两批或调节 report 上限）交由内部运行，完成 Phase 3 全家族泛化校准。
+### 4.1 `ll17` 排查优先级（已确认顺序）
+1. **Bottom Die 环拥塞**：`EjectFailures = 1,375,339`（die0 662,600 / die7 712,739）、`botL1SwapEntries = 27,198`、`botDetourFlits = 283,210`、`botHighwayValidUtilAvg = 0.1726`。
+   - 失败判据有两处（`TCsHighWay.cpp`）：目标 NI 输出缓冲满（`tgtNI->m_outputStallCycle++`）与 swap 期间禁止直发；两者都累加进 `m_outputFailCntList`，需先分离"NI 输出满"与"swap 阻塞"的贡献比例。
+2. **HA 入向队列**：`haRxFull = 1,562,678`、`haPqFull = 1,263,225`；`haAvgReadLatencyNs = 850.386` 而 `haHbmAvgReadLatencyNs = 108.622` ⇒ 约 740 ns 花在 HA 入向/调度，不在 HBM。
+   - HA 流水远未饱和：186 个 HA（188 减去 `haExclude=0x254,0x255`）× `p_pipelineCnt=2`，每 bottom cycle 容量 ≈ 372 ops，实测 `haReadsIn 2,581,079 / 39,730 bottom cycles ≈ 65 ops`（约 17.5%）。所以瓶颈是**共享下游**（L2Buf / DMC / HBM 带宽）或**入口 burst**，不是 HA 流水本身。
+   - 交叉证据：`Top 10 Slowest HAs` 全部在 die7、HA id 135~164，`s6a max ≈ 12.5 µs`，而各自 count（约 9,100）与全 die 均匀分布一致 ⇒ 是**少数路径极慢**，不是某些 HA 过载。
+3. **COC bypass / coalesce**：ESL `rsc_cnfl_bypass = 1,441,764`、`coalesce_succ = 7,592` vs Moon `cocCoalesceSucc = 4,033`、`cocLockTableFull = 833,991`、`cocBypassLockFull = 579,335`、`cocBypassSchdFull = 692,866`。核对 `memory-simulator/src/coc/` 的 bypass 条件是否比 ESL 更严（Moon 倾向"表满即阻塞"，ESL 倾向"资源冲突即旁路"）。
 
-### 分支 B：若 `ll17` 仍显著慢于 ESL `19,600 ns`（例如仍 > +10%）
-重点排查以下 3 个方向（结合新版 `REPORT_ll17.md` 与 `DIFF_ll17.json`）：
-1. **3DIO / COC bypass 与调度反压**：R11 中 ESL `coc` 显示 `rsc_cnfl_bypass=1,441,764`、`coalesce_succ=7,592` vs MoonSim `4,043`，且 MoonSim `cocSchdBufFull=957,151`、`cocLockTableFull=822,086`、`dio3dTxBlockedCycles=51,496`。核对 `memory-simulator/src/coc/` 与 3DIO/IOC 配额、bypass 条件及反压传播。
-2. **Bottom Die 剩余热点与 SLLC/L2/HA 停顿**：对比 Round 12 报告中 `Blk (SLLC/3DIO)`、`die*_EjectFailures`、`Top 10 Slowest HA` 与 `sllc` / `hbmc` 尾统计。
-3. **HBM Close-Page AP / 行命中与反压**：核对 `memory-simulator/src/hbm/`（注意 `hbm.close_page_ap=1` 对 `ll17` vs `af01` 的不同表现，对比 `hbmc` 的 `Row_hit`/`Row_miss`/`Total_bp`/`Bank_slot_Backpress_Level`）。
+### 4.2 本地复现基线（新增，替代 R12 的 110k 短合成）
+- `ll17` 的 workload 规格（`core-simulator/data/workloads/microbench/ll17.cfg`）已解出精确地址公式（`Pipeline.cpp` 的 `nz_v2` 分支）：
+  `addr = 0x90c0000000 + bid*1792 + tile*128 + burst*262144`，每块 14 tile × 1024 burst，120 块 = **1,720,320 笔 128B 读**，地址落在 `[0x90c0000000, 0x90cfff4780)`（256 MB 窗）。
+- 120 个回放端点 = 12 个 top die × ring 0 的 10 个 core（`cs ∈ {0,2,4,6,8,11,13,15,17,19}`），与 microbench `cores=120` 吻合；该集合可从 `docs/calibration/AicReqStimulus_bl00.csv` 的合法端点中直接提取。
+- 复现配置与内部校准口径一致：`cores=0`、`stimBypassBiu=on`、`haProxy=auto`、`hbm.close_page_ap=1`、`trace=off calibTrace=on`。
+- **验收标准**：本地全量跑出的 `haReadsIn`、`sllcFlitsIn_DAT`、`dio3dFlitsIn_DAT`、`botEjectFailures` 必须与内部 R12 报告同量级同比例，否则该复现不能用于 A/B 判定（R12 就是在这里翻的车，见 §6 第 7 条）。
 
-### 分支 C：解决 `d07` / `af01` 的结构性计数偏差（即使总时长接近也建议核查）
-- `d07` 中 MoonSim `HBM Wr = 22,070` vs ESL `15,890`（`+38.9%`），`L2 RdLines = 22,218` vs `15,326`（`+45.0%`），`SLLC DAT = 44,424` vs `32,820`（`+35.4%`）。
-- `af01` 中 MoonSim `HBM Wr = 11,964` vs ESL `9,157`（`+30.7%`），`L2 RdLines = 12,082` vs `9,337`（`+29.4%`）。
-- 重点核查 `memory-simulator/src/homeagent/HomeAgent.cpp` 与 `TagDir` 的写分配/替换/脏写回策略，以及 proxy HA 与 home HA 跨 die 写回路径差异。
+### 4.3 分支 C（结构计数，独立于时长）
+- `d07`：`HBM Wr 22,070` vs `15,890`（+38.9%）、`L2 RdLines 22,218` vs `15,326`（+45.0%）、`SLLC DAT 44,400` vs `32,820`（+35.3%）。
+- `af01`：`HBM Wr 12,131` vs `9,157`（+32.5%）、`L2 RdLines 12,250.5` vs `9,336.5`（+31.2%）。
+- **新线索**：把脏写回率按"每 L2 写行"归一后，`af01` = 1.432% vs 1.081%（**1.325×**），`d07` = 2.993% vs 2.269%（**1.319×**）。两个 profile 完全不同的用例给出几乎相同的 ~1.32×，指向**单一的系统性替换/写分配差异**，而非 workload 噪声。重点核查 `HomeAgent.cpp` 与 `TagDir`（`p_dir_global_set_en`）在跨 die 写上的重复分配 / 重复回写。
+
+### 4.4 后续
+- 若 `ll17` 收敛至 ±10%，把 `CASES` 默认改为 `af02 af03 e06 g01` 并更新 `prompt.md` 哨兵，进入第二批泛化。
 
 ---
 
@@ -145,3 +172,5 @@ Round 12（`18de922`）改动清单：
 4. **每次修改 C++ 源码后，必须同步检查并更新 `docs/calibration/prompt.md`**：Step 1 中有一组 `grep -q` 哨兵用来校验内部机器代码是否真的同步到了最新轮次；若不更新轮次号或哨兵，容易误用旧版或混淆结果。
 5. **内部工作流默认复用 `$OUT_DIR/esl_AicReqStimulus_<case>.csv` 与轻量日志**：只有修改/新增测试用例集（如切到 `af02 af03 e06 g01`）时才需要内部重跑 ESL；调优 MoonSim 只需让内部重跑 MoonSim + `soc_calib_diff.py` 即可，节省大量时间。
 6. **提交/收尾前记得清理 `/tmp/diag_*` 临时诊断目录**，避免残留大文件。
+7. **合成 A/B 的规模必须接近真实用例，否则会给假阴性**：R12 用 110,000 笔（≈1,724 ns）合成验证 `ll17`，测到 `EjectFailures 0/1`、`L1Swap 1/1`，但全量 1,725,640 笔的实际结果是 `EjectFailures 1,375,339`、`L1Swap 27,198`。短跑根本没进入稳态拥塞区间。**任何基于合成的 A/B 结论，先核对 `haReadsIn` / `sllcFlitsIn_DAT` / `botEjectFailures` 是否与内部报告同量级**（见 §4.2 验收标准）。
+8. **不要用总时长掩盖计数偏差**：`d07` 时长 −4.64% 看似达标，但 `dio3dTxBlockedCycles = 0`、`sllcTxBlockedCycles = 0`，说明它根本没有反压，时长接近只是输入节奏决定；其 `HBM Wr` / `L2 RdLines` 仍偏 +39% / +45%。判定收敛要同时看时长与计数。

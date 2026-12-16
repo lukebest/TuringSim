@@ -714,6 +714,7 @@ void DieEngine::collect(fabric::Stats &s, const std::string &pre) const {
                   etagTo = 0, l1E = 0, l1C = 0, l2E = 0, l2C = 0, cb = 0, fcB = 0, leafS = 0, leafC = 0, l2M = 0,
                   uturnS = 0, uturnF = 0;
     std::uint64_t busy = 0, vbusy = 0, slots = 0;
+    std::uint64_t ringEjFail = 0, ringL1E = 0, ringL1C = 0, ringInj = 0;
 
     for (auto *ring : esl_->multiRing->m_ringList) {
         for (auto &chVec : ring->m_networkList) {
@@ -736,6 +737,9 @@ void DieEngine::collect(fabric::Stats &s, const std::string &pre) const {
                     uturnS += hw->m_uturnSwapsCnt;
                     uturnF += hw->m_uturnFlitsCnt;
                     cb += hw->m_cbusyMarksCnt;
+                    for (uint64_t v : hw->m_niInputCnt) ringInj += v;
+                    for (const auto &row : hw->m_outputFailCntList)
+                        for (uint64_t v : row) ringEjFail += v;
                     for (auto *ni : cs->m_niList) {
                         if (!ni) continue;
                         if (ni->m_pOutputReserve) {
@@ -750,10 +754,24 @@ void DieEngine::collect(fabric::Stats &s, const std::string &pre) const {
                         l2C += ni->m_l2SwapCyclesCnt;
                         cb += ni->m_cbusyMarksCnt;
                         fcB += ni->m_fcBlockedCnt;
+                        ringL1E += ni->m_l1SwapEntriesCnt;
+                        ringL1C += ni->m_l1SwapCyclesCnt;
                     }
                 }
             }
         }
+        // Per-ring attribution: the die totals hide which ring carries the
+        // eject failures / L1Swap storm, so the paired-calibration report gets
+        // the V-ring instead of a guess. Only non-zero rows are emitted so the
+        // report stays small.
+        auto setNz = [&s, &pre, ring](const char *what, std::uint64_t v) {
+            if (v) s.set(pre + "r" + std::to_string(ring->m_ringId) + what, static_cast<double>(v));
+        };
+        setNz("EjectFailures", ringEjFail);
+        setNz("L1SwapEntries", ringL1E);
+        setNz("L1SwapCycles", ringL1C);
+        setNz("Injections", ringInj);
+        ringEjFail = ringL1E = ringL1C = ringInj = 0;
     }
 
     s.set(pre + "Cycles", static_cast<double>(cycles));

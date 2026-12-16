@@ -865,3 +865,53 @@ TEST(ha_and_coc_rsp_subchannel_balanced) {
               << ", sum1=" << rspSum[1] << ")" << std::endl;
     CHECK(sub0Share >= 0.35 && sub0Share <= 0.65);
 }
+
+TEST(ha_per_pipeline_buffer_capacities) {
+    // Standalone HomeAgent::pipeOf hashes line = addr / 256 via ((line * 0x9E3779B97F4A7C15ULL) >> 32) % 2.
+    std::vector<std::uint64_t> p0Addrs, p1Addrs;
+    for (std::uint64_t line = 0; line < 256 && (p0Addrs.size() < 4 || p1Addrs.size() < 4); ++line) {
+        const std::uint64_t h = (line * 0x9E3779B97F4A7C15ULL) >> 32;
+        if ((h % 2) == 0 && p0Addrs.size() < 4) p0Addrs.push_back(line * 256ULL);
+        else if ((h % 2) == 1 && p1Addrs.size() < 4) p1Addrs.push_back(line * 256ULL);
+    }
+    CHECK_EQ(p0Addrs.size(), std::size_t(4));
+    CHECK_EQ(p1Addrs.size(), std::size_t(4));
+
+    const std::string cfg =
+        "dmc_model=stub dmc_latency_ns=120 l2_model=stub l2_latency=5 "
+        "p_pipelineCnt=2 p_miss_buf_capacity=2 p_protocol_que_depth=4 "
+        "p_merge_buffer_capacity=2 p_datbuf_size=8";
+
+    auto runReads = [&](const std::vector<std::uint64_t> &addrs) {
+        Rig r(1, true, cfg);
+        const GlobalPortId h = r.mems[0];
+        for (std::size_t i = 0; i < addrs.size(); ++i)
+            r.reqs[0]->send(endpoints::ReadNoSnp, h, static_cast<std::uint64_t>(i + 1), addrs[i], 256, 0);
+        CHECK(r.run(1e6));
+        CHECK_EQ(r.received(), addrs.size());
+        Tick lastDone = 0;
+        for (const auto &t : r.reqs[0]->got) lastDone = std::max(lastDone, t->delivered);
+        return std::make_pair(ticksToNs(lastDone), r.total());
+    };
+
+    // 2 misses on pipe 0 + 2 misses on pipe 1 run concurrently in 1 DMC wave; 4 misses on pipe 0 serialize into 2 waves.
+    const auto dual = runReads({p0Addrs[0], p0Addrs[1], p1Addrs[0], p1Addrs[1]});
+    const auto single = runReads(p0Addrs);
+    std::cout << "   per-pipe miss_buf=2 (4x120ns DMC misses): dual-pipe=" << dual.first
+              << " ns, single-pipe=" << single.first << " ns" << std::endl;
+    CHECK(dual.first < 220.0);
+    CHECK(single.first > dual.first + 80.0);
+    CHECK(dual.second.pqPeak <= 4);
+
+    // Concurrent writes across both pipes also drain cleanly and respect per-pipe merge capacity (2).
+    Rig wr(4, true, cfg);
+    const GlobalPortId hw = wr.mems[0];
+    std::uint64_t tag = 1;
+    for (int i = 0; i < 4; ++i) {
+        wr.reqs[static_cast<std::size_t>(i)]->send(endpoints::WriteNoSnp, hw, tag++, p0Addrs[static_cast<std::size_t>(i)], 256, 0);
+        wr.reqs[static_cast<std::size_t>(i)]->send(endpoints::WriteNoSnp, hw, tag++, p1Addrs[static_cast<std::size_t>(i)], 256, 0);
+    }
+    CHECK(wr.run(1e6));
+    CHECK_EQ(wr.received(), std::size_t(8));
+    CHECK(wr.total().mergePeak <= 2);
+}

@@ -1016,7 +1016,9 @@ class TestSocCalibToolchain(unittest.TestCase):
             (moon / "trace").mkdir(parents=True)
             (moon / "statistics_t").write_text(
                 "drained 1\nleakedFlits 0\nstimInjected 2\nstimResponses 2\n"
-                "sllcFlitsIn_DAT 4\nsllcPldUtil 0.125\n",
+                "sllcFlitsIn_DAT 4\nsllcPldUtil 0.125\n"
+                "die0_r18EjectFailures 25\ndie0_r18L1SwapEntries 3\ndie0_r18L1SwapCycles 90\ndie0_r18Injections 400\n"
+                "die7_r22EjectFailures 80\ndie7_r22L1SwapEntries 9\ndie7_r22L1SwapCycles 210\ndie7_r22Injections 750\n",
                 encoding="utf-8",
             )
             # tx 10: local read (no SLLC); tx 20: remote read (via SLLC)
@@ -1062,6 +1064,13 @@ class TestSocCalibToolchain(unittest.TestCase):
             self.assertEqual(base["detail_hotspots"]["top_sllc_dat"][0]["link"], "sllc3")
             self.assertEqual(base["detail_hotspots"]["top_bot_rings"][0]["die"], 0)
             self.assertEqual(base["detail_hotspots"]["top_bot_rings"][0]["ring"], 18)
+            self.assertEqual(len(base["top_eject_fail_rings"]), 2)
+            self.assertEqual(base["top_eject_fail_rings"][0], {
+                "die": 7, "ring": 22, "eject_fail": 80, "l1_swap": 9, "l1_cyc": 210, "inj": 750,
+            })
+            md_txt = (out / "MOON_BASELINE.md").read_text(encoding="utf-8")
+            self.assertIn("## Top 10 Bottom Rings by Eject Failures", md_txt)
+            self.assertIn("| 7 | 22 | 80 | 9 | 210 | 750 |", md_txt)
             for fname in ("MOON_BASELINE.json", "MOON_BASELINE.md"):
                 errs, _ = sanitize_check.audit_file(out / fname)
                 self.assertEqual(errs, [], f"{fname} failed sanitize: {errs}")

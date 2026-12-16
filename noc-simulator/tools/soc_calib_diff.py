@@ -560,11 +560,33 @@ def summarize_moon(results_dir: Path, top_n_divs: int = 30) -> dict:
         "botHighwayValidUtilAvg": _avg_die_stats(bot_dies, "HighwayValidUtilization"),
     }
 
+    bot_ring_ej_rows: List[Dict[str, Any]] = []
+    for d_id in bot_dies:
+        pref = f"die{d_id}_r"
+        for k, v in stats.items():
+            if not (k.startswith(pref) and k.endswith("EjectFailures")):
+                continue
+            r_str = k[len(pref) : -len("EjectFailures")]
+            if not r_str.isdigit() or int(v) <= 0:
+                continue
+            r_id = int(r_str)
+            bot_ring_ej_rows.append({
+                "die": d_id,
+                "ring": r_id,
+                "eject_fail": int(v),
+                "l1_swap": int(stats.get(f"{pref}{r_id}L1SwapEntries", 0.0)),
+                "l1_cyc": int(stats.get(f"{pref}{r_id}L1SwapCycles", 0.0)),
+                "inj": int(stats.get(f"{pref}{r_id}Injections", 0.0)),
+            })
+    bot_ring_ej_rows.sort(key=lambda row: (-row["eject_fail"], -row["l1_swap"], row["die"], row["ring"]))
+    top_eject_fail_rings = bot_ring_ej_rows[:10]
+
     return {
         "counters": counters,
         "stages": stages_summary,
         "time_buckets": time_buckets,
         "top_slow_has": top_slow_has,
+        "top_eject_fail_rings": top_eject_fail_rings,
         "detail_hotspots": detail_hotspots,
         "stage_event_counts": dict(stage_counts),
         "routing": routing_summary,
@@ -1043,6 +1065,18 @@ def _render_moon_md(summary: dict, case_name: str) -> str:
         ])
         for h in summary["top_slow_has"]:
             lines.append(f"| {h['die']} | {h['ha_id']} | {h['count']} | {h['s6a_mean']} | {h['s6a_max']} |")
+        lines.append("")
+    if summary.get("top_eject_fail_rings"):
+        lines.extend([
+            "## Top 10 Bottom Rings by Eject Failures",
+            "",
+            "| Die | Ring | EjectFailures | L1SwapEntries | L1SwapCycles | Injections |",
+            "| ---: | ---: | ---: | ---: | ---: | ---: |",
+        ])
+        for rr in summary["top_eject_fail_rings"]:
+            lines.append(
+                f"| {rr['die']} | {rr['ring']} | {rr['eject_fail']} | {rr['l1_swap']} | {rr['l1_cyc']} | {rr['inj']} |"
+            )
         lines.append("")
     dh = summary.get("detail_hotspots") or {}
     if dh.get("top_sllc_dat") or dh.get("top_bot_rings"):

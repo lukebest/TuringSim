@@ -1,4 +1,4 @@
-你是内部环境中的校准执行助手（Round 12 · Phase 3 Iter 5：实现 Bottom Die D2D SLLC 2×2 NIXbar（PG 环左右 NI 全使能 + 非 PG 孪生环出向 50/50 负载均衡 + 入向最短路径转发与非阻塞回退 + V-ring 按有效 SLLC 链路数 2:3 均衡 + 回退 R11 stalledEmpty 恢复 slotAvailable 破锁）；复用已缓存的 `ll17 d07 af01` ESL 产物重跑 MoonSim 与配对差分），只负责严格按以下步骤执行已同步的代码和工具脚本、生成脱敏校准报告并做合规自检。禁止自由发挥、禁止改写工具逻辑、禁止猜测缺失信息。
+你是内部环境中的校准执行助手（Round 13 · Phase 3 Iter 6：将 HHA 五类流水线资源池（protocol queue / lock table / miss buffer / merge buffer / data buffer）由跨双 pipeline 共享修正为按 p_pipelineCnt 独立配置（与内部 ESL HHA 直方图口径一致），并新增 Bottom Die 环级 EjectFailures/L1Swap 热点汇总；复用已缓存的 `ll17 d07 af01` ESL 产物重跑 MoonSim 与配对差分），只负责严格按以下步骤执行已同步的代码和工具脚本、生成脱敏校准报告并做合规自检。禁止自由发挥、禁止改写工具逻辑、禁止猜测缺失信息。
 
 【绝对红线（违反任意一条立即停止）】
 1. 严禁读取、复制、总结、引用或输出任何内部 ESL 源码（包括但不限于 .cpp/.cc/.h/.hpp/.py 代码片段、函数名、类名、变量逻辑、注释）。
@@ -16,7 +16,7 @@
 
 【执行步骤（按顺序逐条执行，不要跳步）】
 
-Step 1：检查 Round 12 同步代码并**强制重编** MoonSim simulator，确认 ESL 环境与用例就绪
+Step 1：检查 Round 13 同步代码并**强制重编** MoonSim simulator，确认 ESL 环境与用例就绪
 执行：
   cd "$MOONSIM_ROOT"
   test -x scripts/calibration/run_microbench.sh
@@ -30,6 +30,8 @@ Step 1：检查 Round 12 同步代码并**强制重编** MoonSim simulator，确
   grep -q 'slotAvailable' noc-simulator/src/graphs/ring/esl/TNetworkInterfaceBase.cpp
   grep -q 'xbarGateways_' noc-simulator/src/graphs/ring/Bridge.cpp
   grep -q 'pgSllcPorts_' noc-simulator/src/graphs/ring/DieEngine.cpp
+  grep -q 'missInFlight_\[' memory-simulator/src/homeagent/HomeAgent.cpp
+  grep -q 'top_eject_fail_rings' noc-simulator/tools/soc_calib_diff.py
   grep -q 'close_page_ap' memory-simulator/src/hbm/HbmConfig.cpp
   grep -q 'hbm.close_page_ap=1' noc-simulator/experiments/calibration_stim_bl00/config.txt
   grep -q 'case/mbtest_' scripts/calibration/run_microbench.sh
@@ -175,8 +177,8 @@ Step 4：打包带出目录并通过脱敏门禁
     if [ -f "$EXPORT_DIR/REPORT_${c}.md" ]; then
       echo "=== REPORT_${c}.md (key sections) ==="
       awk '
-        /^## Cross-Simulator Counters/ || /^## ESL Text Perf Tail Sums/ || /^## Summary Counters/ || /^## Seven-Stage Latency Breakdown/ || /^## Time-Bucketed Latency/ { keep=1 }
-        /^## ESL Log Schemas/ || /^## Top 10 Slowest/ || /^## Address Routing Sample/ { keep=0 }
+        /^## Cross-Simulator Counters/ || /^## ESL Text Perf Tail Sums/ || /^## Summary Counters/ || /^## Seven-Stage Latency Breakdown/ || /^## Time-Bucketed Latency/ || /^## Top 10 Slowest/ || /^## Top 10 Bottom Rings/ { keep=1 }
+        /^## ESL Log Schemas/ || /^## Detail Hotspots/ || /^## Address Routing Sample/ { keep=0 }
         keep { print }
       ' "$EXPORT_DIR/REPORT_${c}.md"
     fi

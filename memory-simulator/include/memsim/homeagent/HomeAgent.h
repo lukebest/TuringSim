@@ -113,9 +113,9 @@ class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
     HaCounters ctr_;
     ha::ProtocolQueue pq_;
     ha::ProtocolQueue d2dPq_;                     // Class-1 incoming D2D requests (deadlock-free)
-    ha::LockTable lock_;
-    ha::LockTable proxyLock_;                     // disjoint remote-home lines locked by proxy HA
-    ha::MergeBuffer merge_;
+    std::vector<ha::LockTable> lock_;
+    std::vector<ha::LockTable> proxyLock_;        // disjoint remote-home lines locked by proxy HA
+    std::vector<ha::MergeBuffer> merge_;
     ha::TagDir tags_;
     std::unique_ptr<IL2Buffer> l2_;
     std::unique_ptr<Hbm> hbm_;
@@ -126,7 +126,7 @@ class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
     std::unordered_map<std::uint64_t, ProxyReq> proxyReqs_;
     std::deque<std::uint64_t> rx_;                // rx REQ buffer (local / proxy)
     std::deque<std::uint64_t> d2dRx_;             // rx D2D REQ/SNP buffer (ReadShared / MakeUnique)
-    std::deque<std::uint64_t> mergeWait_;         // writes holding a lock, waiting for a merge entry
+    std::vector<std::deque<std::uint64_t>> mergeWait_; // per-pipe writes holding a lock, waiting for a merge entry
     std::map<std::pair<fabric::GlobalPortId, std::uint64_t>, std::uint64_t> waitData_; // (src, tag) -> req
     std::map<std::pair<fabric::GlobalPortId, std::uint64_t>, fabric::Tick> earlyWriteData_; // D2D DCT race buffer
     std::map<fabric::GlobalPortId, Refusal> refused_;
@@ -138,12 +138,12 @@ class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
     std::set<fabric::Cycle> wakeups_;             // scheduled pump cycles
     fabric::Cycle lastPump_ = -1;
     int writebacks_ = 0;                          // victim writebacks in flight
-    int missInFlight_ = 0;                        // outstanding local-home read misses (p_miss_buf_capacity)
-    int proxyMissInFlight_ = 0;                   // outstanding proxy D2D read misses
-    int localInFlight_ = 0;                       // reqs_ count for Class-0 rx_/local/proxy
-    int d2dInFlight_ = 0;                         // reqs_ count for Class-1 d2dRx_
-    int localActive_ = 0;                         // admitted past rx_ into pq_/pipeline
-    int d2dActive_ = 0;                           // admitted past d2dRx_ into d2dPq_/pipeline
+    std::vector<int> missInFlight_;               // per-pipe outstanding local-home read misses (p_miss_buf_capacity)
+    std::vector<int> proxyMissInFlight_;          // per-pipe outstanding proxy D2D read misses
+    std::vector<int> localInFlight_;              // per-pipe reqs_ count for Class-0 rx_/local/proxy
+    std::vector<int> d2dInFlight_;                // per-pipe reqs_ count for Class-1 d2dRx_
+    std::vector<int> localActive_;                // per-pipe admitted past rx_ into pq_/pipeline
+    std::vector<int> d2dActive_;                  // per-pipe admitted past d2dRx_ into d2dPq_/pipeline
 
     bool multiDieD2d() const { return intlv_ && intlv_->memDieNum() > 1; }
 

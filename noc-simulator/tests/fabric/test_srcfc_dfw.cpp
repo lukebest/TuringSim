@@ -497,7 +497,7 @@ TEST(srcfc_dfw_bridge_per_channel_no_req_dat_deadlock) {
         "microbench id=0 kernel=aic_access a=0x90c0000000 c=0x90c0000000 req=256 stride=256 "
         "wr_tile=4096 rd=0 wr=16384 instr_offset=0x1000 loop=1 block_dim=4 block_offset=0 "
         "stride_backward=1 stride_backward_unit=256 out=write\n";
-    auto r = runDv200Dfw("ha.p_lock_table_capacity=2 ha.p_rx_req_buffer_depth=2 maxNs=200000", wl);
+    auto r = runDv200Dfw("ha.p_lock_table_capacity=1 ha.p_rx_req_buffer_depth=2 maxNs=200000", wl);
     CHECK(r.drained);
     CHECK_EQ(r.stats.get("bytesWritten"), r.stats.get("bytesWrittenExpected"));
     CHECK(r.stats.get("haRxFull") > 0.0 || r.stats.get("haLockFull") > 0.0);
