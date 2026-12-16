@@ -91,6 +91,7 @@ class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
         int pending = 0;                    // outstanding L2 / DMC accesses
         fabric::Tick ready = 0;             // latest completion of those accesses
         bool holdsMissBuf = false;          // counts against p_miss_buf_capacity
+        bool released = false;              // pipeline resources already returned (data buffered)
     };
     struct ProxyReq {
         fabric::GlobalPortId remoteHome;
@@ -134,6 +135,10 @@ class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
     std::vector<fabric::Tick> rspFree_, datFree_; // TX slots per sub-channel
     // Reads waiting for a free TX DAT buffer entry (p_tx_dat_buffer_depth).
     std::deque<std::uint64_t> txDatWait_;
+    // Data buffer (p_datbuf_size per pipeline): read data that came back but whose CompData
+    // the ring has not accepted yet. Holding it here frees the miss-buffer entry, the line
+    // lock and the pipeline slot, exactly like the ESL HHA (06_hha_l2buf.md 3.3).
+    std::vector<std::deque<std::uint64_t>> datBuf_;
     bool txDatGated_ = false;   // a pipeline paused read dispatch on a full TX DAT buffer
     std::size_t rspRr_ = 0;
     fabric::Tick reqFree_ = 0, snpFree_ = 0;      // TX slots for D2D proxy REQ/SNP forwarding
@@ -185,6 +190,8 @@ class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
     void l2Write(std::uint64_t addr, std::uint32_t bytes, fabric::Tick when, IL2Buffer::Done done);
     void readReady(std::uint64_t id);
     void emitReadReady(std::uint64_t id);
+    void releasePipelineResources(std::uint64_t id);
+    void drainDatBuf(bool &again);
     void writeL2(std::uint64_t id);
     void writeDone(std::uint64_t id);
     void finish(std::uint64_t id);

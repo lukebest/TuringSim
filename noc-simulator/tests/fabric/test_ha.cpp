@@ -950,6 +950,36 @@ TEST(ha_tx_dat_buffer_backpressure_bounds_queue_and_drains) {
              open.second.chiTx[0] + open.second.chiTx[1] + open.second.chiTx[2] + open.second.chiTx[3]);
 }
 
+TEST(ha_miss_buf_per_pipe_derivation) {
+    // p_miss_buf_capacity is per L2 slice (06_hha_l2buf.md 3.3) and one pipeline reads all
+    // p_l2_cnt_per_hha slices, so dv200_12top (88 x 3) gives a pipeline 264 miss credits.
+    const HaConfig f = HaConfig::from(MemParams::load(std::string(MEMSIM_DATA_DIR) + "/dv200_12top_hha.cfg"));
+    CHECK_EQ(f.missBufCapacity, 88);
+    CHECK_EQ(f.l2Count, 3);
+    CHECK_EQ(f.missBufPerPipeCount(), 264);
+    CHECK_EQ(HaConfig::from(MemParams::parse("p_miss_buf_capacity=16 p_l2_cnt_per_hha=2")).missBufPerPipeCount(), 32);
+    CHECK_EQ(HaConfig::from(MemParams::parse("p_miss_buf_per_pipe=64")).missBufPerPipeCount(), 64);
+    CHECK_EQ(HaConfig::from(MemParams::parse("p_miss_buf_capacity=0")).missBufPerPipeCount(), 0);
+}
+
+TEST(ha_data_buffer_absorbs_responses_before_tx) {
+    // The data buffer (p_datbuf_size) is the only buffer that may stall the pipeline: a read
+    // whose data has come back releases its miss-buffer credit, lock and pipeline slot even
+    // while its CompData waits for a TX DAT entry.
+    Rig r(8, true, "dmc_model=stub p_miss_buf_per_pipe=1 p_datbuf_size=32 p_tx_dat_buffer_depth=1 "
+                   "p_txdat_limit_byte_per_cycle=8");
+    const GlobalPortId h = r.mems[0];
+    std::uint64_t tag = 0;
+    for (auto *q : r.reqs)
+        for (int i = 0; i < 8; i++, tag++) q->send(endpoints::ReadNoSnp, h, tag, tag * 256, 256, 0);
+    CHECK(r.run(1e6));
+    CHECK_EQ(r.received(), r.reqs.size() * 8);
+    const HaCounters c = r.total();
+    std::cout << "   data buffer: datBufFull=" << c.datBufFull << " txDatFull=" << c.txDatFull << std::endl;
+    CHECK_EQ(c.datBufFull, 0); // a 32-deep data buffer absorbs a one-credit pipeline
+    CHECK(c.txDatFull > 0);    // the TX DAT bound is what throttled the ring side
+}
+
 TEST(ha_d2d_respsepdata_skips_compack_by_default) {
     // The remote HA drops the CompAck a proxy HA sends back on RespSepData, so by
     // default it must not be emitted: each one is a 70-bit SLLC RSP flit that

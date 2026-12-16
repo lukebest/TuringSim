@@ -4,6 +4,7 @@
 #include "memsim/api/MemParams.h"
 #include "memsim/hbm/HbmConfig.h"
 #include "memsim/l2buffer/L2BufferConfig.h"
+#include <algorithm>
 #include <array>
 #include <cstdint>
 
@@ -83,13 +84,25 @@ struct HaConfig {
     int pipeline2Delay = 0;            // p_pipeline2_delay (spec 12)
     int txLatDirectL2 = 0;             // p_tx_lat_direct_l2 (spec 5)
     int ingressBufDepth = 0;           // p_ingress_buf_depth (spec 31; 0 = unlimited)
-    int missBufCapacity = 0;           // p_miss_buf_capacity (spec 88; 0 = unlimited)
+    int missBufCapacity = 0;           // p_miss_buf_capacity (spec 88) per L2 slice: a pipeline owns
+                                       // p_miss_buf_capacity * p_l2_cnt_per_hha credits
+    int missBufPerPipe = 0;            // p_miss_buf_per_pipe: direct per-pipeline override (0 = derive)
     int datBufSize = 0;                // p_datbuf_size (spec 256; 0 = unlimited)
     // Model knob: besides holding a response in the TX DAT buffer (ESL behaviour), also
     // pause read dispatch while the buffer is full. Off = only the response stage stalls.
     bool txDatDispatchGate = false;     // p_tx_dat_dispatch_gate
 
     std::uint32_t sectorBytes() const { return cachelineBytes / static_cast<std::uint32_t>(sectors); }
+    // Miss-buffer credits one pipeline owns. ESL sizes the miss buffer per L2 slice
+    // (p_miss_buf_capacity=88) and one HHA pipeline reads all p_l2_cnt_per_hha slices, so
+    // the pipeline owns 88 * 3 = 264 on dv200_12top. That is what lets an HHA sustain one
+    // read per cycle: ll17 runs its HHAs at 2.03 reads/cycle (2 pipelines), and with the
+    // per-slice value only (88) the model reaches 1.43.
+    int missBufPerPipeCount() const {
+        if (missBufPerPipe > 0) return missBufPerPipe;
+        if (missBufCapacity <= 0) return 0;
+        return missBufCapacity * std::max(1, l2Count);
+    }
     std::uint32_t dmcBytesPerCycle() const { return dmcBusBits / 8; }
     // Total DMCs of the HA (pipelines * p_dmc_cnt_per_pipe, at least 1).
     int dmcCount() const;

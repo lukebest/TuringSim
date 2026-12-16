@@ -44,6 +44,10 @@ struct DetourConfig {
     std::array<int, kChannelCount> ha2topPct{{0, 0, 0, 0}};
     std::array<int, kChannelCount> io3dPct{{0, 0, 0, 0}};
     std::map<std::uint32_t, std::uint32_t> vringDetour3dioMap;
+    // Model knob for the V-ring selection weight: when set, every distinct V-ring in the
+    // candidate set gets one extra WRR slot, which turns the live-SLLC 1:2 of a PG pair
+    // into 2:3 (40%/60%). 0 (default) keeps the exact live-SLLC ratio.
+    bool pgVringBoost = false;
 
     static DetourConfig load(const std::string &path);
 };

@@ -47,7 +47,7 @@ HomeAgent::HomeAgent(std::string name, const HaConfig &cfg, std::uint32_t id, st
       tags_(cfg.l2Count, cfg.dirSets, cfg.tagWays, cfg.sectors, intlv_ ? intlv_->hhaNum() : 0,
             intlv_ ? intlv_->intlvLog() : 9, log2Of(cfg.cachelineBytes), cfg.dirGlobalSets, intlv_.get()),
       mergeWait_(static_cast<std::size_t>(cfg.pipelines)), pipeFree_(static_cast<std::size_t>(cfg.pipelines), 0),
-      missInFlight_(static_cast<std::size_t>(cfg.pipelines), 0),
+      datBuf_(static_cast<std::size_t>(cfg.pipelines)), missInFlight_(static_cast<std::size_t>(cfg.pipelines), 0),
       proxyMissInFlight_(static_cast<std::size_t>(cfg.pipelines), 0),
       localInFlight_(static_cast<std::size_t>(cfg.pipelines), 0),
       d2dInFlight_(static_cast<std::size_t>(cfg.pipelines), 0),
@@ -407,6 +407,9 @@ void HomeAgent::pump(Cycle c) {
         if (!txDatWait_.empty()) again = true;
     }
 
+    // 0b. data buffer -> TX DAT buffer for responses whose data already came back.
+    drainDatBuf(again);
+
     // 1. rx REQ buffers -> protocol queues (p_ingress_queue_num per cycle; D2D first for deadlock freedom).
     int qMoved = 0;
     auto drainRx = [&](std::deque<std::uint64_t> &rxQ, ha::ProtocolQueue &pqTarget, std::vector<int> &active) {
@@ -453,7 +456,8 @@ void HomeAgent::pump(Cycle c) {
         const auto pu = static_cast<std::size_t>(p);
         int &missCnt = useProxyLock ? proxyMissInFlight_[pu] : missInFlight_[pu];
         ha::LockTable &lt = useProxyLock ? proxyLock_[pu] : lock_[pu];
-        if (cfg_.missBufCapacity > 0 && r.kind == Kind::Read && missCnt >= cfg_.missBufCapacity) {
+        const int missCap = cfg_.missBufPerPipeCount();
+        if (missCap > 0 && r.kind == Kind::Read && missCnt >= missCap) {
             return false;
         }
         // A read only completes once its CompData gets a TX DAT entry; when the buffer is
@@ -824,17 +828,38 @@ void HomeAgent::l2Write(std::uint64_t addr, std::uint32_t bytes, Tick when, IL2B
 }
 
 void HomeAgent::readReady(std::uint64_t id) {
-    // ESL TX DAT buffer (p_tx_dat_buffer_depth): keep the response (with its lock, miss
-    // buffer entry and pipeline slot) until the ring drains a DAT entry. Without this the
-    // port queue in front of the ring would grow without bound and keep the ring saturated.
-    if (cfg_.txDatBufDepth > 0 &&
-        adapters_[0]->pending(Channel::DAT) >= static_cast<std::size_t>(cfg_.txDatBufDepth)) {
-        ctr_.txDatFull++;
+    // ESL pipeline (06_hha_l2buf.md 3.3): pipeline -> data buffer (p_datbuf_size) ->
+    // TX DAT buffer (p_tx_dat_buffer_depth) -> ring. The request is done as soon as its
+    // data sits in the data buffer, so the miss-buffer entry, the line lock and the
+    // pipeline slot are released here; only the data buffer itself may stall the pipeline.
+    Req &r = reqs_.at(id);
+    const auto pu = static_cast<std::size_t>(r.pipe);
+    if (cfg_.datBufSize > 0 && static_cast<int>(datBuf_[pu].size()) >= cfg_.datBufSize) {
+        ctr_.datBufFull++;
         txDatWait_.push_back(id);
         kick(kernel_->now());
         return;
     }
-    emitReadReady(id);
+    releasePipelineResources(id);
+    datBuf_[pu].push_back(id);
+    kick(kernel_->now());
+}
+
+void HomeAgent::drainDatBuf(bool &again) {
+    const auto cap = cfg_.txDatBufDepth > 0 ? static_cast<std::size_t>(cfg_.txDatBufDepth)
+                                            : std::numeric_limits<std::size_t>::max();
+    for (int p = 0; p < cfg_.pipelines; p++) {
+        auto &q = datBuf_[static_cast<std::size_t>(p)];
+        while (!q.empty() && adapters_[0]->pending(Channel::DAT) < cap) {
+            const std::uint64_t id = q.front();
+            q.pop_front();
+            emitReadReady(id);
+        }
+        if (!q.empty()) {
+            ctr_.txDatFull++;
+            again = true;
+        }
+    }
 }
 
 void HomeAgent::emitReadReady(std::uint64_t id) {
@@ -917,14 +942,23 @@ void HomeAgent::writeDone(std::uint64_t id) {
 void HomeAgent::finish(std::uint64_t id) {
     auto it = reqs_.find(id);
     if (it == reqs_.end()) return;
-    const bool wasD2d = it->second.isD2d;
-    const bool wasProxy = it->second.remoteHome.valid();
-    const auto pu = static_cast<std::size_t>(it->second.pipe);
+    if (!it->second.released) releasePipelineResources(id);
+    reqs_.erase(it);
+    kick(kernel_->now());
+}
+
+void HomeAgent::releasePipelineResources(std::uint64_t id) {
+    auto it = reqs_.find(id);
+    if (it == reqs_.end() || it->second.released) return;
+    Req &r = it->second;
+    const bool wasD2d = r.isD2d;
+    const bool wasProxy = r.remoteHome.valid();
+    const auto pu = static_cast<std::size_t>(r.pipe);
     (wasD2d ? d2dInFlight_[pu] : localInFlight_[pu])--;
     (wasD2d ? d2dActive_[pu] : localActive_[pu])--;
-    if (it->second.holdsMissBuf) {
+    if (r.holdsMissBuf) {
         (wasProxy ? proxyMissInFlight_[pu] : missInFlight_[pu])--;
-        it->second.holdsMissBuf = false;
+        r.holdsMissBuf = false;
     }
     std::vector<std::uint64_t> waiters = (wasProxy ? proxyLock_[pu] : lock_[pu]).release(id);
     // Parked requests re-enter the head of their pipeline in arrival order.
@@ -932,8 +966,7 @@ void HomeAgent::finish(std::uint64_t id) {
         Req &wr = reqs_.at(*wit);
         (wr.isD2d ? d2dPq_ : pq_).fifo(wr.pipe).push_front(*wit);
     }
-    reqs_.erase(it);
-    kick(kernel_->now());
+    r.released = true;
 }
 
 // ------------------------------------------------------------- tx

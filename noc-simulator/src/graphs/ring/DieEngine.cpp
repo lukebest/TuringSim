@@ -423,6 +423,11 @@ std::uint32_t DieEngine::localTarget(std::uint32_t srcPort, const fabric::Global
                       [](const RingRep &a, const RingRep &b) { return a.ring < b.ring; });
             int maxW = 1;
             for (const auto &b : buckets) maxW = std::max(maxW, b.weight);
+            if (fabric.topology().detour.pgVringBoost && buckets.size() > 1) {
+                // Opt-in: blend 1:1 highway capacity with w0:w1 SLLC capacity (2:3 on a PG pair).
+                for (auto &b : buckets) b.weight++;
+                maxW++;
+            }
             std::vector<std::size_t> sched;
             sched.reserve(cands.size() + buckets.size());
             for (int layer = 0; layer < maxW; layer++)

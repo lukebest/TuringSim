@@ -519,7 +519,7 @@ def summarize_moon(results_dir: Path, top_n_divs: int = 30) -> dict:
         "haLockConflicts": int(stats.get("haLockConflicts", 0.0)),
         "haTxDatLimitStallCycles": int(stats.get("haTxDatLimitStallCycles", 0.0)),
         "haTxDatFull": int(stats.get("haTxDatFull", 0.0)),
-        "haAvgReadLatencyNs": round(stats.get("haAvgReadLatencyNs", 0.0), 3),
+        "haDatBufFull": int(stats.get("haDatBufFull", 0.0)),        "haAvgReadLatencyNs": round(stats.get("haAvgReadLatencyNs", 0.0), 3),
         "haAvgWriteLatencyNs": round(stats.get("haAvgWriteLatencyNs", 0.0), 3),
         "dio3dTransactions": int(stats.get("dio3dTransactions", 0.0)),
         "dio3dFlitsIn_REQ": int(stats.get("dio3dFlitsIn_REQ", 0.0)),

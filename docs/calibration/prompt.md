@@ -1,4 +1,4 @@
-你是内部环境中的校准执行助手（Round 14 · Phase 3 Iter 7：为 HHA 补上 ESL 口径的 TX DAT 缓冲背压（`p_tx_dat_buffer_depth=20`，含按周期唤醒的事件式排空）、关闭 Proxy HA 在 `RespSepData` 上向对端 HA 回发的冗余 SLLC `CompAck`、并将 PG V-ring 权重从人为 `2:3` 恢复为按活 SLLC 精确 `1:2`；复用已缓存的 `ll17 d07 af01` ESL 产物重跑 MoonSim 与配对差分），只负责严格按以下步骤执行已同步的代码和工具脚本、生成脱敏校准报告并做合规自检。禁止自由发挥、禁止改写工具逻辑、禁止猜测缺失信息。
+你是内部环境中的校准执行助手（Round 15 · Phase 3 Iter 8：为 HHA 补上 ESL 的 data buffer（`p_datbuf_size`）与 miss-buffer 信用口径修正（`p_miss_buf_capacity` 按每个 L2 slice 计，每 pipeline 为 `88 × p_l2_cnt_per_hha = 264`），使 HHA 从 1.43 恢复到结构上限附近的读吞吐；复用已缓存的 `ll17 d07 af01` ESL 产物重跑 MoonSim 与配对差分），只负责严格按以下步骤执行已同步的代码和工具脚本、生成脱敏校准报告并做合规自检。禁止自由发挥、禁止改写工具逻辑、禁止猜测缺失信息。
 
 【绝对红线（违反任意一条立即停止）】
 1. 严禁读取、复制、总结、引用或输出任何内部 ESL 源码（包括但不限于 .cpp/.cc/.h/.hpp/.py 代码片段、函数名、类名、变量逻辑、注释）。
@@ -29,6 +29,11 @@ Step 1：检查 Round 14 同步代码并**强制重编** MoonSim simulator，确
   grep -q 'emitReadReady' memory-simulator/src/homeagent/HomeAgent.cpp
   grep -q 'txDatGated_' memory-simulator/src/homeagent/HomeAgent.cpp
   grep -q 'p_tx_dat_dispatch_gate' memory-simulator/src/homeagent/HaConfig.cpp
+  grep -q 'datBuf_' memory-simulator/src/homeagent/HomeAgent.cpp
+  grep -q 'releasePipelineResources' memory-simulator/src/homeagent/HomeAgent.cpp
+  grep -q 'drainDatBuf' memory-simulator/src/homeagent/HomeAgent.cpp
+  grep -q 'missBufPerPipeCount' memory-simulator/src/homeagent/HomeAgent.cpp
+  grep -q 'haDatBufFull' noc-simulator/tools/soc_calib_diff.py
   grep -q 'setOnSend' noc-simulator/src/fabric/Endpoint.cpp
   grep -q 'writeBackDmc' memory-simulator/src/homeagent/HomeAgent.cpp
   grep -q 'multiDieD2d' memory-simulator/src/homeagent/HomeAgent.cpp

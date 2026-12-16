@@ -66,6 +66,10 @@ DetourConfig DetourConfig::load(const std::string &path) {
                     throw std::runtime_error(ctx + ": " + key + " expects 4 integers in [0,100]");
                 arr[ch] = v;
             }
+        } else if (key == "d2d_sllc_pg_vring_boost") {
+            std::string tok;
+            if (!(ss >> tok)) throw std::runtime_error(ctx + ": d2d_sllc_pg_vring_boost <0|1>");
+            c.pgVringBoost = parseBoolToken(tok, ctx);
         } else if (key == "vring_detour_3dio_map") {
             std::string a, b;
             if (!(ss >> a >> b)) throw std::runtime_error(ctx + ": vring_detour_3dio_map <src> <dst>");

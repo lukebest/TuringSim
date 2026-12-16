@@ -59,6 +59,7 @@ const std::set<std::string> kKeys = {
     "p_tx_lat_direct_l2",
     "p_ingress_buf_depth",
     "p_miss_buf_capacity",
+    "p_miss_buf_per_pipe",
     "p_datbuf_size",
     "p_tx_dat_dispatch_gate",
 };
@@ -189,6 +190,7 @@ HaConfig HaConfig::from(const MemParams &p) {
     c.txLatDirectL2 = nonNegativeInt(p, "p_tx_lat_direct_l2", c.txLatDirectL2);
     c.ingressBufDepth = nonNegativeInt(p, "p_ingress_buf_depth", c.ingressBufDepth);
     c.missBufCapacity = nonNegativeInt(p, "p_miss_buf_capacity", c.missBufCapacity);
+    c.missBufPerPipe = nonNegativeInt(p, "p_miss_buf_per_pipe", c.missBufPerPipe);
     c.datBufSize = nonNegativeInt(p, "p_datbuf_size", c.datBufSize);
     c.txDatDispatchGate = p.flag("p_tx_dat_dispatch_gate", c.txDatDispatchGate);    const std::string model = p.str("l2_model", "l2buffer");
     if (model == "l2buffer") c.l2Model = L2Model::L2Buffer;

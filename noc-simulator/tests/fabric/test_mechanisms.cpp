@@ -446,6 +446,24 @@ TEST(mech_vdetour_pg_partner) {
     CHECK_EQ(topOpp.get("die0_DetourFlits"), 0.0);
 }
 
+TEST(mech_detour_vring_boost_is_opt_in) {
+    // The V-ring weight follows the live SLLC count (1:2 on a PG pair) unless the detour
+    // config opts into the 2:3 highway/SLLC blend.
+    const auto topo = ring::MultiDieTopology::load(ft::dataDir() + "/dv200_12top/system.cfg");
+    CHECK(!topo->detour.pgVringBoost);
+    const fs::path p = fs::temp_directory_path() / "moonsim_detour_boost.cfg";
+    {
+        std::ofstream os(p);
+        os << "d2d_sllc_pg_detour_en true true true true\n";
+        os << "d2d_sllc_pg_vring_boost 1\n";
+    }
+    const ring::DetourConfig c = ring::DetourConfig::load(p.string());
+    CHECK(c.pgVringBoost);
+    CHECK(c.enabled[0]);
+    std::error_code ec;
+    fs::remove(p, ec);
+}
+
 TEST(d2d_nixbar_balances_pg_and_twin_rings) {
     auto topo = ring::MultiDieTopology::load(ft::dataDir() + "/dv200_12top/system.cfg");
     ring::Mechanisms m = ring::Mechanisms::none();

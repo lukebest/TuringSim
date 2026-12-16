@@ -48,6 +48,8 @@ struct HaCounters {
     std::int64_t txDatLimitStallCycles = 0, retryManyTimeout = 0;
     // TX DAT buffer (p_tx_dat_buffer_depth) full: a read response waited for a DAT slot.
     std::int64_t txDatFull = 0;
+    // Data buffer (p_datbuf_size) full: the only place a completed read stalls the pipeline.
+    std::int64_t datBufFull = 0;
     // Request arrival to its last response leaving the HA.
     fabric::Accum readLatencyNs, writeLatencyNs;
     // The HHA's L2Buffer (l2_model=l2buffer) and HBM channels (dmc_model=hbm).
@@ -93,6 +95,7 @@ struct HaCounters {
         peak(mergePeak, o.mergePeak);
         txDatLimitStallCycles += o.txDatLimitStallCycles;
         txDatFull += o.txDatFull;
+        datBufFull += o.datBufFull;
         retryManyTimeout += o.retryManyTimeout;
         acc(readLatencyNs, o.readLatencyNs);
         acc(writeLatencyNs, o.writeLatencyNs);
@@ -131,6 +134,7 @@ struct HaCounters {
         s.set(p + "MergePeak", d(mergePeak));
         s.set(p + "TxDatLimitStallCycles", d(txDatLimitStallCycles));
         s.set(p + "TxDatFull", d(txDatFull));
+        s.set(p + "DatBufFull", d(datBufFull));
         s.set(p + "RetryManyTimeout", d(retryManyTimeout));
         s.set(p + "ReadLatencyCount", d(readLatencyNs.n));
         s.set(p + "AvgReadLatencyNs", readLatencyNs.avg());
