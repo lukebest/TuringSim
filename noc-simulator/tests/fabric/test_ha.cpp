@@ -877,9 +877,11 @@ TEST(ha_per_pipeline_buffer_capacities) {
     CHECK_EQ(p0Addrs.size(), std::size_t(4));
     CHECK_EQ(p1Addrs.size(), std::size_t(4));
 
+    // p_miss_buf_capacity is per L2 slice, so the per-pipeline credit count this test wants
+    // (2) is set directly through p_miss_buf_per_pipe.
     const std::string cfg =
         "dmc_model=stub dmc_latency_ns=120 l2_model=stub l2_latency=5 "
-        "p_pipelineCnt=2 p_miss_buf_capacity=2 p_protocol_que_depth=4 "
+        "p_pipelineCnt=2 p_miss_buf_per_pipe=2 p_protocol_que_depth=4 "
         "p_merge_buffer_capacity=2 p_datbuf_size=8";
 
     auto runReads = [&](const std::vector<std::uint64_t> &addrs) {
