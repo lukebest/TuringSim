@@ -7,6 +7,7 @@
 #include "endpoints/Endpoints.h"
 #include "graphs/ring/MultiRingFabric.h"
 #include "memsim/api/CocNodeIf.h"
+#include "memsim/api/Interleave.h"
 #include "memsim/coc/CoalesceBuffer.h"
 #include "memsim/coc/coalesce/RateLimiter.h"
 #include "test_main.h"
@@ -40,9 +41,12 @@ struct FakeHost : ICoalesceBuffer::Host {
     std::vector<Grant> grants;
     std::vector<std::pair<DownReqPtr, Tick>> issues;
     bool open = true;
+    bool openSnp = true;
+    bool splitOpen = false;
     void onGrant(const CocReq &r, const DownReqPtr &d, Tick at) override { grants.push_back({r.id, d->id, at}); }
     void onIssue(const DownReqPtr &d, Tick at) override { issues.push_back({d, at}); }
     bool canIssue() const override { return open; }
+    bool canIssue(bool useSnp) const override { return splitOpen ? (useSnp ? openSnp : open) : open; }
 };
 
 struct Bench {
@@ -54,7 +58,10 @@ struct Bench {
     Tick P;
     std::uint64_t nextId = 0;
 
-    explicit Bench(CocConfig c = {}) : cfg(c), P(periodFromGHz(c.ghz)) { cb = memsim::makeCoalesceBuffer(cfg, k, host, ctr); }
+    explicit Bench(CocConfig c = {}, std::shared_ptr<const memsim::Interleaver> intlv = nullptr, int topDie = -1)
+        : cfg(c), P(periodFromGHz(c.ghz)) {
+        cb = memsim::makeCoalesceBuffer(cfg, k, host, ctr, std::move(intlv), topDie);
+    }
 
     CocReqPtr req(CocKind kind, std::uint64_t addr, std::uint32_t size) {
         auto r = std::make_shared<CocReq>();
@@ -259,7 +266,7 @@ CoreRunResult runSpec(const std::string &spec, const std::string &workload) {
 TEST(coc_config_defaults_and_shipped_file) {
     const CocConfig d = CocConfig::from(MemParams());
     CHECK_EQ(d.scheduleBuffer, 32);
-    CHECK_EQ(d.lockTable, 384);
+    CHECK_EQ(d.lockTable, 96);
     CHECK_EQ(d.maxCoalesce, 10);
     CHECK_EQ(d.datFlitBytes(), 64u);
     CHECK_EQ(d.sectorBytes(), 64u);
@@ -420,6 +427,31 @@ TEST(coc_buffer_lock_table_full) {
     CHECK(!n.host.issues[2].first->bypass);
 }
 
+TEST(coc_buffer_per_pipe_lock_table) {
+    CocConfig c;
+    c.lockTable = 2; // 2 entries per local pipe x 4 pipes = 8 total
+    c.pipeLanes = 4;
+    c.interleaveBytes = 512;
+    c.scheduleBuffer = 32;
+    Bench b(c);
+    for (int lane = 0; lane < 4; ++lane) {
+        b.pushAt(0, CocKind::Read, 0x10000ULL + static_cast<std::uint64_t>(lane) * 512ULL, 256);
+        b.pushAt(0, CocKind::Read, 0x11000ULL + static_cast<std::uint64_t>(lane) * 512ULL, 256);
+    }
+    b.run(50);
+    CHECK_EQ(b.host.issues.size(), std::size_t(8));
+    CHECK_EQ(b.ctr.lockTableFull, 0);
+    CHECK_EQ(b.ctr.bypassLockFull, 0);
+
+    // 3rd entry on lane 0 exceeds p_lock_table_capacity=2 per pipe and triggers bypass.
+    b.pushAt(50, CocKind::Read, 0x12000ULL, 256);
+    b.run(80);
+    CHECK_EQ(b.host.issues.size(), std::size_t(9));
+    CHECK_EQ(b.ctr.lockTableFull, 1);
+    CHECK_EQ(b.ctr.bypassLockFull, 1);
+    CHECK(b.host.issues.back().first->bypass);
+}
+
 TEST(coc_buffer_schedule_buffer_full_policies) {
     CocConfig c;
     c.scheduleBuffer = 2;
@@ -475,6 +507,87 @@ TEST(coc_buffer_read_rate_limit) {
     CHECK(b.ctr.rateLimitStallCycles > 0);
     const double cycles = static_cast<double>(b.cycleOf(b.host.issues.back().second));
     CHECK(bytes / cycles > 55); // the limiter, not the buffer, sets the rate
+}
+
+TEST(coc_buffer_dual_channel_req_snp_rate_limit) {
+    const auto intlv = memsim::makeInterleaver(
+        memsim::MemParams::load(std::string(MEMSIM_DATA_DIR) + "/dv200_12top_daw.cfg"), 188);
+    std::vector<std::uint64_t> reqAddrs, snpAddrs;
+    for (std::uint64_t i = 0; i < 65536 && (reqAddrs.size() < 100 || snpAddrs.size() < 100); ++i) {
+        const std::uint64_t a = 0x90C0000000ULL + i * 512ULL;
+        try {
+            const memsim::DawResult d = intlv->daw(a, 1);
+            if (d.cobSuperPipeId != 0) continue;
+            if ((d.ioPortId & 1) && reqAddrs.size() < 100) reqAddrs.push_back(a);
+            else if (!(d.ioPortId & 1) && snpAddrs.size() < 100) snpAddrs.push_back(a);
+        } catch (const std::out_of_range &) {
+        }
+    }
+    CHECK_EQ(reqAddrs.size(), std::size_t(100));
+    CHECK_EQ(snpAddrs.size(), std::size_t(100));
+
+    CocConfig c;
+    c.scheduleBuffer = 256;
+    c.lockTable = 256;
+    c.topUseSnpForReq = true;
+    c.rdReqLimit = true;
+    c.rdReqLimitBytesPerCycle = 62;
+    c.rdReqLimitThreshold = 4096;
+    Bench b(c, intlv, 1);
+    for (int i = 0; i < 100; ++i) {
+        b.pushAt(0, CocKind::Read, reqAddrs[static_cast<std::size_t>(i)], 512);
+        b.pushAt(0, CocKind::Read, snpAddrs[static_cast<std::size_t>(i)], 512);
+    }
+    b.run(20000);
+    CHECK_EQ(b.host.issues.size(), std::size_t(200));
+    const double totalBytes = 200.0 * 512.0;
+    const double cycles = static_cast<double>(b.cycleOf(b.host.issues.back().second));
+    const double rate = totalBytes / cycles;
+    CHECK(rate > 95.0);
+    CHECK(totalBytes <= 124.0 * cycles + 2.0 * (4096.0 + 512.0));
+
+    // Verify independent canIssue(useSnp): blocking REQ (ioPortId == 1) must not HOL-block SNP (ioPortId == 0).
+    Bench h(c, intlv, 1);
+    h.host.splitOpen = true;
+    h.host.open = false;
+    h.host.openSnp = true;
+    h.pushAt(0, CocKind::Read, reqAddrs[0], 64);
+    h.pushAt(1, CocKind::Read, snpAddrs[0], 64);
+    h.run(40);
+    CHECK_EQ(h.host.issues.size(), std::size_t(1));
+    CHECK_EQ(h.host.issues[0].first->addr, snpAddrs[0]);
+    h.host.open = true;
+    h.run(80);
+    CHECK_EQ(h.host.issues.size(), std::size_t(2));
+}
+
+TEST(coc_buffer_strict_order_write_bypass) {
+    CocConfig c;
+    c.strictOrderEn = true;
+    c.writeBypass = true;
+    Bench b(c);
+    b.pushAt(0, CocKind::Write, 0x6000, 256);
+    b.run(20);
+    CHECK_EQ(b.host.issues.size(), std::size_t(1));
+    CHECK(b.host.issues[0].first->bypass);
+    CHECK_EQ(b.ctr.schdBufPeak, std::int64_t(0));
+    CHECK_EQ(b.ctr.lockTablePeak, std::int64_t(0));
+    b.retireAt(20, b.host.issues[0].first->id);
+
+    // Same-line conflict with an active LockTable entry must NOT bypass ahead.
+    Bench ord(c);
+    ord.pushAt(0, CocKind::Read, 0x7000, 256);
+    ord.run(20);
+    CHECK_EQ(ord.host.issues.size(), std::size_t(1));
+    const std::uint64_t rdId = ord.host.issues[0].first->id;
+    ord.pushAt(21, CocKind::Write, 0x7000, 256);
+    ord.run(50);
+    CHECK_EQ(ord.host.issues.size(), std::size_t(1)); // parked behind Read in LockTable
+    ord.retireAt(60, rdId);
+    ord.run(120);
+    CHECK_EQ(ord.host.issues.size(), std::size_t(2));
+    CHECK(!ord.host.issues[1].first->bypass);
+    CHECK(ord.host.issues[1].first->kind == CocKind::Write);
 }
 
 // ---------------------------------------------------------------- fabric (IO ports)

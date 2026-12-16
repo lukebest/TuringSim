@@ -79,6 +79,7 @@ class Coc final : public fabric::TlmEndpoint, public ICocNode, private ICoalesce
     // p_dat_flit_throughput is a per-port limit: one slot per ring port
     // upstream (320 GB/s each) and one for the IO port downstream.
     std::vector<fabric::Tick> upDatFree_;
+    std::vector<std::uint8_t> upDatSubRr_;
     fabric::Tick downDatFree_ = 0;
     std::map<std::pair<fabric::GlobalPortId, std::uint64_t>, CocReqPtr> upWrites_; // (core port, tag)
     std::unordered_map<std::uint64_t, DownState> down_;
@@ -87,6 +88,7 @@ class Coc final : public fabric::TlmEndpoint, public ICocNode, private ICoalesce
     void onGrant(const CocReq &req, const DownReqPtr &down, fabric::Tick when) override;
     void onIssue(const DownReqPtr &down, fabric::Tick when) override;
     bool canIssue() const override;
+    bool canIssue(bool useSnp) const override;
 
     void requestIn(const fabric::TxnPtr &t, fabric::Tick now);
     void writeDataIn(const fabric::TxnPtr &t, fabric::Tick now);

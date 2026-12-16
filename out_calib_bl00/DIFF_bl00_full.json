@@ -1,0 +1,1840 @@
+{
+ "case": "bl00_full",
+ "moon": {
+  "counters": {
+   "simulatedNs": 15788.732,
+   "drained": 1,
+   "inFlightAtEnd": 0,
+   "leakedFlits": 0,
+   "stimInjected": 1018920,
+   "stimResponses": 1018920,
+   "cocReadsIn": 1017720,
+   "cocReadsOut": 1014189,
+   "cocCoalesceSucc": 3531,
+   "cocCoalesceFail": 2172,
+   "cocSchdBufFull": 2750,
+   "cocLockTableFull": 50416,
+   "cocTxReqBufFull": 519257,
+   "cocIoStallCycles": 46304,
+   "cocRateLimitStallCycles": 1358704,
+   "cocBypassLockFull": 21965,
+   "cocBypassSchdFull": 407,
+   "cocReschedules": 30623,
+   "haReadsIn": 1060298,
+   "haWritesIn": 1848,
+   "haTagHit": 922832,
+   "haTagMiss": 138666,
+   "haEvictions": 0,
+   "haL2bRdBytes": 235963008,
+   "haL2bWrBytes": 23675072,
+   "haHbmRdReqs": 92197,
+   "haHbmRowHit": 697739,
+   "haHbmRowMiss": 20874,
+   "haHbmRowConflict": 18769,
+   "haRxFull": 227929,
+   "haPqFull": 49043,
+   "haTxDatLimitStallCycles": 988314,
+   "dio3dTransactions": 3000058,
+   "dio3dFlitsIn_REQ": 507775,
+   "dio3dFlitsIn_SNP": 507614,
+   "dio3dFlitsIn_DAT": 4056813,
+   "dio3dCbusyMarks": 4654326,
+   "dio3dTxBlockedCycles": 0,
+   "averageDio3dTransitCycles_DAT": 14.55,
+   "maxDio3dTransitCycles_DAT": 18,
+   "sllcTransactions": 186380,
+   "sllcFlitsIn_REQ": 23383,
+   "sllcFlitsIn_SNP": 23374,
+   "sllcFlitsIn_RSP": 92866,
+   "sllcFlitsIn_DAT": 185009,
+   "sllcPldUtil": 0.0632,
+   "sllcTxBlockedCycles": 0,
+   "averageSllcTransitCycles_REQ": 19.197,
+   "averageSllcTransitCycles_RSP": 19.208,
+   "averageSllcTransitCycles_DAT": 24.583,
+   "maxSllcTransitCycles_DAT": 43,
+   "ringHops": 89242731,
+   "topFlitInjections": 5081752,
+   "topFlitEjections": 5081760,
+   "topEjectFailures": 33353,
+   "topFlowCtrlBlocks": 0,
+   "topL1SwapEntries": 0,
+   "topL2SwapEntries": 0,
+   "topItagIssued": 6,
+   "topEtagHits": 512,
+   "topHighwayValidUtilAvg": 0.1147,
+   "die0_EjectFailures": 17379,
+   "die7_EjectFailures": 4635,
+   "botEjectFailures": 22014,
+   "botDetourFlits": 19170,
+   "botL1SwapEntries": 1219,
+   "botL2SwapEntries": 0,
+   "botItagIssued": 91,
+   "botFlowCtrlBlocks": 0,
+   "botHighwayValidUtilAvg": 0.1043
+  },
+  "stages": {
+   "e2e_ns": {
+    "count": 1018920,
+    "mean": 209.224,
+    "min": 7.6,
+    "p50": 159.6,
+    "p95": 606.4,
+    "p99": 1013.6,
+    "max": 1919.6
+   },
+   "s1_top_fwd_ns": {
+    "count": 1018920,
+    "mean": 7.608,
+    "min": 2.0,
+    "p50": 7.2,
+    "p95": 12.0,
+    "p99": 32.8,
+    "max": 80.4
+   },
+   "s2_coc_fwd_ns": {
+    "count": 1017543,
+    "mean": 31.547,
+    "min": 0.0,
+    "p50": 11.6,
+    "p95": 122.8,
+    "p99": 161.6,
+    "max": 894.0
+   },
+   "s3_3dio_fwd_ns": {
+    "count": 1018920,
+    "mean": 3.6,
+    "min": 3.6,
+    "p50": 3.6,
+    "p95": 3.6,
+    "p99": 3.6,
+    "max": 3.6
+   },
+   "s4_bot_fwd_ns": {
+    "count": 1018920,
+    "mean": 24.536,
+    "min": 4.45,
+    "p50": 22.4,
+    "p95": 41.1,
+    "p99": 122.5,
+    "max": 694.74
+   },
+   "s5_ha_mem_ns": {
+    "count": 1018920,
+    "mean": 81.299,
+    "min": 18.9,
+    "p50": 38.92,
+    "p95": 383.64,
+    "p99": 731.69,
+    "max": 1296.04
+   },
+   "s6_bot_3dio_coc_ret_ns": {
+    "count": 1017720,
+    "mean": 46.967,
+    "min": 10.97,
+    "p50": 42.7,
+    "p95": 75.76,
+    "p99": 197.22,
+    "max": 650.63
+   },
+   "s6a_bot_ret_ns": {
+    "count": 1018920,
+    "mean": 38.072,
+    "min": 6.16,
+    "p50": 34.0,
+    "p95": 66.45,
+    "p99": 190.16,
+    "max": 644.23
+   },
+   "s6a_local_ns": {
+    "count": 972559,
+    "mean": 33.57,
+    "min": 6.16,
+    "p50": 33.06,
+    "p95": 57.3,
+    "p99": 68.07,
+    "max": 642.8
+   },
+   "s6a_rem_ha_to_sllc_ns": {
+    "count": 46361,
+    "mean": 82.165,
+    "min": 5.0,
+    "p50": 40.59,
+    "p95": 256.87,
+    "p99": 353.62,
+    "max": 610.49
+   },
+   "s6a_rem_sllc_to_3dio_ns": {
+    "count": 46361,
+    "mean": 36.753,
+    "min": 5.66,
+    "p50": 37.26,
+    "p95": 60.13,
+    "p99": 71.19,
+    "max": 135.71
+   },
+   "s6a_rem_sllc_transit_ns": {
+    "count": 46361,
+    "mean": 13.588,
+    "min": 10.56,
+    "p50": 14.46,
+    "p95": 16.68,
+    "p99": 17.79,
+    "max": 23.36
+   },
+   "s6a_remote_ns": {
+    "count": 46361,
+    "mean": 132.506,
+    "min": 26.37,
+    "p50": 97.09,
+    "p95": 311.09,
+    "p99": 409.44,
+    "max": 644.23
+   },
+   "s6b_3dio_ret_ns": {
+    "count": 1018920,
+    "mean": 5.708,
+    "min": 4.0,
+    "p50": 6.0,
+    "p95": 7.2,
+    "p99": 7.2,
+    "max": 7.2
+   },
+   "s6c_coc_ret_ns": {
+    "count": 1017720,
+    "mean": 3.168,
+    "min": 0.8,
+    "p50": 3.2,
+    "p95": 4.0,
+    "p99": 4.4,
+    "max": 8.4
+   },
+   "s7_top_ret_ns": {
+    "count": 1018920,
+    "mean": 12.9,
+    "min": 2.0,
+    "p50": 11.6,
+    "p95": 24.0,
+    "p99": 38.0,
+    "max": 186.4
+   }
+  },
+  "time_buckets": [
+   {
+    "bucket_ns": 0,
+    "count": 600,
+    "e2e_mean": 329.37,
+    "s5_mean": 256.16,
+    "s6a_mean": 29.35,
+    "s6a_p95": 53.08
+   },
+   {
+    "bucket_ns": 2000,
+    "count": 2400,
+    "e2e_mean": 452.4,
+    "s5_mean": 223.51,
+    "s6a_mean": 29.32,
+    "s6a_p95": 54.24
+   },
+   {
+    "bucket_ns": 4000,
+    "count": 93240,
+    "e2e_mean": 665.81,
+    "s5_mean": 448.55,
+    "s6a_mean": 82.55,
+    "s6a_p95": 263.78
+   },
+   {
+    "bucket_ns": 6000,
+    "count": 161215,
+    "e2e_mean": 216.09,
+    "s5_mean": 45.13,
+    "s6a_mean": 33.01,
+    "s6a_p95": 56.37
+   },
+   {
+    "bucket_ns": 8000,
+    "count": 220317,
+    "e2e_mean": 153.45,
+    "s5_mean": 44.83,
+    "s6a_mean": 33.85,
+    "s6a_p95": 57.48
+   },
+   {
+    "bucket_ns": 10000,
+    "count": 222842,
+    "e2e_mean": 151.39,
+    "s5_mean": 43.91,
+    "s6a_mean": 33.89,
+    "s6a_p95": 57.63
+   },
+   {
+    "bucket_ns": 12000,
+    "count": 222600,
+    "e2e_mean": 151.27,
+    "s5_mean": 43.21,
+    "s6a_mean": 33.74,
+    "s6a_p95": 57.46
+   },
+   {
+    "bucket_ns": 14000,
+    "count": 95706,
+    "e2e_mean": 143.84,
+    "s5_mean": 39.36,
+    "s6a_mean": 33.08,
+    "s6a_p95": 57.06
+   }
+  ],
+  "top_slow_has": [
+   {
+    "die": 7,
+    "ha_id": 137,
+    "count": 5418,
+    "s6a_mean": 44.06,
+    "s6a_max": 644.23
+   },
+   {
+    "die": 0,
+    "ha_id": 48,
+    "count": 5544,
+    "s6a_mean": 55.33,
+    "s6a_max": 642.8
+   },
+   {
+    "die": 7,
+    "ha_id": 186,
+    "count": 5284,
+    "s6a_mean": 37.16,
+    "s6a_max": 637.24
+   },
+   {
+    "die": 7,
+    "ha_id": 187,
+    "count": 5652,
+    "s6a_mean": 40.74,
+    "s6a_max": 599.65
+   },
+   {
+    "die": 0,
+    "ha_id": 29,
+    "count": 5456,
+    "s6a_mean": 47.09,
+    "s6a_max": 543.8
+   },
+   {
+    "die": 0,
+    "ha_id": 49,
+    "count": 5352,
+    "s6a_mean": 44.33,
+    "s6a_max": 543.51
+   },
+   {
+    "die": 7,
+    "ha_id": 135,
+    "count": 5378,
+    "s6a_mean": 41.59,
+    "s6a_max": 541.94
+   },
+   {
+    "die": 7,
+    "ha_id": 124,
+    "count": 5372,
+    "s6a_mean": 43.87,
+    "s6a_max": 531.33
+   },
+   {
+    "die": 7,
+    "ha_id": 106,
+    "count": 5414,
+    "s6a_mean": 40.08,
+    "s6a_max": 519.9
+   },
+   {
+    "die": 7,
+    "ha_id": 133,
+    "count": 5406,
+    "s6a_mean": 34.66,
+    "s6a_max": 516.66
+   }
+  ],
+  "detail_hotspots": {},
+  "stage_event_counts": {
+   "STIM_INJ": 1018920,
+   "COC_RX": 1018920,
+   "COC_MERGE": 1018920,
+   "COC_TX_IO": 1015389,
+   "DIO3D_RX": 3000058,
+   "DIO3D_TX": 3000058,
+   "HA_RX": 1062146,
+   "HA_DMC_ISSUE": 92197,
+   "HA_TAG": 1060298,
+   "SLLC_RX": 186380,
+   "SLLC_TX": 186380,
+   "HA_DMC_DONE": 92197,
+   "HA_TX": 1016037,
+   "HA_L2_DONE": 921992,
+   "COC_RX_IO": 1015389,
+   "COC_TX_UP": 1018920,
+   "STIM_DONE": 1018920
+  },
+  "routing": {
+   "0x15000000": [
+    {
+     "die": 1,
+     "ch": "REQ",
+     "ha_id": "82",
+     "part_id": "13",
+     "count": 10
+    },
+    {
+     "die": 2,
+     "ch": "REQ",
+     "ha_id": "82",
+     "part_id": "13",
+     "count": 10
+    },
+    {
+     "die": 3,
+     "ch": "REQ",
+     "ha_id": "82",
+     "part_id": "13",
+     "count": 10
+    },
+    {
+     "die": 4,
+     "ch": "REQ",
+     "ha_id": "82",
+     "part_id": "13",
+     "count": 10
+    }
+   ],
+   "0x15400000": [
+    {
+     "die": 1,
+     "ch": "REQ",
+     "ha_id": "135",
+     "part_id": "6",
+     "count": 10
+    },
+    {
+     "die": 4,
+     "ch": "REQ",
+     "ha_id": "135",
+     "part_id": "6",
+     "count": 10
+    },
+    {
+     "die": 5,
+     "ch": "REQ",
+     "ha_id": "135",
+     "part_id": "6",
+     "count": 10
+    },
+    {
+     "die": 6,
+     "ch": "REQ",
+     "ha_id": "135",
+     "part_id": "6",
+     "count": 10
+    }
+   ],
+   "0x15800000": [
+    {
+     "die": 1,
+     "ch": "REQ",
+     "ha_id": "177",
+     "part_id": "13",
+     "count": 10
+    },
+    {
+     "die": 10,
+     "ch": "REQ",
+     "ha_id": "177",
+     "part_id": "13",
+     "count": 10
+    },
+    {
+     "die": 13,
+     "ch": "REQ",
+     "ha_id": "177",
+     "part_id": "13",
+     "count": 10
+    },
+    {
+     "die": 12,
+     "ch": "REQ",
+     "ha_id": "177",
+     "part_id": "13",
+     "count": 10
+    }
+   ],
+   "0x2100000": [
+    {
+     "die": 1,
+     "ch": "REQ",
+     "ha_id": "42",
+     "part_id": "7",
+     "count": 2
+    },
+    {
+     "die": 0,
+     "ch": "REQ",
+     "ha_id": "42",
+     "part_id": "7",
+     "count": 2
+    }
+   ],
+   "0x2103ec0": [
+    {
+     "die": 0,
+     "ch": "REQ",
+     "ha_id": "183",
+     "part_id": "15",
+     "count": 4
+    },
+    {
+     "die": 1,
+     "ch": "REQ",
+     "ha_id": "183",
+     "part_id": "15",
+     "count": 2
+    },
+    {
+     "die": 7,
+     "ch": "REQ",
+     "ha_id": "183",
+     "part_id": "15",
+     "count": 2
+    }
+   ],
+   "0x2103f00": [
+    {
+     "die": 0,
+     "ch": "REQ",
+     "ha_id": "183",
+     "part_id": "15",
+     "count": 4
+    },
+    {
+     "die": 1,
+     "ch": "REQ",
+     "ha_id": "183",
+     "part_id": "15",
+     "count": 2
+    },
+    {
+     "die": 7,
+     "ch": "REQ",
+     "ha_id": "183",
+     "part_id": "15",
+     "count": 2
+    }
+   ],
+   "0x2103f40": [
+    {
+     "die": 0,
+     "ch": "REQ",
+     "ha_id": "183",
+     "part_id": "15",
+     "count": 4
+    },
+    {
+     "die": 1,
+     "ch": "REQ",
+     "ha_id": "183",
+     "part_id": "15",
+     "count": 2
+    },
+    {
+     "die": 7,
+     "ch": "REQ",
+     "ha_id": "183",
+     "part_id": "15",
+     "count": 2
+    }
+   ],
+   "0x2103f80": [
+    {
+     "die": 0,
+     "ch": "REQ",
+     "ha_id": "183",
+     "part_id": "15",
+     "count": 4
+    },
+    {
+     "die": 1,
+     "ch": "REQ",
+     "ha_id": "183",
+     "part_id": "15",
+     "count": 2
+    },
+    {
+     "die": 7,
+     "ch": "REQ",
+     "ha_id": "183",
+     "part_id": "15",
+     "count": 2
+    }
+   ],
+   "0x2104000": [
+    {
+     "die": 1,
+     "ch": "REQ",
+     "ha_id": "72",
+     "part_id": "12",
+     "count": 2
+    }
+   ],
+   "0x2107ec0": [
+    {
+     "die": 1,
+     "ch": "REQ",
+     "ha_id": "119",
+     "part_id": "4",
+     "count": 2
+    },
+    {
+     "die": 0,
+     "ch": "REQ",
+     "ha_id": "119",
+     "part_id": "4",
+     "count": 2
+    },
+    {
+     "die": 7,
+     "ch": "REQ",
+     "ha_id": "119",
+     "part_id": "4",
+     "count": 2
+    }
+   ],
+   "0x2107f00": [
+    {
+     "die": 1,
+     "ch": "REQ",
+     "ha_id": "119",
+     "part_id": "4",
+     "count": 2
+    },
+    {
+     "die": 0,
+     "ch": "REQ",
+     "ha_id": "119",
+     "part_id": "4",
+     "count": 2
+    },
+    {
+     "die": 7,
+     "ch": "REQ",
+     "ha_id": "119",
+     "part_id": "4",
+     "count": 2
+    }
+   ],
+   "0x2107f40": [
+    {
+     "die": 1,
+     "ch": "REQ",
+     "ha_id": "119",
+     "part_id": "4",
+     "count": 2
+    },
+    {
+     "die": 0,
+     "ch": "REQ",
+     "ha_id": "119",
+     "part_id": "4",
+     "count": 2
+    },
+    {
+     "die": 7,
+     "ch": "REQ",
+     "ha_id": "119",
+     "part_id": "4",
+     "count": 2
+    }
+   ],
+   "0x2107f80": [
+    {
+     "die": 1,
+     "ch": "REQ",
+     "ha_id": "119",
+     "part_id": "4",
+     "count": 2
+    },
+    {
+     "die": 0,
+     "ch": "REQ",
+     "ha_id": "119",
+     "part_id": "4",
+     "count": 2
+    },
+    {
+     "die": 7,
+     "ch": "REQ",
+     "ha_id": "119",
+     "part_id": "4",
+     "count": 2
+    }
+   ],
+   "0x2108000": [
+    {
+     "die": 1,
+     "ch": "REQ",
+     "ha_id": "76",
+     "part_id": "12",
+     "count": 2
+    }
+   ],
+   "0x210bec0": [
+    {
+     "die": 1,
+     "ch": "REQ",
+     "ha_id": "123",
+     "part_id": "4",
+     "count": 2
+    },
+    {
+     "die": 0,
+     "ch": "REQ",
+     "ha_id": "123",
+     "part_id": "4",
+     "count": 2
+    },
+    {
+     "die": 7,
+     "ch": "REQ",
+     "ha_id": "123",
+     "part_id": "4",
+     "count": 2
+    }
+   ],
+   "0x210bf00": [
+    {
+     "die": 1,
+     "ch": "REQ",
+     "ha_id": "123",
+     "part_id": "4",
+     "count": 2
+    },
+    {
+     "die": 0,
+     "ch": "REQ",
+     "ha_id": "123",
+     "part_id": "4",
+     "count": 2
+    },
+    {
+     "die": 7,
+     "ch": "REQ",
+     "ha_id": "123",
+     "part_id": "4",
+     "count": 2
+    }
+   ],
+   "0x210bf40": [
+    {
+     "die": 1,
+     "ch": "REQ",
+     "ha_id": "123",
+     "part_id": "4",
+     "count": 2
+    },
+    {
+     "die": 0,
+     "ch": "REQ",
+     "ha_id": "123",
+     "part_id": "4",
+     "count": 2
+    },
+    {
+     "die": 7,
+     "ch": "REQ",
+     "ha_id": "123",
+     "part_id": "4",
+     "count": 2
+    }
+   ],
+   "0x210bf80": [
+    {
+     "die": 1,
+     "ch": "REQ",
+     "ha_id": "123",
+     "part_id": "4",
+     "count": 2
+    },
+    {
+     "die": 0,
+     "ch": "REQ",
+     "ha_id": "123",
+     "part_id": "4",
+     "count": 2
+    },
+    {
+     "die": 7,
+     "ch": "REQ",
+     "ha_id": "123",
+     "part_id": "4",
+     "count": 2
+    }
+   ],
+   "0x210c000": [
+    {
+     "die": 1,
+     "ch": "REQ",
+     "ha_id": "12",
+     "part_id": "2",
+     "count": 2
+    },
+    {
+     "die": 0,
+     "ch": "REQ",
+     "ha_id": "12",
+     "part_id": "2",
+     "count": 2
+    }
+   ],
+   "0x210fec0": [
+    {
+     "die": 0,
+     "ch": "REQ",
+     "ha_id": "153",
+     "part_id": "9",
+     "count": 4
+    },
+    {
+     "die": 1,
+     "ch": "REQ",
+     "ha_id": "153",
+     "part_id": "9",
+     "count": 2
+    },
+    {
+     "die": 7,
+     "ch": "REQ",
+     "ha_id": "153",
+     "part_id": "9",
+     "count": 2
+    }
+   ],
+   "0x210ff00": [
+    {
+     "die": 0,
+     "ch": "REQ",
+     "ha_id": "153",
+     "part_id": "9",
+     "count": 4
+    },
+    {
+     "die": 1,
+     "ch": "REQ",
+     "ha_id": "153",
+     "part_id": "9",
+     "count": 2
+    },
+    {
+     "die": 7,
+     "ch": "REQ",
+     "ha_id": "153",
+     "part_id": "9",
+     "count": 2
+    }
+   ],
+   "0x210ff40": [
+    {
+     "die": 0,
+     "ch": "REQ",
+     "ha_id": "153",
+     "part_id": "9",
+     "count": 4
+    },
+    {
+     "die": 1,
+     "ch": "REQ",
+     "ha_id": "153",
+     "part_id": "9",
+     "count": 2
+    },
+    {
+     "die": 7,
+     "ch": "REQ",
+     "ha_id": "153",
+     "part_id": "9",
+     "count": 2
+    }
+   ],
+   "0x210ff80": [
+    {
+     "die": 0,
+     "ch": "REQ",
+     "ha_id": "153",
+     "part_id": "9",
+     "count": 4
+    },
+    {
+     "die": 1,
+     "ch": "REQ",
+     "ha_id": "153",
+     "part_id": "9",
+     "count": 2
+    },
+    {
+     "die": 7,
+     "ch": "REQ",
+     "ha_id": "153",
+     "part_id": "9",
+     "count": 2
+    }
+   ],
+   "0x2110000": [
+    {
+     "die": 1,
+     "ch": "REQ",
+     "ha_id": "68",
+     "part_id": "11",
+     "count": 2
+    }
+   ],
+   "0x2113ec0": [
+    {
+     "die": 1,
+     "ch": "REQ",
+     "ha_id": "115",
+     "part_id": "3",
+     "count": 2
+    },
+    {
+     "die": 0,
+     "ch": "REQ",
+     "ha_id": "115",
+     "part_id": "3",
+     "count": 2
+    },
+    {
+     "die": 7,
+     "ch": "REQ",
+     "ha_id": "115",
+     "part_id": "3",
+     "count": 2
+    }
+   ],
+   "0x2113f00": [
+    {
+     "die": 1,
+     "ch": "REQ",
+     "ha_id": "115",
+     "part_id": "3",
+     "count": 2
+    },
+    {
+     "die": 0,
+     "ch": "REQ",
+     "ha_id": "115",
+     "part_id": "3",
+     "count": 2
+    },
+    {
+     "die": 7,
+     "ch": "REQ",
+     "ha_id": "115",
+     "part_id": "3",
+     "count": 2
+    }
+   ],
+   "0x2113f40": [
+    {
+     "die": 1,
+     "ch": "REQ",
+     "ha_id": "115",
+     "part_id": "3",
+     "count": 2
+    },
+    {
+     "die": 0,
+     "ch": "REQ",
+     "ha_id": "115",
+     "part_id": "3",
+     "count": 2
+    },
+    {
+     "die": 7,
+     "ch": "REQ",
+     "ha_id": "115",
+     "part_id": "3",
+     "count": 2
+    }
+   ],
+   "0x2113f80": [
+    {
+     "die": 1,
+     "ch": "REQ",
+     "ha_id": "115",
+     "part_id": "3",
+     "count": 2
+    },
+    {
+     "die": 0,
+     "ch": "REQ",
+     "ha_id": "115",
+     "part_id": "3",
+     "count": 2
+    },
+    {
+     "die": 7,
+     "ch": "REQ",
+     "ha_id": "115",
+     "part_id": "3",
+     "count": 2
+    }
+   ],
+   "0x2114000": [
+    {
+     "die": 1,
+     "ch": "REQ",
+     "ha_id": "4",
+     "part_id": "0",
+     "count": 2
+    },
+    {
+     "die": 0,
+     "ch": "REQ",
+     "ha_id": "4",
+     "part_id": "0",
+     "count": 2
+    }
+   ],
+   "0x2117ec0": [
+    {
+     "die": 0,
+     "ch": "REQ",
+     "ha_id": "145",
+     "part_id": "8",
+     "count": 4
+    },
+    {
+     "die": 1,
+     "ch": "REQ",
+     "ha_id": "145",
+     "part_id": "8",
+     "count": 2
+    },
+    {
+     "die": 7,
+     "ch": "REQ",
+     "ha_id": "145",
+     "part_id": "8",
+     "count": 2
+    }
+   ]
+  },
+  "hops_by_tier": {
+   "top/req": 5355712,
+   "bot/snp": 7109154,
+   "bot/req": 3216538,
+   "bot/dat": 38648080,
+   "bot/rsp": 12878864,
+   "top/dat": 22028269,
+   "top/rsp": 6114
+  },
+  "l2_tag_events": {
+   "miss": 138306,
+   "hit": 921992
+  },
+  "slowest_samples": [
+   {
+    "tx": "550720",
+    "addr": "0x90c188d500",
+    "t0": 4208.8,
+    "t7": 6128.4,
+    "e2e_ns": 1919.6,
+    "s1_top_fwd_ns": 18.8,
+    "s2_coc_fwd_ns": 258.8,
+    "s3_3dio_fwd_ns": 3.6,
+    "s4_bot_fwd_ns": 22.81,
+    "s5_ha_mem_ns": 1018.03,
+    "s6_bot_3dio_coc_ret_ns": 588.76,
+    "s6a_bot_ret_ns": 582.36,
+    "s6a_local_ns": null,
+    "s6a_remote_ns": 582.36,
+    "s6a_rem_ha_to_sllc_ns": 517.08,
+    "s6a_rem_sllc_transit_ns": 10.57,
+    "s6a_rem_sllc_to_3dio_ns": 54.71,
+    "s6b_3dio_ret_ns": 4.0,
+    "s6c_coc_ret_ns": 2.4,
+    "s7_top_ret_ns": 8.0
+   },
+   {
+    "tx": "543644",
+    "addr": "0x90c03d4300",
+    "t0": 4275.2,
+    "t7": 6053.6,
+    "e2e_ns": 1778.4,
+    "s1_top_fwd_ns": 40.8,
+    "s2_coc_fwd_ns": 222.0,
+    "s3_3dio_fwd_ns": 3.6,
+    "s4_bot_fwd_ns": 34.59,
+    "s5_ha_mem_ns": 1080.87,
+    "s6_bot_3dio_coc_ret_ns": 386.94,
+    "s6a_bot_ret_ns": 380.54,
+    "s6a_local_ns": null,
+    "s6a_remote_ns": 380.54,
+    "s6a_rem_ha_to_sllc_ns": 321.36,
+    "s6a_rem_sllc_transit_ns": 14.46,
+    "s6a_rem_sllc_to_3dio_ns": 44.72,
+    "s6b_3dio_ret_ns": 4.0,
+    "s6c_coc_ret_ns": 2.4,
+    "s7_top_ret_ns": 8.8
+   },
+   {
+    "tx": "563188",
+    "addr": "0x90c0329500",
+    "t0": 4307.2,
+    "t7": 6081.6,
+    "e2e_ns": 1774.4,
+    "s1_top_fwd_ns": 42.8,
+    "s2_coc_fwd_ns": 250.8,
+    "s3_3dio_fwd_ns": 3.6,
+    "s4_bot_fwd_ns": 451.06,
+    "s5_ha_mem_ns": 807.87,
+    "s6_bot_3dio_coc_ret_ns": 207.47,
+    "s6a_bot_ret_ns": 201.07,
+    "s6a_local_ns": null,
+    "s6a_remote_ns": 201.07,
+    "s6a_rem_ha_to_sllc_ns": 141.23,
+    "s6a_rem_sllc_transit_ns": 14.45,
+    "s6a_rem_sllc_to_3dio_ns": 45.39,
+    "s6b_3dio_ret_ns": 4.0,
+    "s6c_coc_ret_ns": 2.4,
+    "s7_top_ret_ns": 10.0
+   },
+   {
+    "tx": "543109",
+    "addr": "0x90c03d4200",
+    "t0": 4273.6,
+    "t7": 6046.4,
+    "e2e_ns": 1772.8,
+    "s1_top_fwd_ns": 39.2,
+    "s2_coc_fwd_ns": 215.2,
+    "s3_3dio_fwd_ns": 3.6,
+    "s4_bot_fwd_ns": 34.58,
+    "s5_ha_mem_ns": 1060.85,
+    "s6_bot_3dio_coc_ret_ns": 409.77,
+    "s6a_bot_ret_ns": 403.37,
+    "s6a_local_ns": null,
+    "s6a_remote_ns": 403.37,
+    "s6a_rem_ha_to_sllc_ns": 344.17,
+    "s6a_rem_sllc_transit_ns": 13.9,
+    "s6a_rem_sllc_to_3dio_ns": 45.3,
+    "s6b_3dio_ret_ns": 4.0,
+    "s6c_coc_ret_ns": 2.4,
+    "s7_top_ret_ns": 8.8
+   },
+   {
+    "tx": "556998",
+    "addr": "0x90c1cf1500",
+    "t0": 4324.8,
+    "t7": 6095.2,
+    "e2e_ns": 1770.4,
+    "s1_top_fwd_ns": 26.8,
+    "s2_coc_fwd_ns": 196.4,
+    "s3_3dio_fwd_ns": 3.6,
+    "s4_bot_fwd_ns": 46.83,
+    "s5_ha_mem_ns": 901.28,
+    "s6_bot_3dio_coc_ret_ns": 583.09,
+    "s6a_bot_ret_ns": 576.69,
+    "s6a_local_ns": null,
+    "s6a_remote_ns": 576.69,
+    "s6a_rem_ha_to_sllc_ns": 537.65,
+    "s6a_rem_sllc_transit_ns": 10.56,
+    "s6a_rem_sllc_to_3dio_ns": 28.48,
+    "s6b_3dio_ret_ns": 4.0,
+    "s6c_coc_ret_ns": 2.4,
+    "s7_top_ret_ns": 11.6
+   },
+   {
+    "tx": "562703",
+    "addr": "0x90c0329400",
+    "t0": 4305.2,
+    "t7": 6067.2,
+    "e2e_ns": 1762.0,
+    "s1_top_fwd_ns": 43.6,
+    "s2_coc_fwd_ns": 248.4,
+    "s3_3dio_fwd_ns": 3.6,
+    "s4_bot_fwd_ns": 451.88,
+    "s5_ha_mem_ns": 780.63,
+    "s6_bot_3dio_coc_ret_ns": 223.09,
+    "s6a_bot_ret_ns": 216.29,
+    "s6a_local_ns": null,
+    "s6a_remote_ns": 216.29,
+    "s6a_rem_ha_to_sllc_ns": 157.35,
+    "s6a_rem_sllc_transit_ns": 13.9,
+    "s6a_rem_sllc_to_3dio_ns": 45.04,
+    "s6b_3dio_ret_ns": 4.0,
+    "s6c_coc_ret_ns": 2.8,
+    "s7_top_ret_ns": 10.0
+   },
+   {
+    "tx": "688407",
+    "addr": "0x90c1c40700",
+    "t0": 4352.8,
+    "t7": 6098.4,
+    "e2e_ns": 1745.6,
+    "s1_top_fwd_ns": 6.4,
+    "s2_coc_fwd_ns": 189.2,
+    "s3_3dio_fwd_ns": 3.6,
+    "s4_bot_fwd_ns": 47.14,
+    "s5_ha_mem_ns": 969.11,
+    "s6_bot_3dio_coc_ret_ns": 520.55,
+    "s6a_bot_ret_ns": 513.75,
+    "s6a_local_ns": null,
+    "s6a_remote_ns": 513.75,
+    "s6a_rem_ha_to_sllc_ns": 424.23,
+    "s6a_rem_sllc_transit_ns": 10.56,
+    "s6a_rem_sllc_to_3dio_ns": 78.96,
+    "s6b_3dio_ret_ns": 4.0,
+    "s6c_coc_ret_ns": 2.8,
+    "s7_top_ret_ns": 8.4
+   },
+   {
+    "tx": "686110",
+    "addr": "0x90c16c5700",
+    "t0": 4318.4,
+    "t7": 6059.2,
+    "e2e_ns": 1740.8,
+    "s1_top_fwd_ns": 8.0,
+    "s2_coc_fwd_ns": 156.0,
+    "s3_3dio_fwd_ns": 3.6,
+    "s4_bot_fwd_ns": 46.82,
+    "s5_ha_mem_ns": 1033.61,
+    "s6_bot_3dio_coc_ret_ns": 481.97,
+    "s6a_bot_ret_ns": 475.57,
+    "s6a_local_ns": null,
+    "s6a_remote_ns": 475.57,
+    "s6a_rem_ha_to_sllc_ns": 357.51,
+    "s6a_rem_sllc_transit_ns": 10.56,
+    "s6a_rem_sllc_to_3dio_ns": 107.5,
+    "s6b_3dio_ret_ns": 4.0,
+    "s6c_coc_ret_ns": 2.4,
+    "s7_top_ret_ns": 10.0
+   },
+   {
+    "tx": "566600",
+    "addr": "0x90c0bc6500",
+    "t0": 4323.6,
+    "t7": 6064.4,
+    "e2e_ns": 1740.8,
+    "s1_top_fwd_ns": 36.4,
+    "s2_coc_fwd_ns": 182.8,
+    "s3_3dio_fwd_ns": 3.6,
+    "s4_bot_fwd_ns": 444.57,
+    "s5_ha_mem_ns": 797.3,
+    "s6_bot_3dio_coc_ret_ns": 266.13,
+    "s6a_bot_ret_ns": 258.93,
+    "s6a_local_ns": null,
+    "s6a_remote_ns": 258.93,
+    "s6a_rem_ha_to_sllc_ns": 209.06,
+    "s6a_rem_sllc_transit_ns": 13.9,
+    "s6a_rem_sllc_to_3dio_ns": 35.97,
+    "s6b_3dio_ret_ns": 4.0,
+    "s6c_coc_ret_ns": 3.2,
+    "s7_top_ret_ns": 9.2
+   },
+   {
+    "tx": "574944",
+    "addr": "0x90c0111500",
+    "t0": 4344.0,
+    "t7": 6077.6,
+    "e2e_ns": 1733.6,
+    "s1_top_fwd_ns": 32.4,
+    "s2_coc_fwd_ns": 236.4,
+    "s3_3dio_fwd_ns": 3.6,
+    "s4_bot_fwd_ns": 445.18,
+    "s5_ha_mem_ns": 744.48,
+    "s6_bot_3dio_coc_ret_ns": 262.34,
+    "s6a_bot_ret_ns": 255.94,
+    "s6a_local_ns": null,
+    "s6a_remote_ns": 255.94,
+    "s6a_rem_ha_to_sllc_ns": 181.82,
+    "s6a_rem_sllc_transit_ns": 14.45,
+    "s6a_rem_sllc_to_3dio_ns": 59.67,
+    "s6b_3dio_ret_ns": 4.0,
+    "s6c_coc_ret_ns": 2.4,
+    "s7_top_ret_ns": 8.4
+   }
+  ]
+ },
+ "esl_summary": {
+  "file_kinds": {
+   "dio3d": 96,
+   "coc": 96,
+   "ha": 564,
+   "hbmc": 376,
+   "l2": 190,
+   "ring_debug": 1297,
+   "sllc": 56
+  },
+  "ha_req_cnt": 1062069,
+  "ha_req_plain_cnt": 531006,
+  "ha_req_snp_cnt": 531063,
+  "ha_rsp_cnt": 5404293,
+  "ha_retry_cnt": 3238092,
+  "l2_hit": 10904,
+  "l2_miss": 0,
+  "dram_cmds": {
+   "READ": 92201
+  },
+  "ring_hops": 0,
+  "ring_inject": 0,
+  "ring_eject": 0,
+  "ring_perf_rows": 0,
+  "ring_ejt_fail": 0,
+  "ring_debug_skipped": true,
+  "ha_debug_skipped": true,
+  "cbusy_counts": {},
+  "perf_csv_rows": {},
+  "perf_csv_sums": {},
+  "text_perf_sums": {
+   "coc": {
+    "Population_Variance": 83889.94,
+    "READ_NO_SNP": 1015920,
+    "READ_ONCE": 1800,
+    "Total_delay_req_cnt_in_PQ": 924608,
+    "WRITE_NO_SNP_FULL": 1200,
+    "bypass_bw": 8,
+    "coalesce_fail": 4074050,
+    "coalesce_rate": 1.24,
+    "coalesce_succ": 6580,
+    "doze_bypass": 516,
+    "full": 1054227,
+    "hint_bypass": 173016,
+    "input_req_bank0": 1019885,
+    "input_req_bank1": 1020430,
+    "interval_bypass_bw": 8,
+    "interval_input_req_bw": 533.2,
+    "interval_rx_Rd_bw": 359.3,
+    "rd_miss_or_uc": 2215290,
+    "rsc_cnfl_bypass": 9028,
+    "rx_128B_Rd_req": 1440,
+    "rx_256B_Rd_req": 1013760,
+    "rx_64B_Rd_req": 2520,
+    "rx_64B_Wr_req": 1200,
+    "rx_Rd_bw": 359.2,
+    "rx_coalescable_req": 1017720,
+    "rx_dat_subchl_0": 2028313,
+    "rx_dat_subchl_1": 2028789,
+    "rx_req": 1018920,
+    "rx_req_subchl_0": 1018920,
+    "rx_rsp_subchl_0": 640,
+    "rx_rsp_subchl_1": 560,
+    "send_dat_no_credit": 21307,
+    "total_input_req": 2040315,
+    "total_processed_req_cnt": 924608,
+    "total_req": 2040315,
+    "tx_dat_subchl_0": 2028313,
+    "tx_dat_subchl_1": 2028789,
+    "tx_req_subchl_0": 507779,
+    "tx_rsp_subchl_0": 462911,
+    "tx_rsp_subchl_1": 462897,
+    "tx_snp_subchl_0": 507851
+   },
+   "dio3d": {
+    "pipeBufRxFlitCnt": 5998540,
+    "pipeBufTxFlitCnt": 5998540,
+    "rxBufRxFlitCnt": 5998540,
+    "rxBufTxFlitCnt": 5998540,
+    "txBufRxFlitCnt": 5998540,
+    "txBufTxFlitCnt": 5998540
+   },
+   "hbmc": {
+    "Active_cnt": 92185,
+    "Bank0_FuncPbr": 1446,
+    "Bank10_FuncPbr": 1134,
+    "Bank11_FuncPbr": 1132,
+    "Bank12_FuncPbr": 1131,
+    "Bank13_FuncPbr": 1130,
+    "Bank14_FuncPbr": 1130,
+    "Bank15_FuncPbr": 1130,
+    "Bank16_FuncPbr": 1130,
+    "Bank17_FuncPbr": 1130,
+    "Bank18_FuncPbr": 1130,
+    "Bank19_FuncPbr": 1130,
+    "Bank1_FuncPbr": 1413,
+    "Bank20_FuncPbr": 1130,
+    "Bank21_FuncPbr": 1130,
+    "Bank22_FuncPbr": 1130,
+    "Bank23_FuncPbr": 1130,
+    "Bank24_FuncPbr": 1130,
+    "Bank25_FuncPbr": 1130,
+    "Bank26_FuncPbr": 1130,
+    "Bank27_FuncPbr": 1130,
+    "Bank28_FuncPbr": 1130,
+    "Bank29_FuncPbr": 1130,
+    "Bank2_FuncPbr": 1377,
+    "Bank30_FuncPbr": 1130,
+    "Bank31_FuncPbr": 1130,
+    "Bank32_FuncPbr": 1130,
+    "Bank33_FuncPbr": 1130,
+    "Bank34_FuncPbr": 1130,
+    "Bank35_FuncPbr": 1130,
+    "Bank36_FuncPbr": 1130,
+    "Bank37_FuncPbr": 1130,
+    "Bank38_FuncPbr": 1130,
+    "Bank39_FuncPbr": 1130,
+    "Bank3_FuncPbr": 1328,
+    "Bank40_FuncPbr": 1130,
+    "Bank41_FuncPbr": 1130,
+    "Bank42_FuncPbr": 1130,
+    "Bank43_FuncPbr": 1129,
+    "Bank44_FuncPbr": 1129,
+    "Bank45_FuncPbr": 1129,
+    "Bank46_FuncPbr": 1129,
+    "Bank47_FuncPbr": 1129,
+    "Bank4_FuncPbr": 1276,
+    "Bank5_FuncPbr": 1229,
+    "Bank6_FuncPbr": 1197,
+    "Bank7_FuncPbr": 1169,
+    "Bank8_FuncPbr": 1152,
+    "Bank9_FuncPbr": 1137,
+    "Bank_slot_Backpress_Level": 2256,
+    "Pd_Block_Read_cnt": 134,
+    "RANK0_bg11_read": 5026,
+    "Read_cnt": 645211,
+    "Read_with_AP": 92185,
+    "Row_hit": 645211,
+    "Row_hit_ratio": 330.74,
+    "Row_miss": 92185,
+    "Row_miss_ratio": 45.26,
+    "Same_row_mask_read_cnt": 74120,
+    "Total_Gbuf_read": 92201,
+    "Total_access": 92201,
+    "Total_act_cnt": 92185,
+    "Total_bg_switch_cnt": 734376,
+    "Total_bp": 16463,
+    "Total_bp_ratio": 3060.52,
+    "Total_cmd_valid": 108664,
+    "Total_read_cnt": 645211,
+    "Total_read_with_AP": 92185,
+    "Total_row_hit": 645211,
+    "Total_row_hit_ratio": 330.74,
+    "Total_row_miss": 92185,
+    "Total_row_miss_ratio": 45.26,
+    "inhere_latency": 18800,
+    "int_cmd2dfi_average_latency": 84069.25,
+    "max_latency": 215524.96,
+    "min_latency": 36627.84,
+    "ref_block_ratio": 39305494056138256,
+    "total_cmd2dfi_average_latency": 84069.25,
+    "total_ddrc_average_latency": 102569.23,
+    "total_ddrc_average_latency_rank0": 102569.23,
+    "total_read_timing_met_average_cnt": 15594.48
+   },
+   "l2": {
+    "Interval_Rx_ha_snp_cnt": 40661,
+    "Interval_Tx_ha_rdrsp_cnt": 42875,
+    "Interval_Tx_noc_dat_cnt": 42875,
+    "Total_Rx_ha_dat_cnt": 739856,
+    "Total_Rx_ha_snp_cnt": 7373899,
+    "Total_Tx_ha_rdrsp_cnt": 7373869,
+    "Total_Tx_ha_wrrsp_cnt": 739856,
+    "Total_Tx_noc_dat_cnt": 7373869,
+    "Total_Tx_noc_dat_nocredit_cnt": 485282,
+    "Total_wr_dat_fifo_ready_for_ha_cnt": 739856
+   },
+   "sllc": {
+    "CHI_Flit": 574956,
+    "Cycle_CHI_Flit": 287478,
+    "Cycle_DAT_Flit": 184364,
+    "Cycle_REQ_Flit": 23216,
+    "Cycle_RSP_Flit": 56678,
+    "Cycle_SNP_Flit": 23220,
+    "DAT_Flit": 368728,
+    "REQ_Flit": 46432,
+    "RSP_Flit": 113356,
+    "SNP_Flit": 46440,
+    "Total_CHI_LAT": 1871.44,
+    "Total_DAT_LAT": 1897.69,
+    "Total_IN_CHI_BW": 824.75,
+    "Total_IN_DAT_BW": 746.81,
+    "Total_IN_REQ_BW": 25,
+    "Total_IN_RSP_BW": 27.98,
+    "Total_IN_SNP_BW": 24.97,
+    "Total_OUT_CHI_BW": 824.75,
+    "Total_OUT_DAT_BW": 746.81,
+    "Total_OUT_REQ_BW": 25,
+    "Total_OUT_RSP_BW": 27.98,
+    "Total_OUT_SNP_BW": 24.97,
+    "Total_REQ_LAT": 1829.06,
+    "Total_RSP_LAT": 1829.45,
+    "Total_SNP_LAT": 1828.99
+   }
+  },
+  "log_schemas": {
+   "dio3d_tail": [
+    {
+     "type": "text",
+     "sample_lines": [
+      "================================================================================",
+      "port Id : <N> <N> <N>",
+      "[PORT[ <N>] REQ channel]rxBufSize: <N>( <N>)|rxBufRxFlitCnt: <N>( <N>)|rxBufTxFlitCnt: <N>( <N>)|txBufSize: <N>( <N>)|txBufRxFlitCnt: <N>( <",
+      "[PORT[ <N>] RSP channel]rxBufSize: <N>( <N>)|rxBufRxFlitCnt: <N>( <N>)|rxBufTxFlitCnt: <N>( <N>)|txBufSize: <N>( <N>)|txBufRxFlitCnt: <N>( <",
+      "rxBufSize: <N>( <N>)|rxBufRxFlitCnt: <N>( <N>)|rxBufTxFlitCnt: <N>( <N>)|txBufSize: <N>( <N>)|txBufRxFlitCnt: <N>( <N>)|txBufTxFlitCnt: <N>(",
+      "[PORT[ <N>] SNP channel]rxBufSize: <N>( <N>)|rxBufRxFlitCnt: <N>( <N>)|rxBufTxFlitCnt: <N>( <N>)|txBufSize: <N>( <N>)|txBufRxFlitCnt: <N>( <",
+      "[PORT[ <N>] DAT channel]rxBufSize: <N>( <N>)|rxBufRxFlitCnt: <N>( <N>)|rxBufTxFlitCnt: <N>( <N>)|txBufSize: <N>( <N>)|txBufRxFlitCnt: <N>( <"
+     ]
+    }
+   ],
+   "dio3d": [
+    {
+     "type": "text",
+     "sample_lines": [
+      "================================================================================",
+      "current time: <N>",
+      "port Id : <N> <N> <N>"
+     ]
+    }
+   ],
+   "coc_tail": [
+    {
+     "type": "text",
+     "sample_lines": [
+      "current time: <N>, ALL TASK",
+      "==== PORT[<N>] ====",
+      "tx req subchl_0 : <N>( <N>)|tx rsp subchl_0 : <N>( <N>)|tx rsp subchl_1 : <N>( <N>)|tx snp subchl_0 : <N>( <N>)|tx dat subchl_0 : <N>( <N>)|",
+      "rx req subchl_0 : <N>( <N>)|rx rsp subchl_0 : <N>( <N>)|rx rsp subchl_1 : <N>( <N>)|rx snp subchl_0 : <N>( <N>)|rx dat subchl_0 : <N>( <N>)|",
+      "rx 64B Rd req : <N>( <N>)|rx 128B Rd req : <N>( <N>)|rx 256B Rd req : <N>( <N>)|rx 512B Rd req : <N>( <N>)|",
+      "rx 64B Wr req : <N>( <N>)|rx 128B Wr req : <N>( <N>)|rx 256B Wr req : <N>( <N>)|rx 512B Wr req : <N>( <N>)|",
+      "port[<N>] interval rx Rd bw = <N> GB/s",
+      "port[<N>] interval rx Wr bw = <N> GB/s",
+      "port[<N>] interval bypass bw = <N> GB/s",
+      "port[<N>] interval coalesce bw = <N> GB/s",
+      "READ_SHARE : <N>( <N>)|READ_ONCE : <N>( <N>)|READ_NO_SNP : <N>( <N>)|READ_UNIQUE : <N>( <N>)|",
+      "WRITE_UNIQUE_FULL : <N>( <N>)|WRITE_UNIQUE_PTL : <N>( <N>)|WRITE_NO_SNP_FULL : <N>( <N>)|WRITE_NO_SNP_PTL : <N>( <N>)|",
+      "EVICT : <N>( <N>)|WRITE_BACK_FULL : <N>( <N>)|WRITE_BACK_PTL : <N>( <N>)|CLEAN_INVALID : <N>( <N>)|MAKE_INVALID : <N>( <N>)|",
+      "RX RETRY_MANY : <N>( <N>)|RX RETRY_ACK : <N>( <N>)|RX PCRD_GRNT : <N>( <N>)|",
+      "send req no credit: <N>( <N>)|send rsp no credit: <N>( <N>)|send snp no credit: <N>( <N>)|send dat no credit: <N>( <N>)|"
+     ]
+    }
+   ],
+   "coc": [
+    {
+     "type": "text",
+     "sample_lines": [
+      "================================================================================",
+      "current time: <N>,",
+      "==== PORT[<N>] ===="
+     ]
+    }
+   ],
+   "ha": [
+    {
+     "type": "text",
+     "sample_lines": [
+      "[<N> ns] [DEBUG ] [<PATH> : <N> : hha_core ] --------------HHA_0 alloc rsc num=<N>--------------",
+      "[<N> ns] [DEBUG ] [<PATH> : <N> : recvChiFlit ] <N> <<N> > : [TOP RXREQ(SNP)] port_0, subPort_0, [detail: task=<N>, <REQ, srcid:<HEX>, Globa",
+      "[<N> ns] [DEBUG ] [<PATH> : <N> : recvChiFlit ] <N> <<N> > : [TOP RXREQ] port_0, subPort_0, rx req ptr = <HEX> [detail: task=<N>, <REQ, srci"
+     ]
+    }
+   ],
+   "hbmc_tail": [
+    {
+     "type": "text",
+     "sample_lines": [
+      "RANK0 bg11 read : <N> | write : <N> |",
+      "Ptc_schedule period_bgbal : <N>",
+      "-------------------- Row Conflict Precharge Count (Counter) ---------------------------",
+      "Bank0 RowConfPre : <N> | Bank1 RowConfPre : <N> | Bank2 RowConfPre : <N> | Bank3 RowConfPre : <N> |",
+      "Bank4 RowConfPre : <N> | Bank5 RowConfPre : <N> | Bank6 RowConfPre : <N> | Bank7 RowConfPre : <N> |",
+      "Bank8 RowConfPre : <N> | Bank9 RowConfPre : <N> | Bank10 RowConfPre : <N> | Bank11 RowConfPre : <N> |",
+      "Bank12 RowConfPre : <N> | Bank13 RowConfPre : <N> | Bank14 RowConfPre : <N> | Bank15 RowConfPre : <N> |",
+      "Bank16 RowConfPre : <N> | Bank17 RowConfPre : <N> | Bank18 RowConfPre : <N> | Bank19 RowConfPre : <N> |",
+      "Bank20 RowConfPre : <N> | Bank21 RowConfPre : <N> | Bank22 RowConfPre : <N> | Bank23 RowConfPre : <N> |",
+      "Bank24 RowConfPre : <N> | Bank25 RowConfPre : <N> | Bank26 RowConfPre : <N> | Bank27 RowConfPre : <N> |",
+      "Bank28 RowConfPre : <N> | Bank29 RowConfPre : <N> | Bank30 RowConfPre : <N> | Bank31 RowConfPre : <N> |",
+      "Bank32 RowConfPre : <N> | Bank33 RowConfPre : <N> | Bank34 RowConfPre : <N> | Bank35 RowConfPre : <N> |",
+      "Bank36 RowConfPre : <N> | Bank37 RowConfPre : <N> | Bank38 RowConfPre : <N> | Bank39 RowConfPre : <N> |",
+      "Bank40 RowConfPre : <N> | Bank41 RowConfPre : <N> | Bank42 RowConfPre : <N> | Bank43 RowConfPre : <N> |",
+      "Bank44 RowConfPre : <N> | Bank45 RowConfPre : <N> | Bank46 RowConfPre : <N> | Bank47 RowConfPre : <N> |"
+     ]
+    }
+   ],
+   "hbmc": [
+    {
+     "type": "text",
+     "sample_lines": [
+      "[<N> ns] [INFO ] ======================================== START ========================================",
+      "-------------------- Base Message -----------------------------------------------------",
+      "hbm3 12800Mbps, x32, DMC Data Width: <N>, CKR: <N>"
+     ]
+    }
+   ],
+   "l2_tail": [
+    {
+     "type": "text",
+     "sample_lines": [
+      "Current Time:<N>",
+      "Total Rx ha snp cnt: <N>",
+      "Total Rx ha dat cnt: <N>",
+      "Total Rx noc dat cnt: <N>",
+      "Total Tx ha dat cnt: <N>",
+      "Total Tx ha dat nocredit cnt: <N>",
+      "Total Tx ha dat buf full cnt: <N>",
+      "Total Tx ha dat(bypass) cnt: <N>",
+      "Total Tx ha dat(bypass) nocredit cnt: <N>",
+      "Total Tx ha dat(bypass) buf full cnt: <N>",
+      "Total Tx noc dat cnt: <N>",
+      "Total Tx noc dat nocredit cnt: <N>",
+      "Total Tx noc dat buf full cnt: <N>",
+      "Total Tx ha rdrsp cnt: <N>",
+      "Total Tx ha rdrsp nocredit cnt: <N>"
+     ]
+    }
+   ],
+   "l2": [
+    {
+     "type": "text",
+     "sample_lines": [
+      "[<N> ns] [INFO ]",
+      "Current Time:<N>",
+      "Total Rx ha snp cnt: <N>"
+     ]
+    }
+   ],
+   "ring_debug": [
+    {
+     "type": "text",
+     "sample_lines": [
+      "[<N> ns] [DEBUG ] [<PATH> : <N> : work_phase ] Time : <N> ManyRing_0_0_0_0Dat_sub0CS16_highWay sendFlit to direction:<N>, PayLoadInfo: \"flit",
+      "[<N> ns] [DEBUG ] [<PATH> : <N> : work_phase ] Time : <N> ManyRing_0_0_0_0Dat_sub0CS17_highWay sendFlit to direction:<N>, PayLoadInfo: \"flit",
+      "[<N> ns] [DEBUG ] [<PATH> : <N> : work_phase ] Time : <N> ManyRing_0_0_0_0Dat_sub0CS18_highWay sendFlit to direction:<N>, PayLoadInfo: \"flit"
+     ]
+    }
+   ],
+   "sllc_tail": [
+    {
+     "type": "text",
+     "sample_lines": [
+      "[<N> ns] [INFO ] [LP FSM init] core=<N> is_d2d=<N> lpModeEn=<N>",
+      "[<N> ns] [INFO ] [LP FSM init] state_num=<N> util_method=<N> stat_window=<N>",
+      "[<N> ns] [INFO ] [LP FSM init] laneNum=<N> (per-port FSM)",
+      "[<N> ns] [INFO ] [LP FSM init] port=<N> currState=S0 nextState=S0 inTransition=false",
+      "[<N> ns] [INFO ] [LP FSM init] thres_up=[] thres_dn=[]",
+      "[<N> ns] [INFO ] [LP FSM init] cycle_up=[] cycle_dn=[]",
+      "[<N> ns] [INFO ] [LP FSM init] trans_time=[]",
+      "[<N> ns] [INFO ] [LP FSM init] lane[<N>] enabled[port0]=<N> enabled[port1]=<N>"
+     ]
+    }
+   ],
+   "sllc": [
+    {
+     "type": "text",
+     "sample_lines": [
+      "[<N> ns] [INFO ] [LP FSM init] core=<N> is_d2d=<N> lpModeEn=<N>",
+      "[<N> ns] [INFO ] [LP FSM init] state_num=<N> util_method=<N> stat_window=<N>",
+      "[<N> ns] [INFO ] [LP FSM init] laneNum=<N> (per-port FSM)"
+     ]
+    },
+    {
+     "type": "text",
+     "sample_lines": [
+      "[<N> ns] [INFO ] ------------------------------OutputPMU---------------------------",
+      "[<N> ns] [INFO ] ---- Bandwidth & Cycle Rate & Buffer Rate---- Port <N>---- Port <N>----",
+      "[<N> ns] [INFO ] [Port:<N>] Period IN REQ BW: <N> GBps REQ Flit: <N>"
+     ]
+    }
+   ]
+  },
+  "ha_from_cache": true
+ },
+ "routing_channel_check": {
+  "total": 92790,
+  "matched": 92790,
+  "mismatched": 0,
+  "mismatches": [],
+  "sample": [
+   {
+    "addr": "0x15000000",
+    "moon_ch": "REQ",
+    "esl_ch": [
+     "REQ"
+    ],
+    "match": true
+   },
+   {
+    "addr": "0x15400000",
+    "moon_ch": "REQ",
+    "esl_ch": [
+     "REQ"
+    ],
+    "match": true
+   },
+   {
+    "addr": "0x15800000",
+    "moon_ch": "REQ",
+    "esl_ch": [
+     "REQ"
+    ],
+    "match": true
+   },
+   {
+    "addr": "0x2100000",
+    "moon_ch": "REQ",
+    "esl_ch": [
+     "REQ"
+    ],
+    "match": true
+   },
+   {
+    "addr": "0x2103ec0",
+    "moon_ch": "REQ",
+    "esl_ch": [
+     "REQ"
+    ],
+    "match": true
+   },
+   {
+    "addr": "0x2103f00",
+    "moon_ch": "REQ",
+    "esl_ch": [
+     "REQ"
+    ],
+    "match": true
+   },
+   {
+    "addr": "0x2103f40",
+    "moon_ch": "REQ",
+    "esl_ch": [
+     "REQ"
+    ],
+    "match": true
+   },
+   {
+    "addr": "0x2103f80",
+    "moon_ch": "REQ",
+    "esl_ch": [
+     "REQ"
+    ],
+    "match": true
+   },
+   {
+    "addr": "0x2104000",
+    "moon_ch": "REQ",
+    "esl_ch": [
+     "REQ"
+    ],
+    "match": true
+   },
+   {
+    "addr": "0x2107ec0",
+    "moon_ch": "REQ",
+    "esl_ch": [
+     "REQ"
+    ],
+    "match": true
+   },
+   {
+    "addr": "0x2107f00",
+    "moon_ch": "REQ",
+    "esl_ch": [
+     "REQ"
+    ],
+    "match": true
+   },
+   {
+    "addr": "0x2107f40",
+    "moon_ch": "REQ",
+    "esl_ch": [
+     "REQ"
+    ],
+    "match": true
+   },
+   {
+    "addr": "0x2107f80",
+    "moon_ch": "REQ",
+    "esl_ch": [
+     "REQ"
+    ],
+    "match": true
+   },
+   {
+    "addr": "0x2108000",
+    "moon_ch": "REQ",
+    "esl_ch": [
+     "REQ"
+    ],
+    "match": true
+   },
+   {
+    "addr": "0x210bec0",
+    "moon_ch": "REQ",
+    "esl_ch": [
+     "REQ"
+    ],
+    "match": true
+   },
+   {
+    "addr": "0x210bf00",
+    "moon_ch": "REQ",
+    "esl_ch": [
+     "REQ"
+    ],
+    "match": true
+   },
+   {
+    "addr": "0x210bf40",
+    "moon_ch": "REQ",
+    "esl_ch": [
+     "REQ"
+    ],
+    "match": true
+   },
+   {
+    "addr": "0x210bf80",
+    "moon_ch": "REQ",
+    "esl_ch": [
+     "REQ"
+    ],
+    "match": true
+   },
+   {
+    "addr": "0x210c000",
+    "moon_ch": "REQ",
+    "esl_ch": [
+     "REQ"
+    ],
+    "match": true
+   },
+   {
+    "addr": "0x210fec0",
+    "moon_ch": "REQ",
+    "esl_ch": [
+     "REQ"
+    ],
+    "match": true
+   }
+  ],
+  "note": "reused_from_cache"
+ },
+ "counter_pair": {
+  "moon_ring_hops": 89242731,
+  "esl_ring_hops": 0,
+  "esl_ring_inject": 0,
+  "esl_ring_eject": 0,
+  "esl_ring_ejt_fail": 0,
+  "moon_ha_reads": 1060298,
+  "esl_ha_req_logs": 1062069,
+  "esl_ha_req_plain_logs": 531006,
+  "esl_ha_req_snp_logs": 531063,
+  "esl_ha_rsp_logs": 5404293,
+  "esl_ha_retry_logs": 3238092,
+  "moon_l2_hit": 922832,
+  "moon_l2_miss": 138666,
+  "esl_l2_hit": 10904,
+  "esl_l2_miss": 0,
+  "moon_hbm_rd": 92197,
+  "esl_dram_cmds": {
+   "READ": 92201
+  }
+ },
+ "slowest_samples": [],
+ "routing": {}
+}

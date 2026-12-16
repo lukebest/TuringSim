@@ -27,6 +27,7 @@ void TlmPortAdapter::evaluate(Cycle) {
             port_.send(std::move(q.front().txn));
             q.pop_front();
             pending_--;
+            if (onSend_) onSend_(static_cast<Channel>(ch), sub, now);
         }
     }
 }

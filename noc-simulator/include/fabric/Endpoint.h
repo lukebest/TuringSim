@@ -63,12 +63,33 @@ class CycleEndpoint : public Endpoint, public Clocked {
 // deal with credits or clock edges.
 class TlmPortAdapter : public Clocked {
   public:
+    // Called after a queued transaction leaves the adapter (port_.send accepted it).
+    // Lets a TLM node wake up when back-pressure in front of the port drains.
+    using SendCb = std::function<void(Channel, int, Tick)>;
+
     TlmPortAdapter(SimKernel &k, NocPort &p) : kernel_(k), port_(p) {
         k.addClocked(p.info().nocDomain, this);
     }
     // Queue a transaction for injection at or after time `when`.
     void submit(TxnPtr txn, Tick when);
+    void setOnSend(SendCb cb) { onSend_ = std::move(cb); }
     std::size_t pending() const { return pending_; }
+    std::size_t pending(Channel ch) const {
+        std::size_t total = 0;
+        const auto &subs = perChannel_[idx(ch)];
+        for (const auto &q : subs) total += q.size();
+        return total;
+    }
+    std::size_t effectivePending(Channel ch, Tick now) const {
+        std::size_t total = 0;
+        const auto &subs = perChannel_[idx(ch)];
+        for (int sub = 0; sub < TxStage::kMaxSub; ++sub) {
+            const auto &q = subs[sub];
+            total += q.size();
+            if (!q.empty() && q.front().when <= now && port_.canSend(ch, sub)) --total;
+        }
+        return total;
+    }
     NocPort &port() { return port_; }
 
     void evaluate(Cycle) override;
@@ -80,6 +101,7 @@ class TlmPortAdapter : public Clocked {
     };
     SimKernel &kernel_;
     NocPort &port_;
+    SendCb onSend_;
     // One FIFO per (channel, sub) so a blocked channel never stalls another.
     std::size_t pending_ = 0;
     std::array<std::array<std::deque<Item>, TxStage::kMaxSub>, kChannelCount> perChannel_;

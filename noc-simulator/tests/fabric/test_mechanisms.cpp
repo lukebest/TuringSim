@@ -360,14 +360,19 @@ TEST(mech_special_routing_and_special_route) {
 }
 
 TEST(mech_vdetour_pg_partner) {
-    // On dv200_12top/system.cfg, die0 D2D 0x00 is PG, so its partner 0x01 (ring 12)
-    // triggers PG V-detour (~22% ha2ha WRR) onto adjacent ring 14 (0x04/0x05) via H-ring 8/9.
+    // On dv200_12top/system.cfg, die0 D2D 0x00 is PG, so both NIs on PG ring 12 (0x00, 0x01)
+    // remain enabled via 2x2 NIXbar (left_port_en=[true, true]) and trigger PG V-detour
+    // (`hasPgPartner`) onto adjacent ring 14 via H8/H9, with 1:2 distinct-live-SLLC V-ring
+    // weighting (33.3% on PG ring 12, 66.7% on twin ring 13 0x02/0x03):
+    // - ha2ha (pct=22): no sameVgroup gate -> 34 flits on PG ring 12 -> floor(34*22/100) = 7 detoured flits.
+    // - ha2top (pct=44): gated on sameVgroup (peer V-ring 26/27 right half matches Group B top11, not Group A top8).
     auto topo = ring::MultiDieTopology::load(ft::dataDir() + "/dv200_12top/system.cfg");
     CHECK(topo->detour.enabled[0]);
     CHECK_EQ(topo->detour.ha2haPct[0], 22);
+    CHECK_EQ(topo->detour.ha2topPct[0], 44);
     CHECK_EQ(topo->detour.vringDetour3dioMap.at(0x101u), 0x103u);
 
-    auto runDetour = [&](bool enableDetour) {
+    auto runDetour = [&](bool enableDetour, int dstDie, std::uint32_t preferDstPort) {
         ring::Mechanisms m = ring::Mechanisms::none();
         m.detour = enableDetour;
         ring::MultiRingFabric fab(topo, m);
@@ -380,30 +385,30 @@ TEST(mech_vdetour_pg_partner) {
             void onReceive(TxnPtr, Tick) override { got++; }
             bool busy() const override { return pendingSends() > 0; }
         };
-        // Find an HA on die0 ring 12 (same ring as PG D2D 0x00 / live partner 0x01)
-        // and an HA on die7 ring 27 (same ring as D2D 0x1f paired with die0 0x01).
         NocPort *srcPort = nullptr;
         NocPort *dstPort = nullptr;
         const ring::MultiRing &bmr = *topo->die(0).mr;
-        std::vector<NocPort *> d0HAs, d7HAs;
         for (NocPort *p : fab.portsWithRole(Role::Memory)) {
+            if (p->info().id.die != 0) continue;
             const auto *d = bmr.device(p->info().id.port);
-            if (!d || d->legs.empty()) continue;
-            const int r = d->legs[0][0].ring;
-            if (p->info().id.die == 0 && r == 12) d0HAs.push_back(p);
-            if (p->info().id.die == 7 && r == 26) d7HAs.push_back(p);
+            if (d && !d->legs.empty() && d->legs[0][0].ring == 12) {
+                srcPort = p;
+                break;
+            }
         }
-        // Pick a (src, dst) pair whose Hash gateway hits cands[0] = D2D 0x01 (PG partner 0x00).
-        for (NocPort *s : d0HAs) {
-            for (NocPort *d : d7HAs) {
-                const std::uint32_t h = d->info().id.port * 3u + 7u * 5u + s->info().id.port * 7u;
-                if (h % 3u == 0u) {
-                    srcPort = s;
-                    dstPort = d;
+        for (NocPort *p : fab.ports()) {
+            if (p->info().id.die != dstDie) continue;
+            if (preferDstPort != 0 && p->info().id.port == preferDstPort) {
+                dstPort = p;
+                break;
+            }
+            if (preferDstPort == 0 && p->info().role == Role::Memory) {
+                const auto *d = topo->die(dstDie).mr->device(p->info().id.port);
+                if (d && !d->legs.empty() && d->legs[0][0].ring == 26) {
+                    dstPort = p;
                     break;
                 }
             }
-            if (srcPort) break;
         }
         CHECK(srcPort && dstPort);
         auto &sender = nodes.add<Probe>("sender");
@@ -426,9 +431,81 @@ TEST(mech_vdetour_pg_partner) {
         return st;
     };
 
-    Stats on = runDetour(true);
-    Stats off = runDetour(false);
-    // 100 ha2ha REQ flits with pct=22 -> exactly 22 detoured flits on die0!
-    CHECK_EQ(on.get("die0_DetourFlits"), 22.0);
+    Stats on = runDetour(true, 7, 0);
+    Stats off = runDetour(false, 7, 0);
+    // 100 ha2ha REQ flits with 1:2 V-ring weighting -> 34 on PG ring 12 (pct=22) -> 7 detoured flits on die0.
+    CHECK_EQ(on.get("die0_DetourFlits"), 7.0);
     CHECK_EQ(off.get("die0_DetourFlits"), 0.0);
+
+    // ha2top sameVgroup gating: peer V-ring 26/27 is in the right Vgroup (20..27).
+    // top11 COC_IO 0x50 hits peer 3DIO on V-ring 26/27 (same Vgroup) -> 34 on PG ring 12 * pct=44 -> 14 detoured flits;
+    // top8 COC_IO 0x50 hits peer 3DIO on V-ring 12/13 (opposite Vgroup) -> 0 detoured flits.
+    Stats topSame = runDetour(true, 11, 0x50u);
+    Stats topOpp = runDetour(true, 8, 0x50u);
+    CHECK_EQ(topSame.get("die0_DetourFlits"), 14.0);
+    CHECK_EQ(topOpp.get("die0_DetourFlits"), 0.0);
+}
+
+TEST(d2d_nixbar_balances_pg_and_twin_rings) {
+    auto topo = ring::MultiDieTopology::load(ft::dataDir() + "/dv200_12top/system.cfg");
+    ring::Mechanisms m = ring::Mechanisms::none();
+    ring::MultiRingFabric fab(topo, m);
+    SimKernel k;
+    fab.elaborate(k);
+    endpoints::NodeSet nodes(fab);
+    struct Probe : TlmEndpoint {
+        using TlmEndpoint::TlmEndpoint;
+        std::size_t got = 0;
+        void onReceive(TxnPtr, Tick) override { got++; }
+        bool busy() const override { return pendingSends() > 0; }
+    };
+
+    // Upper-half HA 0x230 on die 0 (rings 20/21, CS 1) sending CompData to die 8 COC_IO 0x50
+    // (whose local 3DIO 0x100/0x101 sits on die 7 H0/V13 -> cross-half via die0 r20/21 <-> die7 r18/19).
+    NocPort *srcPort = fab.die(0).bridge(0x230u);
+    NocPort *dstPort = fab.ioGateway({8, 0x50u}) ? fab.ioGateway({8, 0x50u})->ioPort() : nullptr;
+    CHECK(srcPort && dstPort);
+
+    ring::Bridge *b10 = fab.die(0).bridge(0x10u);
+    ring::Bridge *b11 = fab.die(0).bridge(0x11u);
+    ring::Bridge *b12 = fab.die(0).bridge(0x12u);
+    ring::Bridge *b13 = fab.die(0).bridge(0x13u);
+    CHECK(b10 && b11 && b12 && b13);
+    CHECK(!fab.die(0).isDisabledD2d(20, 0));
+    CHECK(b10->gateway() == b11->gateway());
+    CHECK_EQ(b10->xbarGateways().size(), std::size_t(1));
+    CHECK_EQ(b12->xbarGateways().size(), std::size_t(2));
+    CHECK_EQ(b13->xbarGateways().size(), std::size_t(2));
+
+    auto &sender = nodes.add<Probe>("sender");
+    auto &rcvr = nodes.add<Probe>("rcvr");
+    nodes.bind(sender, *srcPort);
+    nodes.bind(rcvr, *dstPort);
+    nodes.finalize(k);
+
+    const int N = 100;
+    for (int i = 0; i < N; i++) {
+        auto t = endpoints::makeTxn(Channel::DAT, endpoints::CompData, srcPort->info().id, dstPort->info().id,
+                                    static_cast<std::uint64_t>(i + 1), 64);
+        t->subChannel = static_cast<std::uint8_t>(i % 2);
+        sender.submit(std::move(t), nsToTicks(i * 5.0));
+    }
+    k.runUntil([&] { return !nodes.busy() && fab.quiescent(); }, nsToTicks(2e5));
+    CHECK(!nodes.busy() && fab.quiescent());
+    CHECK_EQ(rcvr.got, static_cast<std::size_t>(N));
+
+    Stats st;
+    fab.collectStats(st);
+    CHECK_EQ(st.get("leakedFlits"), 0.0);
+
+    // Without NIXbar, HA 0x230 at CS 1 only hit r21 0x12 (sllc18) and r20 0x11 (sllc17), starving
+    // sllc19 (0x13) and PG NI 0x10. With 2x2 NIXbar + 1:2 distinct-live-SLLC V-ring weighting,
+    // PG ring 20 sends 34 txns via live NI 0x10 (sllc17) and twin ring 21 splits 66 txns 33/33
+    // across sllc18 and sllc19.
+    CHECK(b10->txnsForwarded > 0);
+    CHECK_EQ(b11->gateway()->txnsSent, std::uint64_t(34));
+    // The twin ring's 66 txns alternate over its two NIs; the split depends on the shared
+    // WRR phase, so only the pair total is exact.
+    CHECK_EQ(b12->gateway()->txnsSent + b13->gateway()->txnsSent, std::uint64_t(66));
+    CHECK(b12->gateway()->txnsSent >= 30 && b13->gateway()->txnsSent >= 30);
 }

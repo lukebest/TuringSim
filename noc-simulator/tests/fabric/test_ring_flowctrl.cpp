@@ -1,129 +1,32 @@
-// Unit & integration tests for the six-step adaptive ring NI flow controller
-// (docs/external_impl/13_ring_ni_flow_control.md §14.1-§14.3).
+// Tests for ported ESL ring flow control (TRingConfig, workFc/xferFc, etagFc),
+// TNetworkInterfaceXbar (crossbar/pipe & LP gating), and TSrcfcPcb.
+#include "graphs/ring/esl_compat/prelude.h"
 #include "endpoints/Endpoints.h"
 #include "graphs/ring/MultiRingFabric.h"
-#include "graphs/ring/RingNet.h"
-#include "graphs/ring/policies/FlowCtrl.h"
+#include "graphs/ring/esl/TCrossStation.h"
+#include "graphs/ring/esl/TMultiRing.h"
+#include "graphs/ring/esl/TNetwork.h"
+#include "graphs/ring/esl/TNetworkInterface.h"
+#include "graphs/ring/esl/TNetworkInterfaceBase.h"
+#include "graphs/ring/esl/TNetworkInterfaceXbar.h"
+#include "graphs/ring/esl/TRing.h"
+#include "graphs/ring/esl/TRingConfig.h"
+#include "graphs/ring/esl/TSrcfcPcb.h"
 #include "graphs/ring/policies/Mechanisms.h"
 #include "test_main.h"
 #include "test_paths.h"
-#include <cmath>
 #include <filesystem>
 #include <fstream>
-#include <map>
+#include <random>
 #include <sstream>
 
 namespace fs = std::filesystem;
 
 namespace {
 
-constexpr int kSpecTable[8][15] = {
-    {-3, -3, -3, -2, -2, -1, -1, -1, 1, 1, 2, 2, 3, 3, 3},
-    {1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 3, 3},
-    {1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3},
-    {1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3},
-    {1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3},
-    {1, 1, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3},
-    {1, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3},
-    {2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3},
-};
-
-std::string commonFcLines() {
-    std::ostringstream os;
-    for (int r = 0; r < 8; r++) {
-        os << "flowCtrlLevelTableRow " << r;
-        for (int c = 0; c < 15; c++) os << ' ' << kSpecTable[r][c];
-        os << "\n";
-    }
-    os << "flowCtrlEgrCreditRateHighWater_For_ALLCS 36\n"
-          "flowCtrlEgrCreditRateLowWater_For_ALLCS 36\n"
-          "flowCtrlIngCreditRateHighWater_For_ALLCS 36\n"
-          "flowCtrlIngCreditRateLowWater_For_ALLCS 36\n"
-          "flowCtrlPunishMulL1 112\nflowCtrlPunishMulL2 96\nflowCtrlPunishMulL3 64\n"
-          "flowCtrlPunishSubL1 -2\nflowCtrlPunishSubL2 -4\nflowCtrlPunishSubL3 -8\n"
-          "flowCtrlRewardAddLoL1 8\nflowCtrlRewardAddLoL2 16\nflowCtrlRewardAddLoL3 32\n"
-          "flowCtrlRewardAddHiL1 2\nflowCtrlRewardAddHiL2 4\nflowCtrlRewardAddHiL3 8\n"
-          "flowCtrlOwnUseTotalFailRate false\n"
-          "flowCtrlSteadyEn false\n";
-    return os.str();
-}
-
-std::string reqFcLines(bool en, int window = 64, int timeoutLine = 128, int spread = 8, double cap = 8.0) {
-    std::ostringstream os;
-    os << "flowCtrl_En " << (en ? "true" : "false") << "\n"
-       << "flowCtrl_For_ALLCS true\n"
-       << "flowCtrlRate_For_ALLCS 49\n"
-       << "flowCtrlWindow_For_ALLCS " << window << "\n"
-       << "flowCtrlTimeoutLine_For_ALLCS " << timeoutLine << "\n"
-       << "flowCtrlLevel 8 16 24 32 40 48 56\n"
-       << "flowCtrlSpreadCnt " << spread << "\n"
-       << "flowCtrlUseNoFlowctlFailRate true\n"
-       << "flowCtrlSharedBucket true\n"
-       << "flowCtrlTokenBucketCap " << cap << "\n"
-       << "flowCtrlEgrCreditRateMax_For_ALLCS 128\n"
-       << "flowCtrlEgrCreditRateMin_For_ALLCS 72\n"
-       << "flowCtrlIngCreditRateMax_For_ALLCS 128\n"
-       << "flowCtrlIngCreditRateMin_For_ALLCS 72\n"
-       << "flowCtrlMerge_For_ALLCS true\n"
-       << "flowCtrlMergeRate_For_ALLCS 49\n"
-       << "flowCtrlMergeWindow_For_ALLCS " << window << "\n"
-       << "flowCtrlMergeTimeoutLine_For_ALLCS " << timeoutLine << "\n"
-       << "flowCtrlMergeLevel 8 16 24 32 40 48 56\n";
-    return os.str();
-}
-
-ring::RingParams makeSpecRingParams(int csNum = 21, bool fcEn = true, int window = 64, int timeoutLine = 128,
-                                    int spread = 8, double cap = 8.0) {
-    ring::RingParams rp;
-    rp.csNum = csNum;
-    rp.topology = ring::Topology::FullRing;
-    rp.nodeIds.resize(csNum);
-    rp.posOf.resize(csNum);
-    rp.linkLatency.assign(csNum, {{1, 1}});
-    rp.weight.assign(csNum, std::vector<int>(csNum, 1000000));
-    rp.neighbourPort.assign(csNum, {});
-    rp.uturnCs.assign(csNum, false);
-    rp.specialRouteDir.assign(csNum, {});
-    for (int i = 0; i < csNum; i++) {
-        rp.nodeIds[i] = i;
-        rp.posOf[i] = i;
-        rp.weight[i][i] = 0;
-        const int nxt = (i + 1) % csNum;
-        rp.weight[i][nxt] = rp.weight[nxt][i] = 1;
-        rp.neighbourPort[i][nxt] = ring::CW;
-        rp.neighbourPort[nxt][i] = ring::CC;
-    }
-    rp.fc.en = fcEn;
-    rp.fc.forAllCs = true;
-    rp.fc.window = window;
-    rp.fc.timeoutLine = timeoutLine;
-    rp.fc.levels = {8, 16, 24, 32, 40, 48, 56};
-    rp.fc.spreadCnt = spread;
-    rp.fc.useNoFlowctlFailRate = true;
-    rp.fc.ownUseTotalFailRate = false;
-    rp.fc.sharedBucket = true;
-    rp.fc.tokenBucketCap = cap;
-    rp.fc.steadyEn = false;
-    rp.fc.egrCreditRateMax = rp.fc.ingCreditRateMax = 128;
-    rp.fc.egrCreditRateMin = rp.fc.ingCreditRateMin = 72;
-    rp.fc.egrCreditRateHighWater = rp.fc.egrCreditRateLowWater = 36;
-    rp.fc.ingCreditRateHighWater = rp.fc.ingCreditRateLowWater = 36;
-    rp.fc.punishMul = {{112, 96, 64}};
-    rp.fc.punishSub = {{-2, -4, -8}};
-    rp.fc.rewardLo = {{8, 16, 32}};
-    rp.fc.rewardHi = {{2, 4, 8}};
-    rp.fc.mergeForAllCs = true;
-    rp.fc.mergeLevels = {8, 16, 24, 32, 40, 48, 56};
-    rp.fc.levelTable.assign(8, std::vector<int>(15, 0));
-    for (int r = 0; r < 8; r++)
-        for (int c = 0; c < 15; c++) rp.fc.levelTable[r][c] = kSpecTable[r][c];
-    rp.finalize();
-    return rp;
-}
-
-fs::path writeSyntheticRing(const std::string &tag, int csNum, const std::string &commonExtra,
-                            const std::string &reqExtra, bool addDevices = true) {
-    fs::path dir = fs::temp_directory_path() / ("noc_ring_fc_" + tag);
+fs::path writeSyntheticRing(const std::string &tag, int csNum, const std::string &reqExtra,
+                            const std::string &mechanismsLine) {
+    fs::path dir = fs::temp_directory_path() / ("noc_esl_fc_" + tag);
     fs::remove_all(dir);
     fs::create_directories(dir / "ring_cfg");
 
@@ -132,10 +35,10 @@ fs::path writeSyntheticRing(const std::string &tag, int csNum, const std::string
     for (int i = 0; i < csNum; i++) f0 << ' ' << i;
     f0 << "\nTopology FullRing\n";
     for (int i = 0; i < csNum; i++)
-        f0 << "Link (CS " << i << " 1) (CS " << ((i + 1) % csNum) << " 0) 1\n";
+        f0 << "Link (CS " << i << " 1) (CS " << ((i + 1) % csNum) << " 0) 1 0\n";
     f0.close();
 
-    std::ofstream(dir / "ring_cfg" / "Network_parameter_common.csv") << commonExtra;
+    std::ofstream(dir / "ring_cfg" / "Network_parameter_common.csv") << "";
     std::ofstream(dir / "ring_cfg" / "Network_parameter0.csv_Req") << reqExtra;
 
     std::ofstream(dir / "ring_cfg" / "port_dev.toml")
@@ -145,67 +48,26 @@ fs::path writeSyntheticRing(const std::string &tag, int csNum, const std::string
 
     std::ofstream m(dir / "ring_cfg" / "manyring.csv");
     m << "sub_channel_cnt req 1 rsp 1 snp 1 dat 1\nring_cnt 1\nHring_cnt 1\n";
-    if (addDevices) {
-        for (int i = 0; i < csNum; i++) {
-            const std::string kind = (i == csNum - 1) ? "HA" : "AIC";
-            const unsigned port = (i == csNum - 1) ? 0x200u : static_cast<unsigned>(i);
-            m << "ConnectDev " << kind << " 0x" << std::hex << port << std::dec;
-            for (int c = 0; c < 4; c++) m << " 0 " << i << " UP";
-            m << " port_dev.toml\n";
-        }
+    for (int i = 0; i < csNum; i++) {
+        const std::string kind = (i == csNum - 1) ? "HA" : "AIC";
+        const unsigned port = (i == csNum - 1) ? 0x200u : static_cast<unsigned>(i);
+        m << "ConnectDev " << kind << " 0x" << std::hex << port << std::dec;
+        for (int c = 0; c < 4; c++) m << " 0 " << i << " UP";
+        m << " port_dev.toml\n";
     }
     m.close();
 
     std::ofstream s(dir / "system.cfg");
-    s << "die 0 tiny ring_cfg/manyring.csv 1.0 64 any\nrole AIC requester\nrole HA memory\n";
+    s << "die 0 tiny ring_cfg/manyring.csv 1.0 64 any\n"
+      << "role AIC requester\nrole HA memory\n";
+    if (!mechanismsLine.empty()) s << "mechanisms " << mechanismsLine << "\n";
     return dir;
 }
 
-struct SlowMem : endpoints::FixedLatencyMemory {
-    SlowMem(std::string n, double latNs, double gapNs)
-        : FixedLatencyMemory(std::move(n), latNs), gap_(gapNs) {}
-    bool canAccept(const fabric::Transaction &) override { return kernel_->now() >= nextOk_; }
-    void onReceive(fabric::TxnPtr t, fabric::Tick now) override {
-        nextOk_ = now + fabric::nsToTicks(gap_);
-        FixedLatencyMemory::onReceive(std::move(t), now);
-    }
-    double gap_;
-    fabric::Tick nextOk_ = 0;
-};
-
 } // namespace
 
-TEST(ring_fc_config_parsing_and_validation) {
-    // 1. Shipped 12top top ring REQ config loads cleanly and is disabled by default.
-    const std::string topDir = std::string(FABRIC_TEST_DATA_DIR) + "/dv200/parameter_AI_top/ring_cfg/";
-    const ring::RingParams rp = ring::RingParams::load(
-        topDir + "Network_parameter_common.csv", topDir + "Network_parameter0.csv", "Req");
-    CHECK(!rp.fc.en);
-    CHECK(rp.fc.forAllCs);
-    CHECK_EQ(rp.fc.window, 64);
-    CHECK_EQ(rp.fc.timeoutLine, 128);
-    CHECK_EQ(rp.fc.spreadCnt, 8);
-    CHECK(rp.fc.useNoFlowctlFailRate);
-    CHECK(!rp.fc.ownUseTotalFailRate);
-    CHECK(rp.fc.sharedBucket);
-    CHECK(std::abs(rp.fc.tokenBucketCap - 8.0) < 1e-12);
-    CHECK(!rp.fc.steadyEn);
-    CHECK_EQ(rp.fc.egrCreditRateMax, 128);
-    CHECK_EQ(rp.fc.egrCreditRateMin, 72);
-    CHECK_EQ(rp.fc.ingCreditRateMax, 128);
-    CHECK_EQ(rp.fc.ingCreditRateMin, 72);
-    CHECK_EQ(rp.fc.egrCreditRateHighWater, 36);
-    CHECK_EQ(rp.fc.egrCreditRateLowWater, 36);
-    CHECK(rp.fc.mergeForAllCs);
-    CHECK_EQ(rp.fc.levels.size(), std::size_t(7));
-    CHECK_EQ(rp.fc.mergeLevels.size(), std::size_t(7));
-    CHECK_EQ(rp.fc.levelTable.size(), std::size_t(8));
-    for (int r = 0; r < 8; r++) {
-        CHECK_EQ(rp.fc.levelTable[r].size(), std::size_t(15));
-        for (int c = 0; c < 15; c++) CHECK_EQ(rp.fc.levelTable[r][c], kSpecTable[r][c]);
-    }
-
-    // 2. Mechanisms default-off gate: "all" must NOT enable niFlowCtrl.
+TEST(ring_fc_mechanisms_and_esl_config_parsing) {
+    // 1. Mechanisms default-off gate: "all" must NOT enable niFlowCtrl.
     ring::Mechanisms m;
     CHECK(!m.niFlowCtrl);
     m.apply("all");
@@ -219,415 +81,136 @@ TEST(ring_fc_config_parsing_and_validation) {
     m.apply("all");
     CHECK(!m.niFlowCtrl);
 
-    // 3. Validation errors (cnt_window==0, non-ascending thresholds, malformed table, min>max).
-    auto badLoad = [&](const std::string &tag, const std::string &commonExtra, const std::string &reqExtra) {
-        const fs::path d = writeSyntheticRing(tag, 4, commonExtra, reqExtra, false);
-        CHECK_THROWS(ring::RingParams::load((d / "ring_cfg/Network_parameter_common.csv").string(),
-                                            (d / "ring_cfg/Network_parameter0.csv").string(), "Req"));
-    };
-    badLoad("bad_win", "", "flowCtrlWindow_For_ALLCS 0\n");
-    badLoad("bad_lvl", "", "flowCtrlLevel 16 8\n");
-    badLoad("bad_tbl_cols", "flowCtrlLevelTableRow 0 1 2 3\n", "");
-    badLoad("bad_tbl_val", "flowCtrlLevelTableRow 0 4 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n", "");
-    badLoad("bad_tbl_rows", "flowCtrlLevelTableRow 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n", "");
-    badLoad("bad_minmax", "", "flowCtrlEgrCreditRateMin_For_ALLCS 128\nflowCtrlEgrCreditRateMax_For_ALLCS 64\n");
+    // 2. TRingConfig parses shipped DV200 top Req config cleanly.
+    const std::string topDir = ft::dataDir() + "/dv200/parameter_AI_top/";
+    chi_interface::TSocCfg soc;
+    double socTime = 0.0;
+    soc.m_pSocTime = &socTime;
+    soc.m_cfgPath = topDir;
+    soc.m_mechNiFlowCtrl = true;
+    totem_v2_chi_ring::TRingConfig cfg(topDir + "ring_cfg/Network_parameter0.csv", &soc, "Req");
+    CHECK(!cfg.m_flowCtrl_en);
+    CHECK_EQ(cfg.m_flowCtrlStaticRate, 72u);
+    CHECK_EQ(cfg.m_flowCtrlCredit, 4u);
+    CHECK_EQ(cfg.m_flowCtrlWindow, 64u);
+    CHECK_EQ(cfg.m_flowCtrlTimeOutLine, 128u);
+    CHECK_EQ(cfg.m_flowCtrlSpreadCnt, 8u);
+    CHECK_EQ(cfg.m_flowCtrlLevel.size(), std::size_t(7));
 
-    // 4. Deprecated static keys are accepted as no-op without throwing.
-    const fs::path dep = writeSyntheticRing("dep_static", 4, "",
-                                            "flowCtrl_En false\nflowCtrl_Static_Rate 72\n"
-                                            "flowCtrl_Credit 4\nflowCtrl_Static_CS 0x5 0\n",
-                                            false);
-    const auto depRp = ring::RingParams::load((dep / "ring_cfg/Network_parameter_common.csv").string(),
-                                              (dep / "ring_cfg/Network_parameter0.csv").string(), "Req");
-    CHECK(!depRp.fc.en);
+    // 3. etagFcEn + m_mechNiFlowCtrl override check on synthetic config.
+    const fs::path syn = writeSyntheticRing(
+        "cfg_parse", 4,
+        "flowCtrl_En true\nflowCtrlWindow 32\nflowCtrlTimeoutLine 64\nflowCtrlSpreadCnt 4\n"
+        "flowCtrlLevel 4 8 12 16\netagReserveCycle 8\netagFcEn true\netagFcWindow 16\netagFcLevel 2 4 6\n",
+        "");
+    chi_interface::TSocCfg socOff;
+    socOff.m_pSocTime = &socTime;
+    socOff.m_cfgPath = syn.string() + "/";
+    socOff.m_mechNiFlowCtrl = false;
+    socOff.m_mechEtag = false;
+    totem_v2_chi_ring::TRingConfig cfgOff((syn / "ring_cfg/Network_parameter0.csv").string(), &socOff, "Req");
+    CHECK(!cfgOff.m_flowCtrl_en);
+    CHECK(!cfgOff.m_etagFcEn);
+    CHECK_EQ(cfgOff.m_etagReserveCycle, 0u);
+
+    chi_interface::TSocCfg socOn;
+    socOn.m_pSocTime = &socTime;
+    socOn.m_cfgPath = syn.string() + "/";
+    socOn.m_mechNiFlowCtrl = true;
+    socOn.m_mechEtag = true;
+    totem_v2_chi_ring::TRingConfig cfgOn((syn / "ring_cfg/Network_parameter0.csv").string(), &socOn, "Req");
+    CHECK(cfgOn.m_flowCtrl_en);
+    CHECK(cfgOn.m_etagFcEn);
+    CHECK_EQ(cfgOn.m_etagFcWindow, 16u);
+    CHECK_EQ(cfgOn.m_etagFcLevel.size(), std::size_t(3));
 }
 
-TEST(ring_fc_window_phase_and_integer_mean) {
-    const ring::RingParams rp = makeSpecRingParams(21, true, 64, 128, 8, 8.0);
-    ring::NiFcState fc;
-    fc.configure(rp, 0, ring::UP, true);
-    CHECK(fc.enabled);
-    CHECK_EQ(fc.sampleCap, 2);
+TEST(ring_fc_esl_ni_work_xfer_and_gate) {
+    const std::string fcReq =
+        "flowCtrl_En true\n"
+        "flowCtrl_Static_Rate 64\n"
+        "flowCtrl_Credit 4\n"
+        "flowCtrl_Static_CS 0xff 0\n"
+        "flowCtrlLevel 4 8 12 16 20 24 28\n"
+        "flowCtrlWindow 16\n"
+        "flowCtrlTimeoutLine 32\n"
+        "flowCtrlSpreadCnt 4\n";
 
-    std::vector<int> timeoutCycles, sampleCycles;
-    std::size_t prevTotalSamples = 0;
-    std::uint64_t prevOld = 0;
-    for (int cyc = 1; cyc <= 200; cyc++) {
-        fc.onAttempt(ring::CC);
-        fc.onInjectFailed(ring::CC, false);
-        fc.onCycleStats({{0, 0}});
-        fc.work();
-        if (fc.timeout[ring::CC]) timeoutCycles.push_back(cyc);
-        if (fc.failNoFcOld[ring::CC] != prevOld) {
-            sampleCycles.push_back(cyc);
-            prevOld = fc.failNoFcOld[ring::CC];
-            prevTotalSamples++;
-        }
-        CHECK(fc.sampleFailNoFc[ring::CC].size() <= 2u);
-        fc.xfer();
-    }
-    // Timeouts at 64, 128, 192; samples at 65, 130, 195 (doc 13 §4.3, §14.1).
-    CHECK_EQ(timeoutCycles.size(), std::size_t(3));
-    CHECK_EQ(timeoutCycles[0], 64);
-    CHECK_EQ(timeoutCycles[1], 128);
-    CHECK_EQ(timeoutCycles[2], 192);
-    CHECK_EQ(sampleCycles.size(), std::size_t(3));
-    CHECK_EQ(sampleCycles[0], 65);
-    CHECK_EQ(sampleCycles[1], 130);
-    CHECK_EQ(sampleCycles[2], 195);
-    CHECK_EQ(prevTotalSamples, std::size_t(3));
-
-    // Integer floor average: two samples 8 and 9 -> average 8, not 8.5 (doc 13 §4.3, §14.1).
-    ring::NiFcState fc2;
-    fc2.configure(rp, 0, ring::UP, true);
-    for (int cyc = 1; cyc <= 130; cyc++) {
-        const bool fail = (cyc <= 8) || (cyc >= 66 && cyc <= 74); // 8 in [1..65], 9 in [66..130]
-        if (fail) {
-            fc2.onAttempt(ring::CC);
-            fc2.onInjectFailed(ring::CC, false);
-        }
-        fc2.onCycleStats({{0, 0}});
-        fc2.work();
-        fc2.xfer();
-    }
-    CHECK_EQ(fc2.sampleFailNoFc[ring::CC].size(), std::size_t(2));
-    CHECK_EQ(fc2.sampleFailNoFc[ring::CC][0], 8u);
-    CHECK_EQ(fc2.sampleFailNoFc[ring::CC][1], 9u);
-    CHECK_EQ(fc2.avgFailNoFc[ring::CC], 8u);
-}
-
-TEST(ring_fc_levels_table_and_calc) {
-    const std::vector<int> lvl = {8, 16, 24, 32, 40, 48, 56};
-    // Main level: >= (doc 13 §6.1, §14.1)
-    CHECK_EQ(ring::NiFcState::mapLevelGe(0, lvl), 0);
-    CHECK_EQ(ring::NiFcState::mapLevelGe(7, lvl), 0);
-    CHECK_EQ(ring::NiFcState::mapLevelGe(8, lvl), 1);
-    CHECK_EQ(ring::NiFcState::mapLevelGe(15, lvl), 1);
-    CHECK_EQ(ring::NiFcState::mapLevelGe(16, lvl), 2);
-    CHECK_EQ(ring::NiFcState::mapLevelGe(55, lvl), 6);
-    CHECK_EQ(ring::NiFcState::mapLevelGe(56, lvl), 7);
-    CHECK_EQ(ring::NiFcState::mapLevelGe(100, lvl), 7);
-
-    // Merge level: strict > (doc 13 §6.4, §14.1)
-    CHECK_EQ(ring::NiFcState::mapLevelGt(8, lvl), 0);
-    CHECK_EQ(ring::NiFcState::mapLevelGt(9, lvl), 1);
-    CHECK_EQ(ring::NiFcState::mapLevelGt(56, lvl), 6);
-    CHECK_EQ(ring::NiFcState::mapLevelGt(57, lvl), 7);
-
-    // Full 8x15 level table check (doc 13 §6.5, §14.1)
-    const ring::RingParams rp = makeSpecRingParams(21, true);
-    ring::NiFcState fc;
-    fc.configure(rp, 0, ring::UP, true);
-    for (int r = 0; r < 8; r++)
-        for (int c = 0; c < 15; c++) CHECK_EQ(fc.lookupLevelTable(r, c), kSpecTable[r][c]);
-
-    // Combined calc_fc = clamp(rcv_merge + rcv - own + 7, 0, 14) (doc 13 §6.3, §14.1)
-    auto checkCalc = [&](int rcvMerge, int rcv, int own, int expectCalc) {
-        ring::NiFcState s;
-        s.configure(rp, 0, ring::UP, true);
-        s.mergeTable[ring::UP][1] = rcvMerge;
-        s.fcTable[ring::CW][ring::UP][1] = rcv; // travel CW -> rcvFc[CC]
-        if (own > 0) {
-            const std::uint32_t fails = static_cast<std::uint32_t>(lvl[own - 1]);
-            s.sampleFailNoFc[ring::CC].push_back(fails);
-        }
-        s.timeoutCnt = {{63, 63}}; // trigger timeout on next work()
-        s.work();
-        CHECK_EQ(s.calcFc[ring::CC], expectCalc);
-    };
-    checkCalc(0, 0, 0, 7);
-    checkCalc(0, 7, 0, 14);
-    checkCalc(0, 0, 7, 0);
-    checkCalc(0, 7, 7, 7);
-    checkCalc(7, 7, 0, 14);
-}
-
-TEST(ring_fc_rate_adjust_and_token_bucket) {
-    const ring::RingParams rp = makeSpecRingParams(21, true, 64, 128, 8, 8.0);
-    ring::NiFcState fc;
-    fc.configure(rp, 0, ring::UP, true);
-
-    // Initial full bucket = 8.0, rate = 1.0/1.0 (doc 13 §9.1, §14.1)
-    CHECK(std::abs(fc.token[ring::CC] - 8.0) < 1e-12);
-    CHECK(std::abs(fc.token[ring::CW] - 8.0) < 1e-12);
-    CHECK(std::abs(fc.creditRate[ring::CC] - 1.0) < 1e-12);
-    CHECK(std::abs(fc.creditRate[ring::CW] - 1.0) < 1e-12);
-
-    // 1. First timeout (cycle 64, no samples, shared): 0.5/0.5, total 1.0 (doc 13 §8.4)
-    for (int cyc = 1; cyc <= 64; cyc++) {
-        fc.work();
-        fc.xfer();
-    }
-    CHECK(std::abs(fc.creditRate[ring::CC] - 0.5) < 1e-12);
-    CHECK(std::abs(fc.creditRate[ring::CW] - 0.5) < 1e-12);
-    CHECK(std::abs(fc.token[ring::CC] - 8.0) < 1e-12);
-
-    // 2. Strong punish (rate 0.5, rcv_merge=0, rcv=7, own=0 -> fc_level=3 -> 0.25 -> clamped 0.28125; doc 13 §8.5)
-    fc.fcTable[ring::CW][ring::UP][1] = 7;
-    fc.timeoutCnt = {{63, 63}};
-    fc.work();
-    fc.xfer();
-    CHECK(std::abs(fc.creditRate[ring::CC] - 0.28125) < 1e-12);
-    CHECK(std::abs(fc.creditRate[ring::CW] - 0.28125) < 1e-12);
-
-    // 3. Reward from 0.28125 with fc_level=-3 (calc_fc=0: rcv=0, own=7) -> +8/128 = 0.34375 (doc 13 §8.6)
-    fc.fcTable[ring::CW][ring::UP][1] = 0;
-    fc.sampleFailNoFc[ring::CC].clear();
-    fc.sampleFailNoFc[ring::CC].push_back(56); // own_fc = 7 -> calc_fc = 0 -> table[0][0] = -3
-    fc.timeoutCnt = {{63, 63}};
-    fc.work();
-    fc.xfer();
-    CHECK(std::abs(fc.creditRate[ring::CC] - 0.34375) < 1e-12);
-    CHECK(std::abs(fc.creditRate[ring::CW] - 0.34375) < 1e-12);
-
-    // 4. Token gating & fail_no_fc exclusion (doc 13 §9.2, §9.5, §14.1)
-    fc.token = {{0.9, 0.9}};
-    CHECK(fc.blocks(ring::CC, false));
-    CHECK(!fc.blocks(ring::CC, true)); // bypassed in swap
-    const auto prevNoFc = fc.failNoFcCnt[ring::CC];
-    const auto prevAll = fc.failAllCnt[ring::CC];
-    fc.onAttempt(ring::CC);
-    fc.onBlockedByFc(ring::CC);
-    fc.onInjectFailed(ring::CC, true);
-    fc.onCycleStats({{0, 0}});
-    CHECK_EQ(fc.failAllCnt[ring::CC], prevAll + 1);
-    CHECK_EQ(fc.failNoFcCnt[ring::CC], prevNoFc); // FC block must not increment fail_no_fc
-    fc.xfer();
-
-    // 5. Shared bucket consumption deducts 1 from both buckets (doc 13 §9.3, §14.1)
-    fc.token = {{1.0, 1.0}};
-    CHECK(!fc.blocks(ring::CC, false));
-    fc.consume(ring::CC, false);
-    CHECK(std::abs(fc.token[ring::CC] - 0.0) < 1e-12);
-    CHECK(std::abs(fc.token[ring::CW] - 0.0) < 1e-12);
-}
-
-TEST(ring_fc_message_direction_spread_and_wrap) {
-    // 1. 21-CS FullRing, spread=8: verify reverse propagation, 8-hop main vs 7-hop merge (doc 13 §7.2, §7.4, §14.1).
+    // When niFlowCtrl is OFF, NIs must have m_flowCtrlEn == false even with flowCtrl_En true.
     {
-        const fs::path dir = writeSyntheticRing("spread21", 21, commonFcLines(), reqFcLines(true, 4, 4, 8, 8.0), true);
-        auto mr = ring::MultiRing::load((dir / "ring_cfg/manyring.csv").string(), ring::TwoHopPolicy::Any);
-        ring::Mechanisms mech = ring::Mechanisms::none();
-        mech.niFlowCtrl = true;
-        ring::FlitPool pool;
-        ring::RingNet net(*mr, 0, fabric::Channel::REQ, 0, 0, true, mech, pool);
-        const ring::PortConfig pcfg = ring::PortConfig::load((dir / "ring_cfg/port_dev.toml").string());
-        for (int cs = 0; cs < 21; cs++) {
-            const auto &dev = mr->devices[static_cast<std::size_t>(cs)];
-            net.addNi(cs, ring::UP, pcfg[fabric::Channel::REQ], dev.deviceKind, dev.portId, false);
-        }
-        net.finalizeNis();
-
-        // Trigger CC congestion & merge eject failure on CS 0 (window=4, sample on cyc 0).
-        ring::NetworkInterface *src = net.nis()[0].get();
-        CHECK(src->fc.enabled);
-        CHECK(src->fc.mergeEnabled);
-        src->fc.failNoFcCnt[ring::CC] = 16;   // >= 16 -> main level 2
-        src->fc.outputFailCnt[ring::CC] = 17; // > 16 -> merge level 2
-        src->fc.slide = 4;                    // sample on cyc 0
-
-        for (std::int64_t cyc = 0; cyc < 14; cyc++) {
-            // Keep failure counts steady at next sample cycles so level stays 2 while propagating 8 hops.
-            if (cyc == 5 || cyc == 10) {
-                src->fc.failNoFcCnt[ring::CC] += 16;
-                src->fc.outputFailCnt[ring::CC] += 17;
-            }
-            net.wake();
-            net.evaluate(cyc);
-            net.commitHighway(cyc);
-            net.commitNis(cyc);
-        }
-
-        // Main FC for CC congestion must travel CW (CS 1..8) and populate rcvFc[CC] (doc 13 §7.2, §7.4).
-        for (int cs = 1; cs <= 8; cs++) {
-            const ring::NiFcState &f = net.nis()[static_cast<std::size_t>(cs)]->fc;
-            CHECK_EQ(f.fcTable[ring::CW][ring::UP][0], 2);
-            CHECK_EQ(f.fcTable[ring::CC][ring::UP][0], 0);
-            CHECK_EQ(f.rcvFc[ring::CC], 2);
-            CHECK_EQ(f.rcvFc[ring::CW], 0);
-        }
-        for (int cs = 9; cs <= 20; cs++) {
-            const ring::NiFcState &f = net.nis()[static_cast<std::size_t>(cs)]->fc;
-            CHECK_EQ(f.fcTable[ring::CW][ring::UP][0], 0);
-            CHECK_EQ(f.rcvFc[ring::CC], 0);
-        }
-
-        // Merge FC travels both CW (CS 1..7) and CC (CS 20..14); hop 8 (CS 8 and CS 13) rejected by spreadCnt > 0!
-        for (int hop = 1; hop <= 7; hop++) {
-            CHECK_EQ(net.nis()[static_cast<std::size_t>(hop)]->fc.mergeTable[ring::UP][0], 2);
-            CHECK_EQ(net.nis()[static_cast<std::size_t>(21 - hop)]->fc.mergeTable[ring::UP][0], 2);
-        }
-        CHECK_EQ(net.nis()[8]->fc.mergeTable[ring::UP][0], 0);
-        CHECK_EQ(net.nis()[13]->fc.mergeTable[ring::UP][0], 0);
-    }
-
-    // 2. Small ring wrap-around: 7-CS FullRing with spread=8 delivers once to source CS 0 then stops (doc 13 §7.4, §14.1).
-    {
-        const fs::path dir = writeSyntheticRing("wrap7", 7, commonFcLines(), reqFcLines(true, 4, 4, 8, 8.0), true);
-        auto mr = ring::MultiRing::load((dir / "ring_cfg/manyring.csv").string(), ring::TwoHopPolicy::Any);
-        ring::Mechanisms mech = ring::Mechanisms::none();
-        mech.niFlowCtrl = true;
-        ring::FlitPool pool;
-        ring::RingNet net(*mr, 0, fabric::Channel::REQ, 0, 0, true, mech, pool);
-        const ring::PortConfig pcfg = ring::PortConfig::load((dir / "ring_cfg/port_dev.toml").string());
-        for (int cs = 0; cs < 7; cs++) {
-            const auto &dev = mr->devices[static_cast<std::size_t>(cs)];
-            net.addNi(cs, ring::UP, pcfg[fabric::Channel::REQ], dev.deviceKind, dev.portId, false);
-        }
-        net.finalizeNis();
-
-        ring::NetworkInterface *src = net.nis()[0].get();
-        src->fc.failNoFcCnt[ring::CC] = 24; // level 3
-        src->fc.slide = 4;                  // sample on cyc 0 -> sendMsg CW
-        for (std::int64_t cyc = 0; cyc < 12; cyc++) {
-            // Keep fail level steady at subsequent sample cycles (cyc 5 and 10) so no new 0-level msg is launched.
-            if (cyc == 5 || cyc == 10) src->fc.failNoFcCnt[ring::CC] += 24;
-            net.wake();
-            net.evaluate(cyc);
-            net.commitHighway(cyc);
-            net.commitNis(cyc);
-        }
-        for (int cs = 0; cs < 7; cs++) {
-            // All CSs including source CS 0 receive the wrapped message once.
-            CHECK_EQ(net.nis()[static_cast<std::size_t>(cs)]->fc.fcTable[ring::CW][ring::UP][0], 3);
-        }
-        // No messages stuck circulating indefinitely on highways.
-        for (int cs = 0; cs < net.csCount(); cs++) {
-            const auto &c = net.cs(cs);
-            CHECK(c.fcIn[ring::CW].empty());
-            CHECK(!c.fcSend[ring::CW].has_value());
-        }
-    }
-}
-
-TEST(ring_fc_disabled_zero_effect_and_enabled_smoke) {
-    auto runRing = [](const fs::path &dir, ring::Mechanisms mech) {
+        const fs::path dir = writeSyntheticRing("ni_off", 8, fcReq, "all");
         auto topo = ring::MultiDieTopology::load((dir / "system.cfg").string());
+        ring::Mechanisms mech;
+        mech.apply(topo->mechanisms);
+        CHECK(!mech.niFlowCtrl);
         ring::MultiRingFabric fab(topo, mech);
+        auto *net = fab.die(0).eslRing().m_ringList.at(0)->m_networkList.at(chi_interface::Req_CHANNEL).at(0);
+        int checked = 0;
+        for (auto *cs : net->m_csList) {
+            for (auto *ni : cs->m_niList) {
+                if (!ni) continue;
+                CHECK(!ni->m_flowCtrlEn);
+                checked++;
+            }
+        }
+        CHECK(checked > 0);
+    }
+
+    // When niFlowCtrl is ON, NIs enable FC and run workFc/xferFc end-to-end without leaking flits.
+    {
+        const fs::path dir = writeSyntheticRing("ni_on", 8, fcReq, "all,niFlowCtrl");
+        auto topo = ring::MultiDieTopology::load((dir / "system.cfg").string());
+        ring::Mechanisms mech;
+        mech.apply(topo->mechanisms);
+        CHECK(mech.niFlowCtrl);
+
+        ring::MultiRingFabric fab(topo, mech);
+        auto *net = fab.die(0).eslRing().m_ringList.at(0)->m_networkList.at(chi_interface::Req_CHANNEL).at(0);
+        int checked = 0;
+        for (auto *cs : net->m_csList) {
+            for (auto *ni : cs->m_niList) {
+                if (!ni) continue;
+                CHECK(ni->m_flowCtrlEn);
+                checked++;
+            }
+        }
+        CHECK(checked > 0);
+
         fabric::SimKernel k;
         fab.elaborate(k);
         endpoints::NodeSet nodes(fab);
         endpoints::RequestStats rstats;
+        auto reqs = fab.portsWithRole(fabric::Role::Requester);
         auto mems = fab.portsWithRole(fabric::Role::Memory);
-        std::vector<fabric::GlobalPortId> ids;
-        for (auto *m : mems) ids.push_back(m->info().id);
-        auto pick = [ids](std::mt19937_64 &rng, const fabric::GlobalPortId &) {
-            return ids[std::uniform_int_distribution<std::size_t>(0, ids.size() - 1)(rng)];
-        };
+        CHECK_EQ(mems.size(), std::size_t(1));
+        const fabric::GlobalPortId memId = mems[0]->info().id;
+        auto pick = [memId](std::mt19937_64 &, const fabric::GlobalPortId &) { return memId; };
         int idx = 0;
-        for (auto *p : fab.portsWithRole(fabric::Role::Requester)) {
+        const std::int64_t perReq = 25;
+        for (auto *p : reqs) {
             endpoints::SyntheticRequester::Params rp;
             rp.ghz = 1.0;
             rp.rate = 1.0;
-            rp.maxRequests = 120;
+            rp.maxRequests = perReq;
             rp.size = 64;
-            rp.readFraction = 1.0;
-            rp.outstanding = 64;
+            rp.readFraction = 0.5;
+            rp.outstanding = 16;
             rp.seed = 100 + idx++;
             nodes.bind(nodes.add<endpoints::SyntheticRequester>("r" + std::to_string(idx), rp, pick, rstats), *p);
         }
-        for (auto *m : mems) {
-            // Slow memory causes eject congestion and highway back-pressure on the 5-CS ring.
-            nodes.bind(nodes.add<SlowMem>("m" + m->info().name, 4.0, 5.0), *m);
-        }
+        nodes.bind(nodes.add<endpoints::FixedLatencyMemory>("m0", 6.0), *mems[0]);
         nodes.finalize(k);
+
         int steps = 0;
-        k.runUntil([&] { return ++steps % 32 == 0 && !nodes.busy() && fab.quiescent(); }, fabric::nsToTicks(5e6));
+        k.runUntil([&] { return ++steps % 16 == 0 && !nodes.busy() && fab.quiescent(); }, fabric::nsToTicks(5e6));
         CHECK(!nodes.busy() && fab.quiescent());
-        fabric::Stats st;
-        fab.collectStats(st);
-        const std::uint64_t done = static_cast<std::uint64_t>(rstats.readsDone + rstats.writesDone);
-        return std::make_pair(st, done);
-    };
-
-    const fs::path dOff = writeSyntheticRing("smoke_off", 5, commonFcLines(), reqFcLines(false, 16, 32, 4, 8.0), true);
-    const fs::path dOn = writeSyntheticRing("smoke_on", 5, commonFcLines(), reqFcLines(true, 16, 32, 4, 8.0), true);
-
-    // 1. Disabled state: flowCtrl_En=true with niFlowCtrl=false must match flowCtrl_En=false bit-for-bit.
-    ring::Mechanisms mOff = ring::Mechanisms::none();
-    const auto [s0, done0] = runRing(dOff, mOff);
-    const auto [s1, done1] = runRing(dOn, mOff);
-    CHECK_EQ(done0, std::uint64_t(480));
-    CHECK_EQ(done1, done0);
-    CHECK_EQ(s0.get("die0_Cycles"), s1.get("die0_Cycles"));
-    CHECK_EQ(s0.get("die0_Injections"), s1.get("die0_Injections"));
-    CHECK_EQ(s0.get("die0_EjectFailures"), s1.get("die0_EjectFailures"));
-    CHECK_EQ(s0.get("die0_FlowCtrlBlocks"), 0.0);
-    CHECK_EQ(s1.get("die0_FlowCtrlBlocks"), 0.0);
-
-    // 2. Enabled smoke: flowCtrl_En=true + niFlowCtrl=true completes all 480 requests cleanly (no deadlock/loss).
-    ring::Mechanisms mOn = ring::Mechanisms::none();
-    mOn.niFlowCtrl = true;
-    const auto [s2, done2] = runRing(dOn, mOn);
-    CHECK_EQ(done2, std::uint64_t(480));
-    CHECK(s2.get("die0_Cycles") > 0.0);
-
-    // 3. Verify doc 13 §14.3 invariants directly on a multi-NI ring under sustained congestion.
-    auto mr = ring::MultiRing::load((dOn / "ring_cfg/manyring.csv").string(), ring::TwoHopPolicy::Any);
-    ring::FlitPool pool;
-    ring::RingNet net(*mr, 0, fabric::Channel::REQ, 0, 0, true, mOn, pool);
-    const ring::PortConfig pcfg = ring::PortConfig::load((dOn / "ring_cfg/port_dev.toml").string());
-    for (int cs = 0; cs < 5; cs++) {
-        const auto &dev = mr->devices[static_cast<std::size_t>(cs)];
-        net.addNi(cs, ring::UP, pcfg[fabric::Channel::REQ], dev.deviceKind, dev.portId, false);
+        CHECK_EQ(rstats.readsDone + rstats.writesDone, static_cast<std::int64_t>(reqs.size()) * perReq);
     }
-    net.finalizeNis();
-    net.wake();
-    // Drive congestion & check invariants every cycle across multiple windows, then verify recovery.
-    double minPeerRate = 1.0;
-    bool sawRemoteCongestion = false;
-    bool sawTokenGate = false;
-    for (std::int64_t cyc = 0; cyc < 220; cyc++) {
-        auto &srcFc = net.nis()[0]->fc;
-        if (cyc < 60) {
-            srcFc.onAttempt(ring::CC);
-            srcFc.onInjectFailed(ring::CC, false);
-            srcFc.onEjectFail(ring::CC);
-        }
-        // Simulate steady injection attempts on CS 1 (receives FC from CS 0).
-        auto &peerFc = net.nis()[1]->fc;
-        if (cyc < 90) {
-            if (peerFc.blocks(ring::CC, false)) {
-                sawTokenGate = true;
-            } else {
-                peerFc.consume(ring::CC, false);
-            }
-        }
-        net.wake();
-        net.evaluate(cyc);
-        net.commitHighway(cyc);
-        net.commitNis(cyc);
-        for (const auto &ni : net.nis()) {
-            const auto &f = ni->fc;
-            for (int d = 0; d < ring::kDirs; d++) {
-                CHECK(f.token[d] <= f.tokenCap + 1e-12);
-                CHECK(f.token[d] >= -1e-12);
-                CHECK(f.creditRate[d] > 0.0);
-                CHECK(f.calcFc[d] >= 0 && f.calcFc[d] <= 14);
-                CHECK(f.rcvFc[d] >= 0 && f.rcvFc[d] <= 7);
-            }
-            if (f.timeout[ring::CC] || f.timeout[ring::CW]) {
-                const double tot = f.creditRate[ring::CC] + f.creditRate[ring::CW];
-                CHECK(tot >= 72.0 / 128.0 - 1e-12 && tot <= 1.0 + 1e-12);
-            }
-        }
-        const auto &pf = net.nis()[1]->fc;
-        if (pf.rcvFc[ring::CC] > 0 && pf.rcvMerge > 0) sawRemoteCongestion = true;
-        if (cyc >= 16) minPeerRate = std::min(minPeerRate, pf.creditRate[ring::CC]);
-    }
-    CHECK(sawRemoteCongestion);
-    CHECK(minPeerRate < 0.5 - 1e-9);
-    CHECK(sawTokenGate);
-    // After congestion clears, CS 0 level decays to 0 and CS 1 rate recovers above its throttled minimum.
-    CHECK_EQ(net.nis()[0]->fc.sendFc[ring::CC], 0);
-    CHECK_EQ(net.nis()[1]->fc.rcvFc[ring::CC], 0);
-    CHECK(net.nis()[1]->fc.creditRate[ring::CC] > minPeerRate + 1e-9);
 }
 
 TEST(ring_fc_12top_req_enabled_smoke) {
-    // Doc 13 §14.2: enable top REQ flow control on the real 12top top-die ring topology
-    // (2 rings x 21 CS, 20 AIC + 16 COC NIs) and verify no deadlock, no flit loss,
-    // non-negative tokens, and rates within [min, max].
+    // Enable top REQ flow control on the real 12top top-die ring topology
+    // (2 rings x 21 CS, 20 AIC + 16 COC NIs) and verify no deadlock or flit loss.
     const fs::path srcDir = fs::path(FABRIC_TEST_DATA_DIR) / "dv200/parameter_AI_top/ring_cfg";
     const fs::path tmpRoot = fs::temp_directory_path() / "noc_ring_fc_12top_smoke";
     fs::remove_all(tmpRoot);
@@ -636,7 +219,6 @@ TEST(ring_fc_12top_req_enabled_smoke) {
     for (const auto &entry : fs::directory_iterator(srcDir))
         fs::copy_file(entry.path(), dstCfg / entry.path().filename(), fs::copy_options::overwrite_existing);
 
-    // Toggle flowCtrl_En false -> true in both top REQ ring configs.
     for (int r = 0; r < 2; r++) {
         const fs::path p = dstCfg / ("Network_parameter" + std::to_string(r) + ".csv_Req");
         std::ifstream in(p);
@@ -655,7 +237,6 @@ TEST(ring_fc_12top_req_enabled_smoke) {
         std::ofstream(p) << buf.str();
     }
 
-    // Rewrite relative port_*.toml paths in manyring.csv if needed (they are ./parameter_AI_top/ring_cfg/...).
     std::ofstream sys(tmpRoot / "system.cfg");
     sys << "die 1 top parameter_AI_top/ring_cfg/manyring.csv 2.5 64 any top\n"
         << "role AIC requester\n"
@@ -704,4 +285,177 @@ TEST(ring_fc_12top_req_enabled_smoke) {
     k.runUntil([&] { return ++steps % 32 == 0 && !nodes.busy() && fab.quiescent(); }, fabric::nsToTicks(5e6));
     CHECK(!nodes.busy() && fab.quiescent());
     CHECK_EQ(rstats.readsDone + rstats.writesDone, static_cast<std::int64_t>(reqs.size()) * perReq);
+}
+
+TEST(ring_etag_fc_synthetic_smoke) {
+    const fs::path dir = writeSyntheticRing(
+        "etag_fc", 6, "etagReserveCycle 8\netagFcEn true\netagFcWindow 16\netagFcLevel 2 4 6\n", "all");
+    auto topo = ring::MultiDieTopology::load((dir / "system.cfg").string());
+    ring::Mechanisms mech;
+    mech.apply(topo->mechanisms);
+    ring::MultiRingFabric fab(topo, mech);
+
+    fabric::SimKernel k;
+    fab.elaborate(k);
+    endpoints::NodeSet nodes(fab);
+    endpoints::RequestStats rstats;
+    auto reqs = fab.portsWithRole(fabric::Role::Requester);
+    auto mems = fab.portsWithRole(fabric::Role::Memory);
+    const fabric::GlobalPortId memId = mems[0]->info().id;
+    auto pick = [memId](std::mt19937_64 &, const fabric::GlobalPortId &) { return memId; };
+    int idx = 0;
+    const std::int64_t perReq = 20;
+    for (auto *p : reqs) {
+        endpoints::SyntheticRequester::Params rp;
+        rp.ghz = 1.0;
+        rp.rate = 0.8;
+        rp.maxRequests = perReq;
+        rp.size = 64;
+        rp.readFraction = 0.5;
+        rp.outstanding = 16;
+        rp.seed = 300 + idx++;
+        nodes.bind(nodes.add<endpoints::SyntheticRequester>("er" + std::to_string(idx), rp, pick, rstats), *p);
+    }
+    nodes.bind(nodes.add<endpoints::FixedLatencyMemory>("em0", 8.0), *mems[0]);
+    nodes.finalize(k);
+
+    int steps = 0;
+    k.runUntil([&] { return ++steps % 16 == 0 && !nodes.busy() && fab.quiescent(); }, fabric::nsToTicks(5e6));
+    CHECK(!nodes.busy() && fab.quiescent());
+    CHECK_EQ(rstats.readsDone + rstats.writesDone, static_cast<std::int64_t>(reqs.size()) * perReq);
+}
+
+TEST(ring_nixbar_pipe_and_crossbar) {
+    double socTime = 0.0;
+    chi_interface::TSocCfg soc;
+    soc.m_pSocTime = &socTime;
+    soc.m_nocClkPeriod = 1.0;
+    const std::vector<uint32_t> subCnt = {1, 1, 1, 1};
+
+    // 1. Shipped crossbar TOML + dynamic port gating.
+    const std::string xbarToml = ft::dataDir() + "/dv200/parameter_AI_bottom/ring_cfg/nixbar_common.toml";
+    totem_v2_chi_ring::TNetworkInterfaceXbar xbar("test_xbar", &soc, xbarToml, subCnt);
+    CHECK(xbar.m_mode == totem_v2_chi_ring::NIXbarMode::NIXBAR_CROSSBAR);
+    CHECK_EQ(xbar.m_leftPortNum, 2u);
+    CHECK_EQ(xbar.m_rightPortNum, 2u);
+
+    auto *l2r = xbar.m_pChnList.at(static_cast<size_t>(totem_v2_chi_ring::NIXbarDirection::LEFT_TO_RIGHT))
+                    .at(chi_interface::Req_CHANNEL)
+                    .at(0);
+    xbar.m_cycleWork = 1;
+    l2r->work_phase();
+    CHECK(l2r->peekCredit(0) > 0u);
+    l2r->popCredit(0);
+
+    auto *req = new chi_interface::CHIReqInfo();
+    req->flit_srcid = 0x10;
+    req->flit_tgtid = 0x200;
+    auto *flit = new totem_v2_chi_ring::NetworkFlit(req);
+    l2r->pushFlit(flit, 0);
+    CHECK(l2r->isSrcPortInFlight(0));
+
+    totem_v2_chi_ring::NetworkFlit *out = nullptr;
+    for (int cyc = 2; cyc <= 8 && !out; cyc++) {
+        xbar.m_cycleWork = static_cast<uint64_t>(cyc);
+        l2r->work_phase();
+        for (uint32_t tp = 0; tp < 2; tp++) {
+            out = l2r->peekFlit(tp);
+            if (out) {
+                CHECK(l2r->isTgtPortInFlight(tp));
+                l2r->popFlit(tp);
+                CHECK(!l2r->isTgtPortInFlight(tp));
+                break;
+            }
+        }
+    }
+    CHECK(out == flit);
+    delete req;
+    delete flit;
+
+    CHECK(xbar.setRightPortTxEnable(1, false));
+    CHECK(!xbar.isRightPortTxEnabled(1));
+    CHECK(xbar.isRightPortDrained(1, true));
+    CHECK(xbar.setRightPortTxEnable(1, true));
+    CHECK(xbar.isRightPortTxEnabled(1));
+
+    // 2. Pipe mode synthetic TOML.
+    const fs::path pipeToml = fs::temp_directory_path() / "noc_test_nixbar_pipe.toml";
+    std::ofstream(pipeToml) << "mode = \"pipe\"\nleft_port_num = 2\nright_port_num = 2\n"
+                               "left_port_en = [true, true]\nright_port_en = [true, true]\n"
+                               "pipe_depth = 4\npipe_latency = 1\n";
+    double socTime2 = 0.0;
+    chi_interface::TSocCfg soc2;
+    soc2.m_pSocTime = &socTime2;
+    soc2.m_nocClkPeriod = 1.0;
+    totem_v2_chi_ring::TNetworkInterfaceXbar pipeXbar("test_pipe", &soc2, pipeToml.string(), subCnt);
+    CHECK(pipeXbar.m_mode == totem_v2_chi_ring::NIXbarMode::NIXBAR_PIPE);
+    auto *pChn = pipeXbar.m_pChnList.at(static_cast<size_t>(totem_v2_chi_ring::NIXbarDirection::LEFT_TO_RIGHT))
+                     .at(chi_interface::Req_CHANNEL)
+                     .at(0);
+    CHECK(pChn->peekCredit(1) > 0u);
+    pChn->popCredit(1);
+    auto *req2 = new chi_interface::CHIReqInfo();
+    auto *flit2 = new totem_v2_chi_ring::NetworkFlit(req2);
+    pChn->pushFlit(flit2, 1);
+    CHECK(pChn->isSrcPortInFlight(1));
+    totem_v2_chi_ring::NetworkFlit *pOut = nullptr;
+    for (int cyc = 1; cyc <= 4 && !pOut; cyc++) {
+        pipeXbar.m_cycleWork = static_cast<uint64_t>(cyc);
+        pChn->work_phase();
+        pOut = pChn->peekFlit(1);
+    }
+    CHECK(pOut == flit2);
+    pChn->popFlit(1);
+    CHECK(!pChn->isSrcPortInFlight(1));
+    delete req2;
+    delete flit2;
+}
+
+TEST(ring_srcfc_pcb_unit) {
+    totem_v2_chi_ring::srcfc_pcb::RunParams p;
+    p.enabled = true;
+    p.priv = 4;
+    p.pool = 2;
+    p.gate = 1;
+    p.hold = 2;
+    p.hold_div = 4;
+    p.t1 = 2;
+    p.t2 = 4;
+    p.t3 = 8;
+    p.beat_shift = 3;
+
+    totem_v2_chi_ring::srcfc_pcb::DioMonitor mon;
+    CHECK_EQ(mon.level(p), 0u);
+    mon.on_read_req(p, 16); // 16 beats >> 3 = 2 txns >= t1
+    CHECK_EQ(mon.owed_beats(), 16u);
+    CHECK_EQ(mon.level(p), 1u);
+    mon.on_read_req(p, 16); // 32 beats >> 3 = 4 txns >= t2
+    CHECK_EQ(mon.level(p), 2u);
+    mon.on_read_dat();
+    CHECK_EQ(mon.owed_beats(), 31u);
+
+    totem_v2_chi_ring::srcfc_pcb::PcbCore<8> pcb;
+    pcb.set_params(p);
+    // Private slots (0..3) and shared borrow slots (4..5) while gate is open.
+    CHECK(pcb.can_issue(0, 0));
+    pcb.on_issue(0, 0);
+    CHECK(pcb.can_issue(0, 4));
+    pcb.on_issue(0, 4);
+    pcb.on_issue(0, 4);
+    CHECK(!pcb.can_issue(0, 4)); // pool exhausted
+    pcb.on_release(0, 6);
+    pcb.on_release(0, 5);
+
+    // Busy level reloads hold[0], closing borrow until prescaler strobes decrement hold to 0.
+    pcb.on_read_beat(0, 1);
+    pcb.end_complete();
+    CHECK(pcb.can_issue(0, 3));  // private still allowed
+    CHECK(!pcb.can_issue(0, 4)); // borrow gated by hold
+
+    for (uint64_t cyc = 0; cyc < p.hold * p.hold_div; cyc++) {
+        if (totem_v2_chi_ring::srcfc_pcb::Prescaler::strobe(p, cyc)) {
+            pcb.strobe(true);
+        }
+    }
+    CHECK(pcb.can_issue(0, 4));
 }

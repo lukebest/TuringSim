@@ -63,5 +63,5 @@ wrapper/examples/
 .baseline
 docs/slides/
 trace/
-PG94_*/
 noc-simulator/experiments/dv200_microbench/srcfc_study/runs/
+out*

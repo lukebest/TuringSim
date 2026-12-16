@@ -5,12 +5,15 @@
 #include "endpoints/Endpoints.h"
 #include "graphs/ring/MultiRingFabric.h"
 #include "memsim/api/HaNodeIf.h"
+#include "memsim/api/Interleave.h"
 #include "memsim/homeagent/HaConfig.h"
 #include "memsim/homeagent/ha/LockTable.h"
 #include "memsim/homeagent/ha/TagDir.h"
 #include "test_main.h"
 #include "test_paths.h"
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <sstream>
 
 using namespace fabric;
@@ -29,9 +32,11 @@ std::shared_ptr<const ring::MultiDieTopology> dv200() {
 struct Req : TlmEndpoint {
     using TlmEndpoint::TlmEndpoint;
     std::vector<TxnPtr> got;
+    Tick firstDbid = -1;
     std::map<std::uint64_t, std::shared_ptr<endpoints::ReqInfo>> writes;
     void onReceive(TxnPtr t, Tick now) override {
         if (t->opcode == endpoints::DBIDResp || t->opcode == endpoints::CompDBIDResp) {
+            if (firstDbid < 0) firstDbid = now;
             auto info = writes.at(t->tag);
             auto d = endpoints::makeTxn(Channel::DAT, endpoints::NCBWrData, id(), t->src, t->tag, info->size, info);
             submit(std::move(d), now);
@@ -441,19 +446,14 @@ TEST(ha_12top_spec_calibration) {
         // NCBWrData -> Comp into got[0] (adds extra fabric RTT, so measure read hit vs ref
         // and write vs single-trip ref read).
         CHECK_EQ(r.reqs[0]->got.size(), std::size_t(2));
-        return std::make_pair(ticksToNs(r.reqs[0]->got[0]->delivered),
+        CHECK(r.reqs[0]->firstDbid >= 0);
+        return std::make_pair(ticksToNs(r.reqs[0]->firstDbid),
                               ticksToNs(r.reqs[0]->got[1]->delivered) - 2000.0);
     };
     const auto ref = measure(false);
     const auto spec = measure(true);
     const double rdHitCyc = (spec.second - ref.second) * 1.8;
-    // CompDBIDResp is a single REQ->RSP round-trip like a 0-ns read (ref.second minus 3 extra DAT flits).
-    // Measure exact 0-ns single-flit RTT with a 64B read on ref.
-    Rig ref64(1, false, "");
-    ref64.reqs[0]->send(endpoints::ReadNoSnp, ref64.mems[0], 1, 0x2000, 64, 0);
-    CHECK(ref64.run());
-    const double rtt1Flit = ticksToNs(ref64.reqs[0]->got[0]->delivered);
-    const double wrCyc = (spec.first - rtt1Flit) * 1.8;
+    const double wrCyc = (spec.first - ref.first) * 1.8;
     std::cout << "   12top HA spec idle: read hit " << rdHitCyc << " cyc (target 48), write CompDBIDResp " << wrCyc
               << " cyc (target 34)" << std::endl;
     CHECK(rdHitCyc >= 47.0 && rdHitCyc <= 49.0);
@@ -467,4 +467,554 @@ TEST(ha_12top_spec_calibration) {
                                                            static_cast<std::uint64_t>(i) * 256ULL, 256, 0);
     CHECK(capped.run());
     CHECK_EQ(capped.received(), std::size_t(16));
+}
+
+TEST(ha_tagdir_invalidate) {
+    memsim::ha::TagDir t(1, 1, 2, 4);
+    CHECK(!t.fill(10, 0xf, true).valid);
+    CHECK(t.contains(10));
+    CHECK_EQ(t.dirtyMask(10), 0xfu);
+    CHECK(t.invalidate(10));
+    CHECK(!t.invalidate(10));
+    CHECK(!t.contains(10));
+    CHECK_EQ(t.missing(10, 0xf), 0xfu);
+}
+
+TEST(ha_proxy_l2_cache_hit_miss_coherence_and_no_deadlock) {
+    const auto topo = ring::MultiDieTopology::load(ft::dataDir() + "/dv200_12top/system.cfg");
+    const std::string mem = MEMSIM_DATA_DIR;
+    const std::string core = CORESIM_DATA_DIR;
+    const memsim::Interleaver intlv(memsim::MemParams::load(mem + "/dv200_12top_daw.cfg"), 188);
+
+    // Find 4 unique 256B lines homed on die0 (haId < 94) and 4 on die7 (haId >= 94),
+    // all on distinct 512B granules so each is fetched from HBM once.
+    std::vector<std::uint64_t> d0Addrs, d7Addrs;
+    for (std::uint64_t i = 0; i < 4096 && (d0Addrs.size() < 4 || d7Addrs.size() < 4); ++i) {
+        const std::uint64_t a = 0x90c0000000ULL + i * 512ULL;
+        const int hid = intlv.daw(a).haId;
+        if (hid < 94 && d0Addrs.size() < 4) d0Addrs.push_back(a);
+        else if (hid >= 94 && d7Addrs.size() < 4) d7Addrs.push_back(a);
+    }
+    CHECK_EQ(d0Addrs.size(), std::size_t(4));
+    CHECK_EQ(d7Addrs.size(), std::size_t(4));
+
+    auto firstAicNode = [&](int dieId) {
+        const auto &d = topo->dies.at(static_cast<std::size_t>(dieId));
+        for (const auto &dev : d.mr->devices) {
+            if (dev.deviceKind == ring::DeviceKind::AIC && !dev.legs.empty()) {
+                const auto &ni = dev.legs[0][0];
+                return "0." + std::to_string(dieId) + "." + std::to_string(ni.ring) + "." + std::to_string(ni.cs);
+            }
+        }
+        CHECK(false);
+        return std::string();
+    };
+    const std::string nDie1 = firstAicNode(1);
+    const std::string nDie8 = firstAicNode(8);
+
+    const std::filesystem::path tmpStim =
+        std::filesystem::temp_directory_path() / "moonsim_test_ha_proxy_l2_stim.csv";
+    {
+        std::ofstream os(tmpStim);
+        os << "#cycle,node,type,addr,size,axiid\n";
+        std::uint64_t seq = 1;
+        // Phase 1 (cycle 0): simultaneous cross-half remote misses (stress mutual D2D deadlock).
+        for (std::uint64_t a : d7Addrs) os << "0," << nDie1 << ",0,0x" << std::hex << a << std::dec << ",256," << seq++ << "\n";
+        for (std::uint64_t a : d0Addrs) os << "0," << nDie8 << ",0,0x" << std::hex << a << std::dec << ",256," << seq++ << "\n";
+        // Phase 2 (cycle 2500): repeat same 8 remote reads -> 100% Proxy HA L2 hits (0 SLLC flits).
+        for (std::uint64_t a : d7Addrs) os << "2500," << nDie1 << ",0,0x" << std::hex << a << std::dec << ",256," << seq++ << "\n";
+        for (std::uint64_t a : d0Addrs) os << "2500," << nDie8 << ",0,0x" << std::hex << a << std::dec << ",256," << seq++ << "\n";
+        // Phase 3 (cycle 5000): remote write to d7Addrs[0] -> write-allocates/dirties in die0 proxy L2 (dataless MakeUnique to die7).
+        os << "5000," << nDie1 << ",1,0x" << std::hex << d7Addrs[0] << std::dec << ",256," << seq++ << "\n";
+        // Phase 4 (cycle 7500): remote read of d7Addrs[0] -> hits die0 proxy dirty L2 (0 SLLC DAT, 0 HBM reads).
+        os << "7500," << nDie1 << ",0,0x" << std::hex << d7Addrs[0] << std::dec << ",256," << seq++ << "\n";
+        // Phase 5 (cycle 10000): repeat remote read of d7Addrs[0] -> proxy L2 hit (0 SLLC flits).
+        os << "10000," << nDie1 << ",0,0x" << std::hex << d7Addrs[0] << std::dec << ",256," << seq++ << "\n";
+    }
+    struct Cleanup {
+        std::filesystem::path p;
+        ~Cleanup() { std::error_code ec; std::filesystem::remove(p); }
+    } cleanup{tmpStim};
+
+    const std::string specStr = "stim=" + tmpStim.string() + " stimBypassBiu=on trace=off corecfg=" + core +
+                                "/dv200_12top_aicore.cfg cores=0 mem=ha haExclude=0x254,0x255 haProxy=auto "
+                                "ha.p_miss_buf_capacity=2 ha.p_datbuf_size=4 hacfg=" +
+                                mem + "/dv200_12top_hha.cfg l2cfg=" + mem + "/dv200_12top_l2buffer.cfg hbmcfg=" + mem +
+                                "/dv200_12top_hbm.cfg coc=on coccfg=" + mem + "/dv200_12top_coc.cfg intlv=daw dawcfg=" +
+                                mem + "/dv200_12top_daw.cfg maxNs=50000";
+    auto spec = CoreWorkloadSpec::parse(specStr);
+    ring::MultiRingFabric fab(topo, ring::Mechanisms());
+    auto res = runCoreWorkload(fab, spec, coresim::TaskTable(), coresim::CoreParams(), "", "proxy_l2_test");
+
+    CHECK(res.drained);
+    CHECK_EQ(res.stats.get("inFlightAtEnd"), 0.0);
+    CHECK_EQ(res.stats.get("stimInjected"), 19.0);
+    CHECK_EQ(res.stats.get("stimResponses"), 19.0);
+    // Only the 8 Phase-1 warmup lines fetch from HBM; Remote Home HA L2 does NOT duplicate-fill on ReadShared.
+    CHECK_EQ(res.stats.get("haHbmRdReqs"), 8.0);
+    // Only the 8 Phase-1 misses transfer data across SLLC (8 x 4 = 32 DAT flits); Phase 3 write-allocates at proxy HA.
+    CHECK_EQ(res.stats.get("sllcFlitsIn_DAT"), 32.0);
+    // 8 Phase-2 proxy hits + 1 Phase-3 write hit + 1 Phase-4 proxy dirty hit + 1 Phase-5 proxy hit = 11 L2 hits.
+    CHECK_EQ(res.stats.get("haTagHit"), 11.0);
+}
+
+TEST(ha_proxy_remote_dirty_eviction_writeback_over_sllc) {
+    const auto topo = ring::MultiDieTopology::load(ft::dataDir() + "/dv200_12top/system.cfg");
+    const std::string mem = MEMSIM_DATA_DIR;
+    const std::string core = CORESIM_DATA_DIR;
+    const memsim::Interleaver intlv(memsim::MemParams::load(mem + "/dv200_12top_daw.cfg"), 188);
+
+    std::vector<std::uint64_t> remoteAddrs;
+    int targetHa = -1;
+    for (std::uint64_t i = 0; i < 65536 && remoteAddrs.size() < 3; ++i) {
+        const std::uint64_t a = 0x90c0000000ULL + i * 512ULL;
+        const int hid = intlv.daw(a).haId;
+        if (hid >= 94 && (targetHa < 0 || hid == targetHa)) {
+            targetHa = hid;
+            remoteAddrs.push_back(a);
+        }
+    }
+    CHECK_EQ(remoteAddrs.size(), std::size_t(3));
+
+    std::string nDie1;
+    const auto &d1 = topo->dies.at(1);
+    for (const auto &dev : d1.mr->devices) {
+        if (dev.deviceKind == ring::DeviceKind::AIC && !dev.legs.empty()) {
+            const auto &ni = dev.legs[0][0];
+            nDie1 = "0.1." + std::to_string(ni.ring) + "." + std::to_string(ni.cs);
+            break;
+        }
+    }
+    CHECK(!nDie1.empty());
+
+    const std::filesystem::path tmpStim =
+        std::filesystem::temp_directory_path() / "moonsim_test_ha_proxy_wb_stim.csv";
+    {
+        std::ofstream os(tmpStim);
+        os << "#cycle,node,type,addr,size,axiid\n";
+        os << "0," << nDie1 << ",1,0x" << std::hex << remoteAddrs[0] << std::dec << ",256,1\n";
+        os << "2500," << nDie1 << ",1,0x" << std::hex << remoteAddrs[1] << std::dec << ",256,2\n";
+        os << "5000," << nDie1 << ",1,0x" << std::hex << remoteAddrs[2] << std::dec << ",256,3\n";
+    }
+    struct Cleanup {
+        std::filesystem::path p;
+        ~Cleanup() { std::error_code ec; std::filesystem::remove(p); }
+    } cleanup{tmpStim};
+
+    const std::string specStr = "stim=" + tmpStim.string() + " stimBypassBiu=on trace=off corecfg=" + core +
+                                "/dv200_12top_aicore.cfg cores=0 mem=ha haExclude=0x254,0x255 haProxy=auto "
+                                "ha.p_dirSetCntPerL2=1 ha.p_l2CacheTagWayCnt=2 hacfg=" +
+                                mem + "/dv200_12top_hha.cfg l2cfg=" + mem + "/dv200_12top_l2buffer.cfg hbmcfg=" + mem +
+                                "/dv200_12top_hbm.cfg coc=on coccfg=" + mem + "/dv200_12top_coc.cfg intlv=daw dawcfg=" +
+                                mem + "/dv200_12top_daw.cfg maxNs=50000";
+    auto spec = CoreWorkloadSpec::parse(specStr);
+    ring::MultiRingFabric fab(topo, ring::Mechanisms());
+    auto res = runCoreWorkload(fab, spec, coresim::TaskTable(), coresim::CoreParams(), "", "proxy_wb_test");
+
+    CHECK(res.drained);
+    CHECK_EQ(res.stats.get("inFlightAtEnd"), 0.0);
+    CHECK_EQ(res.stats.get("stimInjected"), 3.0);
+    CHECK_EQ(res.stats.get("stimResponses"), 3.0);
+    CHECK_EQ(res.stats.get("haEvictions"), 1.0);
+    CHECK_EQ(res.stats.get("haDirtyWritebacks"), 1.0);
+    CHECK_EQ(res.stats.get("haHbmWrReqs"), 1.0);
+    // Only the 1 dirty victim WriteBackFull transfers 4 DAT flits across SLLC; the 3 writes transfer 0 SLLC DAT.
+    CHECK_EQ(res.stats.get("sllcFlitsIn_DAT"), 4.0);
+    // 3 MakeUnique + 1 WriteBackFull = 4 REQ/SNP flits across SLLC.
+    CHECK_EQ(res.stats.get("sllcFlitsIn_REQ") + res.stats.get("sllcFlitsIn_SNP"), 4.0);
+}
+
+TEST(ha_two_die_proxy_no_hol_deadlock_under_saturation) {
+    const auto topo = ring::MultiDieTopology::load(ft::dataDir() + "/dv200_12top/system.cfg");
+    const std::string mem = MEMSIM_DATA_DIR;
+    const std::string core = CORESIM_DATA_DIR;
+    const memsim::Interleaver intlv(memsim::MemParams::load(mem + "/dv200_12top_daw.cfg"), 188);
+
+    // Pick addresses targeting 1 paired Die-0 HA and 1 paired Die-7 HA so a small
+    // bidirectional burst saturates rx_/pq_/datbuf simultaneously on both bottom dies.
+    std::vector<std::uint64_t> d0Addrs, d7Addrs;
+    int targetHa0 = -1, targetHa7 = -1;
+    for (std::uint64_t i = 0; i < 65536 && (d0Addrs.size() < 4 || d7Addrs.size() < 4); ++i) {
+        const std::uint64_t a = 0x90c0000000ULL + i * 512ULL;
+        const int hid = intlv.daw(a).haId;
+        if (hid < 94) {
+            if (targetHa0 < 0 || hid == targetHa0) {
+                targetHa0 = hid;
+                if (d0Addrs.size() < 4) d0Addrs.push_back(a);
+            }
+        } else {
+            if (targetHa7 < 0 || hid == targetHa7) {
+                targetHa7 = hid;
+                if (d7Addrs.size() < 4) d7Addrs.push_back(a);
+            }
+        }
+    }
+    CHECK_EQ(d0Addrs.size(), std::size_t(4));
+    CHECK_EQ(d7Addrs.size(), std::size_t(4));
+
+    std::vector<std::string> nDie1to6, nDie8to13;
+    for (int d = 1; d <= 13; ++d) {
+        if (d == 0 || d == 7 || d >= static_cast<int>(topo->dies.size())) continue;
+        for (const auto &dev : topo->dies[static_cast<std::size_t>(d)].mr->devices) {
+            if (dev.deviceKind == ring::DeviceKind::AIC && !dev.legs.empty()) {
+                const auto &ni = dev.legs[0][0];
+                const std::string s = "0." + std::to_string(d) + "." + std::to_string(ni.ring) + "." + std::to_string(ni.cs);
+                if (d < 7) nDie1to6.push_back(s);
+                else nDie8to13.push_back(s);
+            }
+        }
+    }
+    CHECK(!nDie1to6.empty());
+    CHECK(!nDie8to13.empty());
+
+    const std::filesystem::path tmpStim =
+        std::filesystem::temp_directory_path() / "moonsim_test_ha_2die_hol_stim.csv";
+    std::size_t totalStim = 0;
+    {
+        std::ofstream os(tmpStim);
+        os << "#cycle,node,type,addr,size,axiid\n";
+        std::uint64_t aid = 1;
+        // Local + cross-die bursts arriving simultaneously at both paired HAs.
+        for (int step = 0; step < 12; ++step) {
+            const int cyc = 100 + step;
+            for (int k = 0; k < 16; ++k) {
+                const int typ = (step % 3 == 0) ? 0 : 1; // mix reads & writes
+                const std::uint32_t sz = typ == 0 ? 128 : 256;
+                const std::string &nA = nDie1to6[static_cast<std::size_t>(k) % nDie1to6.size()];
+                const std::string &nB = nDie8to13[static_cast<std::size_t>(k) % nDie8to13.size()];
+                const std::uint64_t a7 = d7Addrs[static_cast<std::size_t>(k % 4)];
+                const std::uint64_t a0 = d0Addrs[static_cast<std::size_t>(k % 4)];
+                os << cyc << "," << nA << "," << typ << ",0x" << std::hex << a7 << std::dec << "," << sz << "," << aid++ << "\n";
+                os << cyc << "," << nB << "," << typ << ",0x" << std::hex << a0 << std::dec << "," << sz << "," << aid++ << "\n";
+                // Concurrent local traffic to the same HAs so Class-0 occupies the shared Bridge::rq.
+                os << cyc << "," << nA << "," << typ << ",0x" << std::hex << a0 << std::dec << "," << sz << "," << aid++ << "\n";
+                os << cyc << "," << nB << "," << typ << ",0x" << std::hex << a7 << std::dec << "," << sz << "," << aid++ << "\n";
+                totalStim += 4;
+            }
+        }
+    }
+    struct Cleanup {
+        std::filesystem::path p;
+        ~Cleanup() { std::error_code ec; std::filesystem::remove(p); }
+    } cleanup{tmpStim};
+
+    const std::string specStr =
+        "stim=" + tmpStim.string() + " stimBypassBiu=on trace=off corecfg=" + core +
+        "/dv200_12top_aicore.cfg cores=0 mem=ha haExclude=0x254,0x255 haProxy=auto "
+        "ha.p_rx_req_buffer_depth=4 ha.p_protocol_que_depth=8 ha.p_miss_buf_capacity=8 "
+        "ha.p_lock_table_capacity=16 ha.p_datbuf_size=16 hacfg=" +
+        mem + "/dv200_12top_hha.cfg l2cfg=" + mem + "/dv200_12top_l2buffer.cfg hbmcfg=" + mem +
+        "/dv200_12top_hbm.cfg coc=on coccfg=" + mem + "/dv200_12top_coc.cfg intlv=daw dawcfg=" +
+        mem + "/dv200_12top_daw.cfg maxNs=10000";
+    auto spec = CoreWorkloadSpec::parse(specStr);
+    ring::MultiRingFabric fab(topo, ring::Mechanisms());
+    auto res = runCoreWorkload(fab, spec, coresim::TaskTable(), coresim::CoreParams(), "", "ha_2die_hol_test");
+
+    CHECK(res.drained);
+    CHECK_EQ(res.stats.get("inFlightAtEnd"), 0.0);
+    CHECK_EQ(res.stats.get("stimInjected"), static_cast<double>(totalStim));
+    CHECK_EQ(res.stats.get("stimPending"), 0.0);
+    CHECK(res.stats.get("haPqFull") > 0.0);
+    CHECK(res.stats.get("haRxFull") > 0.0);
+    CHECK(res.stats.get("sllcFlitsIn_REQ") + res.stats.get("sllcFlitsIn_SNP") > 0.0);
+}
+
+TEST(ha_rbrg_l1swap_no_empty_highway_deadlock) {
+    const auto topo = ring::MultiDieTopology::load(ft::dataDir() + "/dv200_12top/system.cfg");
+    const std::string mem = MEMSIM_DATA_DIR;
+    const std::string core = CORESIM_DATA_DIR;
+
+    std::vector<std::string> nodes;
+    for (int d = 1; d <= 13; ++d) {
+        if (d == 0 || d == 7 || d >= static_cast<int>(topo->dies.size())) continue;
+        for (const auto &dev : topo->dies[static_cast<std::size_t>(d)].mr->devices) {
+            if (dev.deviceKind == ring::DeviceKind::AIC && (dev.portId & 1u) == 0 && !dev.legs.empty()) {
+                const auto &ni = dev.legs[0][0];
+                nodes.push_back("0." + std::to_string(d) + "." + std::to_string(ni.ring) + "." + std::to_string(ni.cs));
+            }
+        }
+    }
+    CHECK_EQ(nodes.size(), std::size_t(120));
+
+    const std::filesystem::path tmpStim =
+        std::filesystem::temp_directory_path() / "moonsim_test_rbrg_l1swap_stim.csv";
+    std::size_t totalStim = 0;
+    {
+        std::ofstream os(tmpStim);
+        os << "#cycle,node,type,addr,size,axiid\n";
+        std::uint64_t aid = 1;
+        // 30 bursts of 256B read + 256B write across all 120 cores to trigger RBRG L1Swap without long runtime.
+        for (int step = 0; step < 30; ++step) {
+            const int cyc = 100 + step * 2;
+            for (std::size_t i = 0; i < nodes.size(); ++i) {
+                const std::uint64_t aRd = 0x90c0000000ULL + (static_cast<std::uint64_t>(step) * 120 + i) * 256ULL;
+                const std::uint64_t aWr = 0x90d0000000ULL + (static_cast<std::uint64_t>(step) * 120 + i) * 256ULL;
+                os << cyc << "," << nodes[i] << ",0,0x" << std::hex << aRd << std::dec << ",256," << aid++ << "\n";
+                os << (cyc + 1) << "," << nodes[i] << ",1,0x" << std::hex << aWr << std::dec << ",256," << aid++ << "\n";
+                totalStim += 2;
+            }
+        }
+    }
+    struct Cleanup {
+        std::filesystem::path p;
+        ~Cleanup() { std::error_code ec; std::filesystem::remove(p); }
+    } cleanup{tmpStim};
+
+    const std::string specStr =
+        "stim=" + tmpStim.string() + " stimBypassBiu=on trace=off corecfg=" + core +
+        "/dv200_12top_aicore.cfg cores=0 mem=ha haExclude=0x254,0x255 haProxy=auto "
+        "ha.p_dirSetCntPerL2=16 hbm.close_page_ap=1 hacfg=" +
+        mem + "/dv200_12top_hha.cfg l2cfg=" + mem + "/dv200_12top_l2buffer.cfg hbmcfg=" + mem +
+        "/dv200_12top_hbm.cfg coc=on coccfg=" + mem + "/dv200_12top_coc.cfg intlv=daw dawcfg=" +
+        mem + "/dv200_12top_daw.cfg maxNs=8000";
+    auto spec = CoreWorkloadSpec::parse(specStr);
+    ring::MultiRingFabric fab(topo, ring::Mechanisms());
+    auto res = runCoreWorkload(fab, spec, coresim::TaskTable(), coresim::CoreParams(), "", "ha_rbrg_l1swap_test");
+
+    CHECK(res.drained);
+    CHECK_EQ(res.stats.get("inFlightAtEnd"), 0.0);
+    CHECK_EQ(res.stats.get("leakedFlits"), 0.0);
+    CHECK_EQ(res.stats.get("stimInjected"), static_cast<double>(totalStim));
+    CHECK_EQ(res.stats.get("stimPending"), 0.0);
+}
+
+TEST(ha_and_coc_rsp_subchannel_balanced) {
+    const auto topo = ring::MultiDieTopology::load(ft::dataDir() + "/dv200_12top/system.cfg");
+    const std::string mem = MEMSIM_DATA_DIR;
+    const std::string core = CORESIM_DATA_DIR;
+
+    std::vector<std::string> nodes;
+    for (int d = 1; d <= 13; ++d) {
+        if (d == 0 || d == 7 || d >= static_cast<int>(topo->dies.size())) continue;
+        for (const auto &dev : topo->dies[static_cast<std::size_t>(d)].mr->devices) {
+            if (dev.deviceKind == ring::DeviceKind::AIC && (dev.portId & 1u) == 0 && !dev.legs.empty()) {
+                const auto &ni = dev.legs[0][0];
+                nodes.push_back("0." + std::to_string(d) + "." + std::to_string(ni.ring) + "." + std::to_string(ni.cs));
+            }
+        }
+    }
+    CHECK_EQ(nodes.size(), std::size_t(120));
+
+    const std::filesystem::path tmpDir = std::filesystem::temp_directory_path() / "moonsim_test_rsp_bal";
+    std::filesystem::create_directories(tmpDir);
+    const std::filesystem::path tmpStim = tmpDir / "stim.csv";
+    std::size_t totalStim = 0;
+    {
+        std::ofstream os(tmpStim);
+        os << "#cycle,node,type,addr,size,axiid\n";
+        std::uint64_t aid = 1;
+        // 16 read bursts across all 120 cores hitting both local and remote bottom dies -> exercises HA RSP + COC CompAck.
+        for (int step = 0; step < 16; ++step) {
+            const int cyc = 100 + step * 2;
+            for (std::size_t i = 0; i < nodes.size(); ++i) {
+                const std::uint64_t addr = 0x90c0000000ULL + (static_cast<std::uint64_t>(step) * 120 + i) * 4608ULL;
+                os << cyc << "," << nodes[i] << ",0,0x" << std::hex << addr << std::dec << ",128," << aid++ << "\n";
+                totalStim++;
+            }
+        }
+    }
+    struct Cleanup {
+        std::filesystem::path p;
+        ~Cleanup() { std::error_code ec; std::filesystem::remove_all(p); }
+    } cleanup{tmpDir};
+
+    const std::string specStr =
+        "stim=" + tmpStim.string() + " stimBypassBiu=on detail=1 trace=off corecfg=" + core +
+        "/dv200_12top_aicore.cfg cores=0 mem=ha haExclude=0x254,0x255 haProxy=auto "
+        "ha.p_dirSetCntPerL2=16 hbm.close_page_ap=1 hacfg=" +
+        mem + "/dv200_12top_hha.cfg l2cfg=" + mem + "/dv200_12top_l2buffer.cfg hbmcfg=" + mem +
+        "/dv200_12top_hbm.cfg coc=on coccfg=" + mem + "/dv200_12top_coc.cfg intlv=daw dawcfg=" +
+        mem + "/dv200_12top_daw.cfg maxNs=8000";
+    auto spec = CoreWorkloadSpec::parse(specStr);
+    ring::MultiRingFabric fab(topo, ring::Mechanisms());
+    auto res = runCoreWorkload(fab, spec, coresim::TaskTable(), coresim::CoreParams(), tmpDir.string(), "rsp_bal_test");
+
+    CHECK(res.drained);
+    CHECK_EQ(res.stats.get("inFlightAtEnd"), 0.0);
+    CHECK_EQ(res.stats.get("leakedFlits"), 0.0);
+    CHECK_EQ(res.stats.get("stimInjected"), static_cast<double>(totalStim));
+
+    const std::filesystem::path linkLoadPath = tmpDir / "linkload_rsp_bal_test.csv";
+    std::ifstream lf(linkLoadPath);
+    CHECK(lf.is_open());
+    std::string line;
+    std::getline(lf, line); // header: die,ring,channel,sub,cs,dir,busy,validBusy,validLoad
+    double rspSum[2] = {0.0, 0.0};
+    while (std::getline(lf, line)) {
+        std::stringstream ss(line);
+        std::string dieS, ringS, chS, subS, csS, dirS, busyS, vbusyS, vloadS;
+        if (!std::getline(ss, dieS, ',')) continue;
+        std::getline(ss, ringS, ',');
+        std::getline(ss, chS, ',');
+        std::getline(ss, subS, ',');
+        std::getline(ss, csS, ',');
+        std::getline(ss, dirS, ',');
+        std::getline(ss, busyS, ',');
+        std::getline(ss, vbusyS, ',');
+        std::getline(ss, vloadS, ',');
+        const int die = std::stoi(dieS);
+        if ((die == 0 || die == 7) && chS == "RSP") {
+            const int sub = std::stoi(subS);
+            if (sub == 0 || sub == 1) rspSum[sub] += std::stod(vloadS);
+        }
+    }
+    const double totalRsp = rspSum[0] + rspSum[1];
+    CHECK(totalRsp > 0.0);
+    const double sub0Share = rspSum[0] / totalRsp;
+    std::cout << "   12top bottom RSP subchannel share: sub0=" << sub0Share << " (sum0=" << rspSum[0]
+              << ", sum1=" << rspSum[1] << ")" << std::endl;
+    CHECK(sub0Share >= 0.35 && sub0Share <= 0.65);
+}
+
+TEST(ha_per_pipeline_buffer_capacities) {
+    // Standalone HomeAgent::pipeOf hashes line = addr / 256 via ((line * 0x9E3779B97F4A7C15ULL) >> 32) % 2.
+    std::vector<std::uint64_t> p0Addrs, p1Addrs;
+    for (std::uint64_t line = 0; line < 256 && (p0Addrs.size() < 4 || p1Addrs.size() < 4); ++line) {
+        const std::uint64_t h = (line * 0x9E3779B97F4A7C15ULL) >> 32;
+        if ((h % 2) == 0 && p0Addrs.size() < 4) p0Addrs.push_back(line * 256ULL);
+        else if ((h % 2) == 1 && p1Addrs.size() < 4) p1Addrs.push_back(line * 256ULL);
+    }
+    CHECK_EQ(p0Addrs.size(), std::size_t(4));
+    CHECK_EQ(p1Addrs.size(), std::size_t(4));
+
+    const std::string cfg =
+        "dmc_model=stub dmc_latency_ns=120 l2_model=stub l2_latency=5 "
+        "p_pipelineCnt=2 p_miss_buf_capacity=2 p_protocol_que_depth=4 "
+        "p_merge_buffer_capacity=2 p_datbuf_size=8";
+
+    auto runReads = [&](const std::vector<std::uint64_t> &addrs) {
+        Rig r(1, true, cfg);
+        const GlobalPortId h = r.mems[0];
+        for (std::size_t i = 0; i < addrs.size(); ++i)
+            r.reqs[0]->send(endpoints::ReadNoSnp, h, static_cast<std::uint64_t>(i + 1), addrs[i], 256, 0);
+        CHECK(r.run(1e6));
+        CHECK_EQ(r.received(), addrs.size());
+        Tick lastDone = 0;
+        for (const auto &t : r.reqs[0]->got) lastDone = std::max(lastDone, t->delivered);
+        return std::make_pair(ticksToNs(lastDone), r.total());
+    };
+
+    // 2 misses on pipe 0 + 2 misses on pipe 1 run concurrently in 1 DMC wave; 4 misses on pipe 0 serialize into 2 waves.
+    const auto dual = runReads({p0Addrs[0], p0Addrs[1], p1Addrs[0], p1Addrs[1]});
+    const auto single = runReads(p0Addrs);
+    std::cout << "   per-pipe miss_buf=2 (4x120ns DMC misses): dual-pipe=" << dual.first
+              << " ns, single-pipe=" << single.first << " ns" << std::endl;
+    CHECK(dual.first < 220.0);
+    CHECK(single.first > dual.first + 80.0);
+    CHECK(dual.second.pqPeak <= 4);
+
+    // Concurrent writes across both pipes also drain cleanly and respect per-pipe merge capacity (2).
+    Rig wr(4, true, cfg);
+    const GlobalPortId hw = wr.mems[0];
+    std::uint64_t tag = 1;
+    for (int i = 0; i < 4; ++i) {
+        wr.reqs[static_cast<std::size_t>(i)]->send(endpoints::WriteNoSnp, hw, tag++, p0Addrs[static_cast<std::size_t>(i)], 256, 0);
+        wr.reqs[static_cast<std::size_t>(i)]->send(endpoints::WriteNoSnp, hw, tag++, p1Addrs[static_cast<std::size_t>(i)], 256, 0);
+    }
+    CHECK(wr.run(1e6));
+    CHECK_EQ(wr.received(), std::size_t(8));
+    CHECK(wr.total().mergePeak <= 2);
+}
+
+TEST(ha_tx_dat_buffer_backpressure_bounds_queue_and_drains) {
+    // ESL hha.conf p_tx_dat_buffer_depth=20: a read response occupies a TX DAT entry until
+    // the ring accepts it; when the buffer is full the response (and the L2/DMC behind it)
+    // stalls. Before Round 14 the responses were queued in an unbounded port adapter, so the
+    // HHA kept pumping HBM reads into a saturated bottom ring.
+    auto run = [](const std::string &extra) {
+        // A slow DAT limiter guarantees the TX DAT buffer actually fills up.
+        Rig r(16, true, "dmc_model=stub p_tx_dat_buffer_depth=1 p_txdat_limit_byte_per_cycle=8 " + extra);
+        const GlobalPortId h = r.mems[0];
+        std::uint64_t tag = 0;
+        for (auto *q : r.reqs)
+            for (int i = 0; i < 32; i++, tag++) q->send(endpoints::ReadNoSnp, h, tag, tag * 256, 256, 0);
+        CHECK(r.run(1e6));
+        CHECK_EQ(r.received(), r.reqs.size() * 32);
+        Tick last = 0;
+        for (auto *q : r.reqs)
+            for (auto &t : q->got) last = std::max(last, t->delivered);
+        return std::make_pair(ticksToNs(last), r.total());
+    };
+    const auto capped = run("");
+    // 0 = unlimited: the legacy behaviour, kept for A/B comparison.
+    const auto open = run("p_tx_dat_buffer_depth=0");
+    std::cout << "   TX DAT buffer: depth=1 " << capped.first << " ns (txDatFull=" << capped.second.txDatFull
+              << "), unlimited " << open.first << " ns (txDatFull=" << open.second.txDatFull << ")" << std::endl;
+    CHECK(capped.second.txDatFull > 0);
+    CHECK_EQ(open.second.txDatFull, 0);
+    // The cap only bounds the TX queue; it must not lose or serialise the traffic away.
+    CHECK(capped.first <= open.first * 1.5 + 20.0);
+    CHECK_EQ(capped.second.readsIn, open.second.readsIn);
+    // Every response still leaves the HA: no response is stranded behind a full buffer.
+    CHECK_EQ(capped.second.chiTx[0] + capped.second.chiTx[1] + capped.second.chiTx[2] + capped.second.chiTx[3],
+             open.second.chiTx[0] + open.second.chiTx[1] + open.second.chiTx[2] + open.second.chiTx[3]);
+}
+
+TEST(ha_d2d_respsepdata_skips_compack_by_default) {
+    // The remote HA drops the CompAck a proxy HA sends back on RespSepData, so by
+    // default it must not be emitted: each one is a 70-bit SLLC RSP flit that
+    // displaces a 760-bit DAT flit and costs ~35% of a PG SLLC's DAT bandwidth.
+    const auto topo = ring::MultiDieTopology::load(ft::dataDir() + "/dv200_12top/system.cfg");
+    const std::string mem = MEMSIM_DATA_DIR;
+    const std::string core = CORESIM_DATA_DIR;
+
+    std::vector<std::string> nodes;
+    for (int d = 1; d <= 13; ++d) {
+        if (d == 0 || d == 7 || d >= static_cast<int>(topo->dies.size())) continue;
+        for (const auto &dev : topo->dies[static_cast<std::size_t>(d)].mr->devices) {
+            if (dev.deviceKind == ring::DeviceKind::AIC && (dev.portId & 1u) == 0 && !dev.legs.empty()) {
+                const auto &ni = dev.legs[0][0];
+                nodes.push_back("0." + std::to_string(d) + "." + std::to_string(ni.ring) + "." + std::to_string(ni.cs));
+            }
+        }
+    }
+    CHECK_EQ(nodes.size(), std::size_t(120));
+
+    const std::filesystem::path tmpDir = std::filesystem::temp_directory_path() / "moonsim_test_ha_compack";
+    std::filesystem::create_directories(tmpDir);
+    const std::filesystem::path tmpStim = tmpDir / "stim.csv";
+    std::size_t totalStim = 0;
+    {
+        std::ofstream os(tmpStim);
+        os << "#cycle,node,type,addr,size,axiid\n";
+        std::uint64_t aid = 1;
+        // 6 read bursts over all 120 cores: every one is a remote read, i.e. a proxy HA
+        // on a bottom die forwarding to the other bottom die and getting RespSepData back.
+        for (int step = 0; step < 6; ++step) {
+            const int cyc = 100 + step * 2;
+            for (std::size_t i = 0; i < nodes.size(); ++i) {
+                const std::uint64_t addr = 0x90c0000000ULL + (static_cast<std::uint64_t>(step) * 120 + i) * 4608ULL;
+                os << cyc << "," << nodes[i] << ",0,0x" << std::hex << addr << std::dec << ",128," << aid++ << "\n";
+                totalStim++;
+            }
+        }
+    }
+    struct Cleanup {
+        std::filesystem::path p;
+        ~Cleanup() { std::error_code ec; std::filesystem::remove_all(p); }
+    } cleanup{tmpDir};
+
+    auto run = [&](const std::string &extra) {
+        const std::string specStr =
+            "stim=" + tmpStim.string() + " stimBypassBiu=on detail=1 trace=off corecfg=" + core +
+            "/dv200_12top_aicore.cfg cores=0 mem=ha haExclude=0x254,0x255 haProxy=auto "
+            "ha.p_dirSetCntPerL2=16 hbm.close_page_ap=1 hacfg=" + mem + "/dv200_12top_hha.cfg l2cfg=" + mem +
+            "/dv200_12top_l2buffer.cfg hbmcfg=" + mem + "/dv200_12top_hbm.cfg coc=on coccfg=" + mem +
+            "/dv200_12top_coc.cfg intlv=daw dawcfg=" + mem + "/dv200_12top_daw.cfg maxNs=8000 " + extra;
+        auto spec = CoreWorkloadSpec::parse(specStr);
+        ring::MultiRingFabric fab(topo, ring::Mechanisms());
+        auto res = runCoreWorkload(fab, spec, coresim::TaskTable(), coresim::CoreParams(), tmpDir.string(),
+                                   "ha_compack_test");
+        CHECK(res.drained);
+        CHECK_EQ(res.stats.get("inFlightAtEnd"), 0.0);
+        CHECK_EQ(res.stats.get("leakedFlits"), 0.0);
+        CHECK_EQ(res.stats.get("stimInjected"), static_cast<double>(totalStim));
+        return res.stats.get("sllcFlitsIn_RSP");
+    };
+    const double dflt = run("");
+    const double legacy = run("ha.p_d2d_resp_comp_ack=1");
+    std::cout << "   SLLC RSP flits: default=" << dflt << ", p_d2d_resp_comp_ack=1=" << legacy << std::endl;
+    CHECK(dflt > 0.0);
+    // One CompAck per RespSepData: the legacy switch doubles the SLLC RSP flits.
+    CHECK_EQ(legacy, dflt * 2.0);
 }

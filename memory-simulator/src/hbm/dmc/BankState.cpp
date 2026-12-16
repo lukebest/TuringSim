@@ -72,13 +72,18 @@ void BankState::classify(Bank &k) {
     else ctr_.rowMiss++;
 }
 
-fabric::Cycle BankState::read(int b, fabric::Cycle c) {
+fabric::Cycle BankState::read(int b, fabric::Cycle c, bool autoPre) {
     Bank &k = banks_[static_cast<std::size_t>(b)];
     classify(k);
     lastCas_ = c;
     lastRdCas_ = c;
     bgLastCas_[static_cast<std::size_t>(bgOf(b))] = c;
     k.nextPre = std::max(k.nextPre, c + cfg_.tRTP);
+    if (autoPre) {
+        k.open = false;
+        k.conflictPre = false;
+        k.nextAct = std::max(k.nextAct, k.nextPre + cfg_.tRPpb);
+    }
     useBus(c + cfg_.rl);
     ctr_.rd++;
     ctr_.dataCycles++;
@@ -90,7 +95,7 @@ bool BankState::canWrite(int b, fabric::Cycle c) const {
     return cfg_.perfectDmc || c >= lastRdCas_ + cfg_.tRTW;
 }
 
-void BankState::write(int b, fabric::Cycle c) {
+void BankState::write(int b, fabric::Cycle c, bool autoPre) {
     Bank &k = banks_[static_cast<std::size_t>(b)];
     classify(k);
     const fabric::Cycle end = c + cfg_.wl + 1;
@@ -99,6 +104,11 @@ void BankState::write(int b, fabric::Cycle c) {
     wrEnd_ = end;
     bgWrEnd_[static_cast<std::size_t>(bgOf(b))] = end;
     k.nextPre = std::max(k.nextPre, end + cfg_.tWR);
+    if (autoPre) {
+        k.open = false;
+        k.conflictPre = false;
+        k.nextAct = std::max(k.nextAct, k.nextPre + cfg_.tRPpb);
+    }
     useBus(c + cfg_.wl);
     ctr_.wr++;
     ctr_.dataCycles++;

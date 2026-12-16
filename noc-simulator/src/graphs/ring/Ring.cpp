@@ -136,7 +136,7 @@ void parseFile(RingParams &p, const std::string &path, bool mustExist) {
             int w = t.size() >= 9 ? toInt(t[8], ctx) : lat;
             if (a < 0 || a >= p.csNum || b < 0 || b >= p.csNum || pa < 0 || pa > 1 || pb < 0 || pb > 1)
                 throw std::runtime_error(ctx + ": Link endpoint out of range");
-            if (lat < 1) throw std::runtime_error(ctx + ": link latency must be >= 1");
+            if (lat < 0) throw std::runtime_error(ctx + ": link latency must be >= 0");
             int n = static_cast<int>(p.nodeIds.size());
             int da = p.posOf[a], db = p.posOf[b];
             bool adjacent = std::abs(da - db) == 1 ||
@@ -159,6 +159,12 @@ void parseFile(RingParams &p, const std::string &path, bool mustExist) {
             need(2); p.etagReserveCycle = toInt(t[1], ctx);
         } else if (key == "etagMaxReserveSlots") {
             need(2); p.etagMaxReserveSlots = std::max(1, toInt(t[1], ctx));
+        } else if (key == "etagFcEn" || key == "etagUarch") {
+            need(2); (void)toBool(t[1], ctx);
+        } else if (key == "etagFcWindow" || key == "etagUarchSlots") {
+            need(2); (void)toInt(t[1], ctx);
+        } else if (key == "etagFcLevel") {
+            need(2); for (std::size_t i = 1; i < t.size(); i++) (void)toInt(t[i], ctx);
         } else if (key == "reservedChangeRingSlot") {
             need(2); p.reservedChangeRingSlot = toBool(t[1], ctx);
         } else if (key == "reservedChangeRingSlotNum") {

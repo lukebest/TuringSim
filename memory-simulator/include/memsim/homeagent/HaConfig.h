@@ -27,6 +27,7 @@ struct HaConfig {
     int reqMemSize = 512;              // p_req_mem_size (informational; unit to be confirmed)
     int rxReqDepth = 10;               // p_rx_req_buffer_depth (full -> NoC back-pressure)
     int txReqDepth = 17;               // p_tx_req_buffer_depth (informational: the HA sends no REQ)
+    int txDatBufDepth = 20;            // p_tx_dat_buffer_depth (0 = unlimited; DAT tx stalls -> HBM back-pressure)
     int l2Count = 3;                   // p_l2_cnt_per_hha
     int pipelines = 2;                 // p_pipelineCnt
     int hardens = 1;                   // p_hardenCnt (informational)
@@ -68,6 +69,11 @@ struct HaConfig {
     // ESL CHI alignment options (DMT/DCT proxy + strict-order CompDBIDResp/CompAck).
     bool strictOrderEn = false;        // p_strict_order_en
     bool d2dUseSnpChannel = true;      // p_d2d_use_snp_channel
+    bool proxyL2Cache = true;          // p_proxy_l2_cache_en
+    bool dirGlobalSets = true;         // p_dir_global_set_en (global_set 0..dirSets-1 across slices)
+    // The remote HA drops the CompAck a proxy HA would send back on RespSepData, so by
+    // default it is not emitted at all (it would only burn SLLC RSP bandwidth).
+    bool d2dRespCompAck = false;       // p_d2d_resp_comp_ack
 
     // Spec 06 §3.3-3.4 fixed-stage latencies (HHA cycles, default 0 = legacy)
     // and optional buffer capacity caps (0 = unlimited).
@@ -79,6 +85,9 @@ struct HaConfig {
     int ingressBufDepth = 0;           // p_ingress_buf_depth (spec 31; 0 = unlimited)
     int missBufCapacity = 0;           // p_miss_buf_capacity (spec 88; 0 = unlimited)
     int datBufSize = 0;                // p_datbuf_size (spec 256; 0 = unlimited)
+    // Model knob: besides holding a response in the TX DAT buffer (ESL behaviour), also
+    // pause read dispatch while the buffer is full. Off = only the response stage stalls.
+    bool txDatDispatchGate = false;     // p_tx_dat_dispatch_gate
 
     std::uint32_t sectorBytes() const { return cachelineBytes / static_cast<std::uint32_t>(sectors); }
     std::uint32_t dmcBytesPerCycle() const { return dmcBusBits / 8; }

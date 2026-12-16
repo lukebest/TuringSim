@@ -4,10 +4,14 @@
 #include "graphs/ring/DieEngine.h"
 #include "graphs/ring/LinkGateway.h"
 #include "graphs/ring/MultiRingFabric.h"
-#include "graphs/ring/NetworkInterface.h"
+#include "graphs/ring/esl_compat/prelude.h"
+#include "graphs/ring/esl/TBridge.h"
+#include "graphs/ring/esl/TMultiRing.h"
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <variant>
 
 namespace ring {
 
@@ -27,6 +31,14 @@ int excDevTypeFor(DeviceKind k) {
     default:                return -1;
     }
 }
+
+chi_interface::EChannelType toEslCh(Channel ch) {
+    return static_cast<chi_interface::EChannelType>(fabric::idx(ch));
+}
+
+std::uint32_t encodeGlobalPort(const fabric::GlobalPortId &p, std::uint32_t portIdBits, std::uint32_t portIdMask) {
+    return (static_cast<std::uint32_t>(p.die) << portIdBits) | (p.port & portIdMask);
+}
 } // namespace
 
 Bridge::Bridge(DieEngine &die, const DeviceAttach &d, fabric::PortInfo info)
@@ -43,8 +55,11 @@ void Bridge::setDevicePort(const DevicePortDef &port, double nocGHz) {
     compDataCost_ = port.compDataFlitCost;
 }
 
-// True on the die cycles that carry a device-port clock edge (portMhz_ of
-// every nocMhz_ die cycles, evenly spread).
+void Bridge::setEslBinding(chi_interface::CHIPort *devPort, totem_v2_chi_ring::TBridge *eslBridge) {
+    devPort_ = devPort;
+    eslBridge_ = eslBridge;
+}
+
 bool Bridge::portCycle(std::int64_t cycle) const {
     return portMhz_ == 0 || ((cycle + 1) * portMhz_) / nocMhz_ > (cycle * portMhz_) / nocMhz_;
 }
@@ -111,24 +126,26 @@ bool Bridge::startNext(int ch, int sub, std::int64_t) {
     }
     Active &a = active_[ch][sub];
     a.useDetour = false;
-    int rr = 0;
-    a.localPort = die_.localTarget(dev.portId, t->dst, ch, rr, t->addr);
+    a.localPort = die_.localTarget(dev.portId, t->dst, ch, d2dRr_[ch][sub], t->addr);
     const DetourConfig &dcfg = die_.fabric.topology().detour;
     if (die_.mech.detour && !die_.def.topDie && dcfg.enabled[ch]) {
         const bool crossing = t->dst.die != die_.def.id;
         if (crossing && die_.mr.kindOf(a.localPort) == DeviceKind::D2D && die_.hasPgPartner(a.localPort)) {
+            const int nextDie = die_.fabric.topology().nextHop(die_.def.id, t->dst.die);
             int cat = -1;
             int pct = 0;
+            bool vgroupOk = true;
             if (dev.deviceKind == DeviceKind::HA) {
                 const bool dstTop = die_.fabric.topology().die(t->dst.die).topDie;
                 cat = dstTop ? 1 : 0;
                 pct = dstTop ? dcfg.ha2topPct[ch] : dcfg.ha2haPct[ch];
+                if (dstTop) vgroupOk = die_.sameVgroupForDetour(a.localPort, t->dst, nextDie, ch);
             } else if (dev.deviceKind == DeviceKind::IO3D) {
                 cat = 2;
                 pct = dcfg.io3dPct[ch];
+                vgroupOk = die_.sameVgroupForDetour(a.localPort, t->dst, nextDie, ch);
             }
-            if (cat >= 0 && pct > 0) {
-                const int nextDie = die_.fabric.topology().nextHop(die_.def.id, t->dst.die);
+            if (cat >= 0 && pct > 0 && vgroupOk) {
                 const std::uint32_t dp = die_.detourD2dPort(dev.portId, a.localPort, nextDie, ch);
                 if (dp != a.localPort) {
                     int &acc = detourAcc_[ch][sub][cat];
@@ -173,66 +190,12 @@ bool Bridge::startNext(int ch, int sub, std::int64_t) {
     return true;
 }
 
-int Bridge::pickNi(Flit *f, int ch, int sub) {
-    const int legs = static_cast<int>(nis.size());
-    if (legs == 1) return 0;
-    const Route &r = *f->route;
-    // ESL TBridge NI selection. Detour paths compete like any other path, so a
-    // later min-priDist pass can replace m_vringDetourIdx. Paths that end on a
-    // D2D with no SLLC link are skipped: ejecting there hits Bridge::drain's
-    // gateway assert (ESL has a link on every D2D, so it does not filter).
-    std::array<std::uint32_t, 2> shortLen{{std::numeric_limits<std::uint32_t>::max(),
-                                           std::numeric_limits<std::uint32_t>::max()}};
-    int pathCnt = 0, preferred = -1;
-    const bool transit = f->txn && f->txn->dst.die != die_.def.id;
-    for (int j = 0; j < legs; j++) {
-        NetworkInterface *ni = nis[j][ch][sub];
-        bool match = false;
-        for (std::size_t i = 0; i < r.paths.size(); i++) {
-            const RouteNode &n = r.paths[i][0];
-            const RouteNode &endNode = r.paths[i].back();
-            if (transit && die_.isDisabledD2d(endNode.ring, endNode.cs)) continue;
-            if (n.ring == ni->net.ring && n.cs == ni->cs && n.slot == ni->slot) {
-                match = true;
-                shortLen[j] = std::min(shortLen[j], r.priDist[i]);
-                if (static_cast<int>(i) == f->routeSelect) preferred = j;
-            }
-        }
-        if (match) pathCnt++;
-    }
-    ASSERT(pathCnt > 0 && preferred >= 0, "no bridge leg on the route");
-    const PortParams &p0 = nis[0][ch][sub]->cfg;
-    int pick = preferred;
-    if (pathCnt == 1 || (!p0.dualRingRouteFlag && !p0.dualRingRRFlag)) {
-        NetworkInterface *ni = nis[pick][ch][sub];
-        NetworkInterface *other = nis[pick ^ 1][ch][sub];
-        if (ni->cfg.adaptRouteFlag &&
-            ni->creditNum() + ni->cfg.adaptBridgeThreshold * ni->cfg.splitBufferDepth < other->creditNum())
-            pick ^= 1;
-        return pick;
-    }
-    if (p0.dualRingRouteFlag) {
-        NetworkInterface *pref = nis[preferred][ch][sub];
-        NetworkInterface *oth = nis[preferred ^ 1][ch][sub];
-        if (pref->creditNum() <= p0.dualRingLowCrd && oth->creditNum() >= nis[1][ch][sub]->cfg.dualRingHighCrd)
-            pick = preferred ^ 1;
-    }
-    if (p0.dualRingRRFlag) {
-        if (shortLen[0] == shortLen[1]) pick = niRR_[ch][sub];
-        niRR_[ch][sub] = (pick + 1) % legs;
-    }
-    NetworkInterface *cur = nis[pick][ch][sub];
-    std::uint32_t best = std::numeric_limits<std::uint32_t>::max();
-    for (std::size_t i = 0; i < r.paths.size(); i++) {
-        const RouteNode &n = r.paths[i][0];
-        const RouteNode &endNode = r.paths[i].back();
-        if (transit && die_.isDisabledD2d(endNode.ring, endNode.cs)) continue;
-        if (n.ring == cur->net.ring && n.cs == cur->cs && n.slot == cur->slot && r.priDist[i] < best) {
-            f->routeSelect = static_cast<int>(i);
-            best = r.priDist[i];
-        }
-    }
-    return pick;
+void Bridge::commitBridgeOut() {
+    if (eslBridge_) eslBridge_->get_chi_port(0)->commit();
+}
+
+void Bridge::commitDevOut() {
+    if (devPort_) devPort_->commit();
 }
 
 void Bridge::inject(std::int64_t cycle) {
@@ -242,37 +205,93 @@ void Bridge::inject(std::int64_t cycle) {
         txDatCredit_ = std::min(txDatCredit_ + txDatFlits_, txDatFlits_);
     }
     const int datCh = fabric::idx(Channel::DAT);
+    const auto &soc = die_.eslSocCfg();
+    const auto &routerMap = die_.eslRing().m_routerMap;
+    const std::uint32_t eslSrcKey = soc.catDiePortId(dev.portId);
+    const std::uint32_t portBits = soc.m_portIdBits;
+    const std::uint32_t portMask = soc.m_pDaw->m_portIdMask;
+
     for (int ch = 0; ch < fabric::kChannelCount; ch++) {
         const int subs = die_.mr.subCnt[ch];
         const int first = paced && ch == datCh ? txDatRr_ : 0;
+        const auto eslCh = static_cast<chi_interface::EChannelType>(ch);
         for (int k = 0; k < subs; k++) {
             const int sub = (first + k) % subs;
             if (paced && ch == datCh && txDatCredit_ <= 0) break;
             Active &a = active_[ch][sub];
             if (!a.txn && !startNext(ch, sub, cycle)) continue;
-            Flit *f = die_.pool.alloc();
-            f->txn = a.txn.get();
-            f->seq = a.next;
-            f->total = a.total;
-            f->route = a.route;
-            f->routeSelect = (a.useDetour && a.route->vringDetourIdx >= 0) ? a.route->vringDetourIdx : a.route->selectId;
-            f->routerLevel = 0;
-            f->localPort = a.localPort;
-            f->dfwLevel = a.txn->dfwLevel;
-            f->dfwSrc = a.txn->dfwSrc;
-            const int leg = pickNi(f, ch, sub);
-            NetworkInterface *ni = nis[leg][ch][sub];
-            if (ni->creditNum() <= 0) {
-                die_.pool.release(f);
-                continue;
+            if (!devPort_->exist_credit(eslCh, static_cast<uint32_t>(sub))) continue;
+
+            const std::uint32_t eslLocalDst = soc.catDiePortId(a.localPort);
+            const auto &srcDict = routerMap.at(ch).at(eslSrcKey);
+            auto itRoute = srcDict.find(eslLocalDst);
+            if (itRoute == srcDict.end() || !itRoute->second.m_isCanArrived) {
+                throw std::runtime_error("ESL router has no path on die " + std::to_string(die_.def.id) +
+                                         " from port " + std::to_string(dev.portId) + " to port " +
+                                         std::to_string(a.localPort));
             }
-            if (a.useDetour && a.route->vringDetourIdx >= 0) detourFlits++;
+            const totem_v2_chi_ring::TRouter *eslRouter = &itRoute->second;
+
+            if (a.useDetour && eslRouter->m_vringDetourIdx != UINT32_MAX) detourFlits++;
+            std::uint64_t flitId = 0;
             if (fabric::FlitTrace *tr = die_.flitTrace()) {
-                f->flitId = tr->nextFlitId();
-                const fabric::Tick now = die_.now();
-                tr->recordDevIn(now, die_.def.id, static_cast<int>(nis.size()), dev.portId, *a.txn, f->flitId);
+                flitId = tr->nextFlitId();
+                tr->recordDevIn(die_.now(), die_.def.id, static_cast<int>(dev.legs.size()), dev.portId, *a.txn, flitId);
             }
-            ni->pushFlitToIn(f, cycle);
+
+            auto fillFields = [&](chi_interface::CHIFlitFields &f) {
+                f.flit_srcid = encodeGlobalPort(a.txn->src, portBits, portMask);
+                f.flit_tgtid = encodeGlobalPort(a.txn->dst, portBits, portMask);
+                f.flit_txnid = static_cast<uint32_t>(a.txn->id);
+                f.flit_addr = a.txn->addr;
+                f.flit_cbusy = a.txn->cbusy;
+                f.m_isVringDetour = a.txn->vringDetour;
+                f.flit_router.m_pRoute = eslRouter;
+                f.flit_router.m_localDiePortId = eslLocalDst;
+                f.flit_router.m_tgtPortId = f.flit_tgtid;
+                f.flit_router.m_routerLevel = 0;
+                f.flit_router.m_routeSelect =
+                    (a.useDetour && eslRouter->m_vringDetourIdx != UINT32_MAX)
+                        ? eslRouter->m_vringDetourIdx
+                        : eslRouter->m_selectId;
+                f.moonsim_txn = a.txn.get();
+                f.moonsim_seq = a.next;
+                f.moonsim_total = a.total;
+                f.moonsim_flit_id = flitId;
+                f.moonsim_dfw_level = a.txn->dfwLevel;
+                f.moonsim_dfw_src = a.txn->dfwSrc;
+            };
+
+            const uint32_t subU = static_cast<uint32_t>(sub);
+            switch (eslCh) {
+            case chi_interface::Req_CHANNEL: {
+                chi_interface::CHIReqInfo msg;
+                fillFields(msg);
+                devPort_->send_flit(eslCh, msg, subU);
+                break;
+            }
+            case chi_interface::Rsp_CHANNEL: {
+                chi_interface::CHIRspInfo msg;
+                fillFields(msg);
+                devPort_->send_flit(eslCh, msg, subU);
+                break;
+            }
+            case chi_interface::Snp_CHANNEL: {
+                chi_interface::CHISnpInfo msg;
+                fillFields(msg);
+                devPort_->send_flit(eslCh, msg, subU);
+                break;
+            }
+            case chi_interface::Dat_CHANNEL: {
+                chi_interface::CHIDatInfo msg;
+                fillFields(msg);
+                devPort_->send_flit(eslCh, msg, subU);
+                break;
+            }
+            default:
+                ASSERT(false, "invalid channel");
+            }
+
             if (paced && ch == datCh) {
                 txDatCredit_--;
                 txDatRr_ = (sub + 1) % subs;
@@ -291,71 +310,95 @@ void Bridge::drain(std::int64_t cycle) {
     const bool paced = portMhz_ > 0;
     const bool tick = portCycle(cycle);
     if (paced && tick) {
-        // Read returns refill the 2 read subchannels; other inbound DAT uses the
-        // 1 write subchannel. Credits do not carry across a port cycle.
         rxReadCredit_ = std::min(rxReadCredit_ + rxDatFlits_, rxDatFlits_);
         rxWriteCredit_ = std::min(rxWriteCredit_ + txDatFlits_, txDatFlits_);
     }
     const int datCh = fabric::idx(Channel::DAT);
-    // Keep ready_ / toLink_ queues and deviceCredits isolated per CHI channel
-    // (REQ/RSP/SNP/DAT) so backpressure on REQ (e.g. full HA/COC lock table)
-    // cannot head-of-line block DAT (NCBWrData) or RSP delivery.
     for (int ch = 0; ch < fabric::kChannelCount; ch++) {
         auto &rq = ready_[ch];
         auto &tq = toLink_[ch];
-        const int credits = static_cast<int>(kOutCap) - static_cast<int>(std::max(rq.size(), tq.size()));
         const int subs = die_.mr.subCnt[ch];
-        const int count = static_cast<int>(nis.size()) * subs;
+        const auto eslCh = static_cast<chi_interface::EChannelType>(ch);
         const int first = paced && ch == datCh ? rxDatRr_ : 0;
-        for (int k = 0; k < count; k++) {
-            const int i = (first + k) % count;
-            NetworkInterface *ni = nis[static_cast<std::size_t>(i / subs)][ch][static_cast<std::size_t>(i % subs)];
-            ni->deviceCredits = std::max(0, credits);
+
+        for (int k = 0; k < subs; k++) {
+            const int sub = (first + k) % subs;
+            const uint32_t subU = static_cast<uint32_t>(sub);
             if (rq.size() >= kOutCap || tq.size() >= kOutCap) continue;
             if (paced && !tick) continue;
-            const bool readReturn =
-                paced && ch == datCh && [&] {
-                    const Flit *peek = ni->peekOut(cycle);
-                    return peek && peek->txn && peek->txn->opcode == endpoints::CompData;
-                }();
+            if (!devPort_->check_flit(eslCh, subU)) continue;
+
             if (paced && ch == datCh) {
+                const auto *peek = devPort_->peek_flit(eslCh, subU);
+                const auto &dat = std::get<chi_interface::CHIDatInfo>(*peek);
+                const auto *pt = static_cast<const fabric::Transaction *>(dat.moonsim_txn);
+                const bool readReturn = pt && pt->opcode == endpoints::CompData;
                 if (readReturn ? rxReadCredit_ < compDataCost_ : rxWriteCredit_ <= 0) continue;
             }
-            Flit *f = ni->getFlitFromOut(cycle, die_.mech);
-            if (!f) continue;
-            fabric::Transaction *t = f->txn;
+
+            chi_interface::CHIFlitFields fields;
+            switch (eslCh) {
+            case chi_interface::Req_CHANNEL: {
+                chi_interface::CHIReqInfo msg;
+                if (!devPort_->get_flit(eslCh, &msg, subU)) continue;
+                fields = msg;
+                break;
+            }
+            case chi_interface::Rsp_CHANNEL: {
+                chi_interface::CHIRspInfo msg;
+                if (!devPort_->get_flit(eslCh, &msg, subU)) continue;
+                fields = msg;
+                break;
+            }
+            case chi_interface::Snp_CHANNEL: {
+                chi_interface::CHISnpInfo msg;
+                if (!devPort_->get_flit(eslCh, &msg, subU)) continue;
+                fields = msg;
+                break;
+            }
+            case chi_interface::Dat_CHANNEL: {
+                chi_interface::CHIDatInfo msg;
+                if (!devPort_->get_flit(eslCh, &msg, subU)) continue;
+                fields = msg;
+                break;
+            }
+            default:
+                continue;
+            }
+            pendingRxCredits_[ch][sub]++;
+
+            auto *t = static_cast<fabric::Transaction *>(fields.moonsim_txn);
             ASSERT(t, "placeholder flit reached a device bridge");
             if (paced && ch == datCh) {
                 if (t->opcode == endpoints::CompData) rxReadCredit_ -= compDataCost_;
                 else rxWriteCredit_--;
-                rxDatRr_ = (i + 1) % count;
+                rxDatRr_ = (sub + 1) % subs;
             }
             if (fabric::FlitTrace *tr = die_.flitTrace()) {
                 const int dt = excDevTypeFor(dev.deviceKind);
                 if (dt >= 0) {
-                    // SLLC D2D links carry 128 B DAT flits (2 link flits per 256 B CompData).
                     const bool emit =
-                        !(dt == fabric::exc_dev::SLLC_D2D && t->channel == Channel::DAT && f->total >= 4 &&
-                          (f->seq & 1u) != 0);
+                        !(dt == fabric::exc_dev::SLLC_D2D && t->channel == Channel::DAT && fields.moonsim_total >= 4 &&
+                          (fields.moonsim_seq & 1u) != 0);
                     if (emit) {
                         std::uint32_t eb = 0;
                         if (dt == fabric::exc_dev::COC && t->channel == Channel::REQ)
                             eb = t->traceZeroSize ? 0u : t->reqSizeBytes;
-                        else if (dt == fabric::exc_dev::HA && (t->channel == Channel::REQ || t->channel == Channel::SNP))
+                        else if (dt == fabric::exc_dev::HA &&
+                                 (t->channel == Channel::REQ || t->channel == Channel::SNP))
                             eb = t->traceZeroSize ? 0u : t->reqSizeBytes;
                         else if (dt == fabric::exc_dev::SLLC_D2D && t->channel == Channel::REQ)
                             eb = t->traceZeroSize ? 0u : t->reqSizeBytes;
                         tr->recordExc(now, dt, die_.def.id, dev.portId, *t, eb);
-                        // HA REQ/SNP excites both the HHA front-end and L2/HBM back-end.
                         if (dt == fabric::exc_dev::HA && (t->channel == Channel::REQ || t->channel == Channel::SNP))
                             tr->recordExc(now, dt, die_.def.id, dev.portId, *t, 0u);
                     }
                 }
             }
-            t->cbusy = std::max(t->cbusy, f->cbusy);
-            t->dfwLevel = std::max(t->dfwLevel, f->dfwLevel);
-            if (f->dfwSrc != fabric::Transaction::kDfwSrcCocL15) t->dfwSrc = 0;
-            die_.pool.release(f);
+            t->cbusy = std::max<std::uint8_t>(t->cbusy, static_cast<std::uint8_t>(fields.flit_cbusy));
+            t->dfwLevel = std::max(t->dfwLevel, fields.moonsim_dfw_level);
+            if (fields.moonsim_dfw_src != fabric::Transaction::kDfwSrcCocL15) t->dfwSrc = 0;
+
             InFlight &st = die_.inflight(t);
             if (++st.arrived < st.total) continue;
             TxnPtr done = st.txn;
@@ -363,6 +406,14 @@ void Bridge::drain(std::int64_t cycle) {
             if (done->dst.die == die_.def.id || (sink_ && sink_->takesTransit())) rq.push_back(std::move(done));
             else tq.push_back(std::move(done));
         }
+
+        for (int sub = 0; sub < subs; sub++) {
+            if (pendingRxCredits_[ch][sub] > 0 && rq.size() < kOutCap && tq.size() < kOutCap) {
+                devPort_->send_credit(eslCh, static_cast<uint32_t>(sub));
+                pendingRxCredits_[ch][sub]--;
+            }
+        }
+
         while (!rq.empty()) {
             TxnPtr &t = rq.front();
             if (sink_ && !sink_->canAccept(*t)) break;
@@ -373,6 +424,7 @@ void Bridge::drain(std::int64_t cycle) {
             die_.fabric.onDelivered(*out);
             if (sink_) sink_->deliver(std::move(out), now);
         }
+
         bool subBlocked[kMaxSub] = {};
         for (auto it = tq.begin(); it != tq.end();) {
             TxnPtr &t = *it;
@@ -383,13 +435,31 @@ void Bridge::drain(std::int64_t cycle) {
                 ++it;
                 continue;
             }
-            if (!gateway_->canTake(*t)) {
+            LinkGateway *targetGw = gateway_;
+            if (xbarGateways_.size() > 1) {
+                targetGw = nullptr;
+                const std::size_t n = xbarGateways_.size();
+                const std::size_t start = static_cast<std::size_t>(xbarRr_[ch][sub]) % n;
+                for (std::size_t k = 0; k < n; k++) {
+                    LinkGateway *cand = xbarGateways_[(start + k) % n];
+                    if (cand->canTake(*t)) {
+                        targetGw = cand;
+                        xbarRr_[ch][sub] = static_cast<int>((start + k + 1) % n);
+                        break;
+                    }
+                }
+                if (!targetGw) {
+                    subBlocked[sub] = true;
+                    ++it;
+                    continue;
+                }
+            } else if (!gateway_->canTake(*t)) {
                 subBlocked[sub] = true;
                 ++it;
                 continue;
             }
             t->dieCrossings++;
-            gateway_->take(std::move(t));
+            targetGw->take(std::move(t));
             it = tq.erase(it);
             txnsForwarded++;
         }

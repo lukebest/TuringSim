@@ -33,9 +33,12 @@ class CoalesceBuffer final : public ICoalesceBuffer {
     CoalesceBuffer(const CocConfig &cfg, fabric::SimKernel &k, Host &host, CocCounters &ctr,
                    std::shared_ptr<const Interleaver> intlv, int topDie)
         : cfg_(cfg), k_(k), host_(host), ctr_(ctr), period_(fabric::periodFromGHz(cfg.ghz)),
-          schd_(cfg.scheduleBuffer), lanes_(cfg.pipeLanes, cfg.interleaveBytes, std::move(intlv), topDie),
-          lock_(cfg.lockTable, cfg.cachelineBytes, cfg.sectorBytes(), cfg.maxCoalesce), txReq_(cfg.txReqBuffer),
-          bypass_(cfg.bypassFifo), limiter_(cfg.rdReqLimit, cfg.rdReqLimitBytesPerCycle, cfg.rdReqLimitThreshold) {}
+          intlv_(std::move(intlv)), topDie_(topDie),
+          schd_(cfg.scheduleBuffer), lanes_(cfg.pipeLanes, cfg.interleaveBytes, intlv_, topDie_),
+          lock_(cfg.lockTable, cfg.cachelineBytes, cfg.sectorBytes(), cfg.maxCoalesce, cfg.pipeLanes),
+          txReq_(cfg.txReqBuffer), bypass_(cfg.bypassFifo),
+          limiters_{RateLimiter(cfg.rdReqLimit, cfg.rdReqLimitBytesPerCycle, cfg.rdReqLimitThreshold),
+                    RateLimiter(cfg.rdReqLimit, cfg.rdReqLimitBytesPerCycle, cfg.rdReqLimitThreshold)} {}
 
     bool canAccept() const override {
         return !schd_.full() || (cfg_.schdBufFullPolicy == 0 && !bypass_.full());
@@ -52,24 +55,36 @@ class CoalesceBuffer final : public ICoalesceBuffer {
     Host &host_;
     CocCounters &ctr_;
     const Tick period_;
+    std::shared_ptr<const Interleaver> intlv_;
+    const int topDie_;
     ScheduleBuffer schd_;
     PipeLanes lanes_;
     LockTable lock_;
     TxReqBuffer txReq_;
     BypassFifo bypass_;
-    RateLimiter limiter_;
-    std::deque<std::uint64_t> waitTx_;       // locked entries waiting for a tx request buffer slot
-    std::vector<std::uint64_t> lockWaiters_; // requests cancelled because the lock table was full
-    std::set<std::uint64_t> bypassOut_;      // bypassed requests sent, not yet retired
+    RateLimiter limiters_[2];
+    std::deque<std::uint64_t> waitTx_;      // locked entries waiting for a tx request buffer slot
+    std::deque<std::uint64_t> lockWaiters_; // requests cancelled because the lock table was full
+    std::set<std::uint64_t> bypassOut_;     // bypassed requests sent, not yet retired
     std::set<Cycle> wakeups_;
     std::uint64_t nextDown_ = 0;
-    Cycle lastIssue_ = -1;
-    Cycle stallCountedTo_ = 0;
-    bool preferBypass_ = false;
+    Cycle lastIssue_[2] = {-1, -1};
+    Cycle stallCountedTo_[2] = {0, 0};
+    bool preferBypass_[2] = {false, false};
 
     Cycle cycleOf(Tick t) const { return (t + period_ - 1) / period_; }
     Tick tickOf(Cycle c) const { return c * period_; }
     void peak(std::int64_t &p, int v) { p = std::max<std::int64_t>(p, v); }
+    bool splitChannels() const { return cfg_.topUseSnpForReq && intlv_ != nullptr; }
+    int channelOf(std::uint64_t addr) const {
+        if (!splitChannels()) return 0;
+        try {
+            const int ioPort = topDie_ >= 0 ? intlv_->daw(addr, topDie_).ioPortId : intlv_->daw(addr).ioPortId;
+            return (ioPort & 1) ? 0 : 1;
+        } catch (const std::exception &) {
+            return 0;
+        }
+    }
 
     void wake(Cycle c);
     void tick(Cycle c);
@@ -105,8 +120,8 @@ void CoalesceBuffer::tick(Cycle c) {
     ctr_.endLockWaiters = static_cast<std::int64_t>(lockWaiters_.size());
     ctr_.lastActiveCycle = c;
     ctr_.endTxReadyIn = txReq_.empty() ? 0 : std::max<std::int64_t>(0, txReq_.front().readyAt - c);
-    ctr_.endLimiterLevel = static_cast<std::int64_t>(limiter_.level(c));
-    ctr_.endCanIssue = host_.canIssue() ? 0 : 1;
+    ctr_.endLimiterLevel = static_cast<std::int64_t>(std::max(limiters_[0].level(c), limiters_[1].level(c)));
+    ctr_.endCanIssue = (host_.canIssue(false) || (splitChannels() && host_.canIssue(true))) ? 0 : 1;
     std::int64_t schdReadyIn = -1;
     for (auto &kv : schd_.entries()) {
         const SchdEntry &e = kv.second;
@@ -119,6 +134,11 @@ void CoalesceBuffer::tick(Cycle c) {
 
 void CoalesceBuffer::push(CocReqPtr req, Tick) {
     const Cycle ready = cycleOf(req->arrived) + cfg_.rxReqLat;
+    if (cfg_.strictOrderEn && cfg_.writeBypass && req->kind == CocKind::Write && !bypass_.full() &&
+        lock_.lookup(*req).hit == LockTable::Hit::Miss) {
+        toBypass(req, ready);
+        return;
+    }
     if (!schd_.full()) {
         schd_.add(req, ready);
         peak(ctr_.schdBufPeak, schd_.size());
@@ -159,6 +179,7 @@ void CoalesceBuffer::schedule(Cycle c) {
 void CoalesceBuffer::pipeDone(std::uint64_t id, Cycle c) {
     SchdEntry &e = schd_.at(id);
     const CocReqPtr r = e.req;
+    const int lane = lanes_.laneOf(r->addr);
     const LockTable::Lookup lk = lock_.lookup(*r);
     switch (lk.hit) {
     case LockTable::Hit::Merge: {
@@ -167,17 +188,19 @@ void CoalesceBuffer::pipeDone(std::uint64_t id, Cycle c) {
         schd_.erase(id);
         ctr_.coalesceSucc++;
         grant(r, le->down, c);
+        if (!lockWaiters_.empty() && (!lock_.full(lane) || (cfg_.dozeBypass && !bypass_.full()))) wakeLockWaiters(c);
         break;
     }
     case LockTable::Hit::Conflict:
         ctr_.coalesceFail++;
         e.state = SchdEntry::State::Parked;
         lock_.find(lk.id)->waiters.push_back(id);
+        if (!lockWaiters_.empty() && (!lock_.full(lane) || (cfg_.dozeBypass && !bypass_.full()))) wakeLockWaiters(c);
         break;
     case LockTable::Hit::Miss:
-        if (!lock_.full()) {
+        if (!lock_.full(lane)) {
             DownReqPtr d = newDown(r, false);
-            LockEntry &le = lock_.insert(d);
+            LockEntry &le = lock_.insert(d, lane);
             peak(ctr_.lockTablePeak, lock_.size());
             schd_.erase(id);
             ctr_.nonCoalesce++;
@@ -236,68 +259,81 @@ void CoalesceBuffer::enqueueTx(LockEntry &e, Cycle c) {
     wake(c);
 }
 
-// At most one downstream REQ per cycle, round robin between the tx request
-// buffer and the bypass FIFO; reads pass the limiter, everything waits for
-// the IO port window.
+// At most one downstream request per IO sub-channel (REQ / SNP) per cycle,
+// round robin between the tx request buffer and the bypass FIFO; reads pass
+// their per-channel limiter, everything waits for that channel's IO window.
 void CoalesceBuffer::issue(Cycle c) {
-    if (lastIssue_ == c) {
-        // At most one downstream REQ per cycle. A request that arrived after
-        // this cycle's slot was used only has a wake for `c` pending, and that
-        // wake lands here — returning without a retry would strand it forever
-        // (the buffer then holds a ready request with no event left to serve
-        // it). Retry on the next cycle instead.
-        if (!txReq_.empty() || !bypass_.empty()) wake(c + 1);
-        return;
-    }
-    if (!txReq_.ready(c) && !bypass_.ready(c)) return;
-    if (!host_.canIssue()) {
-        ctr_.ioStallCycles++;
-        wake(c + 1);
-        return;
-    }
-    TxQueue *order[2] = {&txReq_, &bypass_};
-    if (preferBypass_) std::swap(order[0], order[1]);
-    Cycle limiterFree = std::numeric_limits<Cycle>::max();
-    for (TxQueue *q : order) {
-        if (!q->ready(c)) continue;
-        const DownReq &d = *q->front().down;
-        if (isRead(d.kind) && !limiter_.canSend(c)) {
-            limiterFree = limiter_.nextFree(c);
+    const int nCh = splitChannels() ? 2 : 1;
+    for (int ch = 0; ch < nCh; ++ch) {
+        auto isCh = [&](const TxSlot &s) { return !splitChannels() || channelOf(s.down->addr) == ch; };
+        if (!txReq_.findFirstReady(c, isCh) && !bypass_.findFirstReady(c, isCh)) continue;
+        if (lastIssue_[ch] == c) {
+            wake(c + 1);
             continue;
         }
-        TxSlot s = q->pop();
-        if (isRead(d.kind)) limiter_.onSend(d.size, c);
-        lastIssue_ = c;
-        preferBypass_ = q == &txReq_;
-        if (q == &txReq_) {
-            lock_.find(s.down->id)->stage = LockEntry::Stage::Issued;
-            while (!txReq_.full() && !waitTx_.empty()) {
-                LockEntry *le = lock_.find(waitTx_.front());
-                waitTx_.pop_front();
-                txReq_.push({le->down, c + 1});
-                le->stage = LockEntry::Stage::InTx;
-            }
-        } else {
-            bypassOut_.insert(s.down->id);
-            wakeLockWaiters(c);
+        if (!host_.canIssue(ch == 1)) {
+            ctr_.ioStallCycles++;
+            wake(c + 1);
+            continue;
         }
-        host_.onIssue(s.down, tickOf(c));
-        if (!txReq_.empty() || !bypass_.empty()) wake(c + 1);
-        return;
+        TxQueue *order[2] = {&txReq_, &bypass_};
+        if (preferBypass_[ch]) std::swap(order[0], order[1]);
+        Cycle limiterFree = std::numeric_limits<Cycle>::max();
+        bool issued = false;
+        for (TxQueue *q : order) {
+            const TxSlot *head = q->findFirstReady(c, isCh);
+            if (!head) continue;
+            const DownReq &d = *head->down;
+            if (isRead(d.kind) && !limiters_[ch].canSend(c)) {
+                limiterFree = std::min(limiterFree, limiters_[ch].nextFree(c));
+                continue;
+            }
+            TxSlot s;
+            q->popFirstReady(c, isCh, s);
+            if (isRead(d.kind)) limiters_[ch].onSend(d.size, c);
+            lastIssue_[ch] = c;
+            preferBypass_[ch] = (q == &txReq_);
+            if (q == &txReq_) {
+                lock_.find(s.down->id)->stage = LockEntry::Stage::Issued;
+                while (!txReq_.full() && !waitTx_.empty()) {
+                    LockEntry *le = lock_.find(waitTx_.front());
+                    waitTx_.pop_front();
+                    txReq_.push({le->down, c + 1});
+                    le->stage = LockEntry::Stage::InTx;
+                }
+            } else {
+                bypassOut_.insert(s.down->id);
+                wakeLockWaiters(c);
+            }
+            host_.onIssue(s.down, tickOf(c));
+            issued = true;
+            break;
+        }
+        if (!issued) {
+            if (limiterFree < std::numeric_limits<Cycle>::max()) {
+                ctr_.rateLimitStallCycles += std::max<Cycle>(0, limiterFree - std::max(c, stallCountedTo_[ch]));
+                stallCountedTo_[ch] = std::max(stallCountedTo_[ch], limiterFree);
+                wake(limiterFree);
+            }
+        } else if (txReq_.findFirstReady(c, isCh) || bypass_.findFirstReady(c, isCh)) {
+            wake(c + 1);
+        }
     }
-    // Only reads were ready and the limiter holds them.
-    ctr_.rateLimitStallCycles += std::max<Cycle>(0, limiterFree - std::max(c, stallCountedTo_));
-    stallCountedTo_ = std::max(stallCountedTo_, limiterFree);
-    wake(limiterFree);
+    const Cycle nextReady = std::min(txReq_.earliestReadyAt(), bypass_.earliestReadyAt());
+    if (nextReady < std::numeric_limits<Cycle>::max() && nextReady > c) wake(nextReady);
 }
 
 void CoalesceBuffer::wakeLockWaiters(Cycle c) {
     if (lockWaiters_.empty()) return;
-    for (std::uint64_t id : lockWaiters_) {
+    const int freeSlots =
+        lock_.totalFreeSlots() + (cfg_.dozeBypass ? std::max(0, cfg_.bypassFifo - bypass_.size()) : 0);
+    const std::size_t toWake = std::min<std::size_t>(lockWaiters_.size(), static_cast<std::size_t>(std::max(1, freeSlots)));
+    for (std::size_t i = 0; i < toWake; ++i) {
+        const std::uint64_t id = lockWaiters_.front();
+        lockWaiters_.pop_front();
         schd_.wake(id, c + 1);
         ctr_.reschedules++;
     }
-    lockWaiters_.clear();
     wake(c + 1);
 }
 

@@ -129,19 +129,20 @@ def copy_export(src: Path, out: Path) -> dict:
     bottom.mkdir(parents=True, exist_ok=True)
     top.mkdir(parents=True, exist_ok=True)
 
-    shutil.copyfile(src / "bottom_manyring.csv", bottom / "manyring.csv")
-    prov["parameter_AI_bottom/ring_cfg/manyring.csv"] = "export:bottom_manyring.csv " + sha(src / "bottom_manyring.csv")
+    for f in sorted(bottom.glob("Network_parameter*.csv*")):
+        f.unlink()
+    shutil.copyfile(src / "manyring.csv", bottom / "manyring.csv")
+    prov["parameter_AI_bottom/ring_cfg/manyring.csv"] = "export:manyring.csv " + sha(src / "manyring.csv")
+    shutil.copyfile(src / "Network_parameter_common.csv", bottom / "Network_parameter_common.csv")
+    prov["parameter_AI_bottom/ring_cfg/Network_parameter_common.csv"] = "export " + sha(src / "Network_parameter_common.csv")
     for f in sorted(src.glob("Network_parameter[0-9]*.csv*")):
+        if f.name.endswith("_Req") or f.name.endswith("_Snp"):
+            continue  # Skip stale 840-CS _Req/_Snp files left in export root.
         shutil.copyfile(f, bottom / f.name)
         prov[f"parameter_AI_bottom/ring_cfg/{f.name}"] = "export " + sha(f)
-    for name in ("port_3dio.toml", "port_ChangeRing_cc.toml", "port_ChangeRing_cw.toml",
-                 "port_ha.toml", "port_ha_special_routing.toml"):
-        shutil.copyfile(src / name, bottom / name)
-        prov[f"parameter_AI_bottom/ring_cfg/{name}"] = "export " + sha(src / name)
-    for name, text in (("port_sllc_d2d.toml", PORT_SLLC_D2D), ("port_sllc_d2u.toml", PORT_SLLC_D2U),
-                       ("Network_parameter_common.csv", BOTTOM_COMMON)):
-        (bottom / name).write_text(text)
-        prov[f"parameter_AI_bottom/ring_cfg/{name}"] = "generated"
+    for f in sorted(list(src.glob("port_*.toml")) + list(src.glob("nixbar_*.toml"))):
+        shutil.copyfile(f, bottom / f.name)
+        prov[f"parameter_AI_bottom/ring_cfg/{f.name}"] = "export " + sha(f)
 
     tsrc = src / "top_ring_cfg" / "ring_cfg"
     for f in sorted(tsrc.iterdir()):
@@ -225,7 +226,7 @@ def main() -> None:
     write_system(out)
     b = count(out / "parameter_AI_bottom/ring_cfg/manyring.csv", out / "parameter_AI_bottom/ring_cfg")
     t = count(out / "parameter_AI_top/ring_cfg/manyring.csv", out / "parameter_AI_top/ring_cfg")
-    expect_b = {"rings": 28, "cs": 840, "devices": 235, "deviceNis": 438, "connectPoints": 192}
+    expect_b = {"rings": 28, "cs": 870, "devices": 241, "deviceNis": 434, "connectPoints": 192}
     expect_t = {"rings": 2, "cs": 42, "devices": 36, "deviceNis": 36, "connectPoints": 0}
     for name, got, exp in (("bottom", b, expect_b), ("top", t, expect_t)):
         for k, v in exp.items():

@@ -68,7 +68,7 @@ class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
     fabric::Tick txPeriod() const { return txPeriod_; }
 
   private:
-    enum class Kind : std::uint8_t { Read, Write, AtomicStore, AtomicLoad };
+    enum class Kind : std::uint8_t { Read, Write, WriteBack, AtomicStore, AtomicLoad };
     struct Req {
         std::uint64_t id = 0;
         Kind kind = Kind::Read;
@@ -78,7 +78,11 @@ class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
         std::uint64_t tag = 0;
         fabric::GlobalPortId dataPeer; // COC IO port for DMT/DCT direct data (defaults to src)
         std::uint64_t dataTag = 0;     // COC downstream tag for DMT/DCT (defaults to tag)
-        bool isD2d = false;            // forwarded from remote proxy HA (ReadShared / MakeUnique)
+        fabric::GlobalPortId remoteHome; // valid iff this HA is acting as local Proxy HA for `r`
+        std::shared_ptr<endpoints::ReqInfo> reqInfo;
+        bool isD2d = false;            // forwarded from remote proxy HA (ReadShared / MakeUnique / WriteBackFull)
+        bool waitD2dRsp = false;       // proxy write waiting on MakeUnique Comp from remoteHome
+        bool waitL2Write = false;      // proxy write waiting on local L2 write completion
         int datSlot = -1;
         int pipe = 0;
         std::uint64_t lineB = 0, lineE = 0; // locked lines [lineB, lineE)
@@ -93,6 +97,8 @@ class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
         fabric::GlobalPortId requester;
         std::uint64_t reqTag = 0;
         Kind kind = Kind::Read;
+        std::uint64_t reqId = 0;       // owning proxy Req id when p_proxy_l2_cache_en=1
+        bool isWriteBack = false;      // dirty victim WriteBackFull from local proxy L2 to remoteHome
     };
     struct Refusal {
         int count = 0;
@@ -106,8 +112,10 @@ class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
     fabric::Tick period_, txPeriod_ = 0;
     HaCounters ctr_;
     ha::ProtocolQueue pq_;
-    ha::LockTable lock_;
-    ha::MergeBuffer merge_;
+    ha::ProtocolQueue d2dPq_;                     // Class-1 incoming D2D requests (deadlock-free)
+    std::vector<ha::LockTable> lock_;
+    std::vector<ha::LockTable> proxyLock_;        // disjoint remote-home lines locked by proxy HA
+    std::vector<ha::MergeBuffer> merge_;
     ha::TagDir tags_;
     std::unique_ptr<IL2Buffer> l2_;
     std::unique_ptr<Hbm> hbm_;
@@ -116,19 +124,31 @@ class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
     std::vector<RateLimiter> datLimiter_;         // per DAT sub-channel, in TX periods
     std::unordered_map<std::uint64_t, Req> reqs_;
     std::unordered_map<std::uint64_t, ProxyReq> proxyReqs_;
-    std::deque<std::uint64_t> rx_;                // rx REQ buffer
-    std::deque<std::uint64_t> mergeWait_;         // writes holding a lock, waiting for a merge entry
+    std::deque<std::uint64_t> rx_;                // rx REQ buffer (local / proxy)
+    std::deque<std::uint64_t> d2dRx_;             // rx D2D REQ/SNP buffer (ReadShared / MakeUnique)
+    std::vector<std::deque<std::uint64_t>> mergeWait_; // per-pipe writes holding a lock, waiting for a merge entry
     std::map<std::pair<fabric::GlobalPortId, std::uint64_t>, std::uint64_t> waitData_; // (src, tag) -> req
     std::map<std::pair<fabric::GlobalPortId, std::uint64_t>, fabric::Tick> earlyWriteData_; // D2D DCT race buffer
     std::map<fabric::GlobalPortId, Refusal> refused_;
     std::vector<fabric::Cycle> pipeFree_;         // next HHA cycle each pipeline can start a request
     std::vector<fabric::Tick> rspFree_, datFree_; // TX slots per sub-channel
+    // Reads waiting for a free TX DAT buffer entry (p_tx_dat_buffer_depth).
+    std::deque<std::uint64_t> txDatWait_;
+    bool txDatGated_ = false;   // a pipeline paused read dispatch on a full TX DAT buffer
+    std::size_t rspRr_ = 0;
     fabric::Tick reqFree_ = 0, snpFree_ = 0;      // TX slots for D2D proxy REQ/SNP forwarding
     std::uint64_t nextId_ = 0;
     std::set<fabric::Cycle> wakeups_;             // scheduled pump cycles
     fabric::Cycle lastPump_ = -1;
     int writebacks_ = 0;                          // victim writebacks in flight
-    int missInFlight_ = 0;                        // outstanding read misses (p_miss_buf_capacity)
+    std::vector<int> missInFlight_;               // per-pipe outstanding local-home read misses (p_miss_buf_capacity)
+    std::vector<int> proxyMissInFlight_;          // per-pipe outstanding proxy D2D read misses
+    std::vector<int> localInFlight_;              // per-pipe reqs_ count for Class-0 rx_/local/proxy
+    std::vector<int> d2dInFlight_;                // per-pipe reqs_ count for Class-1 d2dRx_
+    std::vector<int> localActive_;                // per-pipe admitted past rx_ into pq_/pipeline
+    std::vector<int> d2dActive_;                  // per-pipe admitted past d2dRx_ into d2dPq_/pipeline
+
+    bool multiDieD2d() const { return intlv_ && intlv_->memDieNum() > 1; }
 
     fabric::Cycle cycleOf(fabric::Tick t) const { return (t + period_ - 1) / period_; }
     fabric::Tick edge(fabric::Tick t) const { return cycleOf(t) * period_; }
@@ -137,9 +157,15 @@ class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
     int pipeOf(std::uint64_t addr) const;
     IDmc &dmcOf(std::uint64_t line);
 
+    static std::uint64_t calibGlobTx(const Req &r);
+
     void requestIn(const fabric::TxnPtr &t, fabric::Tick now);
     void proxyForward(const fabric::TxnPtr &t, const std::shared_ptr<endpoints::ReqInfo> &info, Kind kind,
                       fabric::Tick now);
+    void emitProxyFwd(const fabric::GlobalPortId &remoteHome, std::uint64_t ptag, Kind kind,
+                      std::shared_ptr<endpoints::ReqInfo> fwdInfo, fabric::Tick base);
+    void proxyDispatchRead(Req &r, fabric::Cycle c);
+    void proxyDispatchWrite(Req &r, fabric::Cycle c);
     void rspIn(const fabric::TxnPtr &t, fabric::Tick now);
     void writeDataIn(const fabric::TxnPtr &t, fabric::Tick now);
     void kick(fabric::Tick now);
@@ -151,11 +177,14 @@ class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
     using Next = void (HomeAgent::*)(std::uint64_t);
     void fetch(std::uint64_t id, fabric::Tick when, bool fill, bool readHits, Next next);
     void accessDone(std::uint64_t id, fabric::Tick at, Next next);
-    void fillLine(std::uint64_t line, std::uint32_t mask, bool dirty, fabric::Tick when);
+    void fillLine(std::uint64_t line, std::uint32_t mask, bool dirty, fabric::Tick when,
+                  fabric::GlobalPortId remoteHome = {});
+    void writeBackDmc(std::uint64_t id, fabric::Tick when);
     void dmcIssue(IDmc::Op op, std::uint64_t addr, std::uint32_t bytes, fabric::Tick when, IDmc::Done done);
     void l2Read(std::uint64_t addr, std::uint32_t bytes, fabric::Tick when, IL2Buffer::Done done);
     void l2Write(std::uint64_t addr, std::uint32_t bytes, fabric::Tick when, IL2Buffer::Done done);
     void readReady(std::uint64_t id);
+    void emitReadReady(std::uint64_t id);
     void writeL2(std::uint64_t id);
     void writeDone(std::uint64_t id);
     void finish(std::uint64_t id);
@@ -165,6 +194,8 @@ class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
     fabric::Tick sendRspTo(fabric::GlobalPortId dst, std::uint64_t tag, endpoints::Opcode op, fabric::Tick base,
                            std::shared_ptr<void> payload = nullptr);
     fabric::Tick sendData(const Req &r, fabric::Tick base);
+    fabric::Tick sendDataTo(fabric::GlobalPortId dst, std::uint64_t tag, int datSlot, endpoints::Opcode op,
+                            std::uint32_t size, fabric::Tick base);
 };
 
 } // namespace memsim

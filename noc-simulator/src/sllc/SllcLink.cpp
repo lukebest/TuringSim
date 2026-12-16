@@ -1,4 +1,6 @@
 #include "sllc/SllcLink.h"
+#include "endpoints/Protocol.h"
+#include "fabric/CalibTrace.h"
 #include "Utils.h"
 #include <algorithm>
 
@@ -11,6 +13,23 @@ namespace {
 
 void maxInto(fabric::Stats &s, const std::string &key, double v) {
     if (!s.has(key) || s.get(key) < v) s.set(key, v);
+}
+
+std::uint64_t calibGlobTx(const fabric::Transaction &tx) {
+    const bool isReq = tx.channel == fabric::Channel::REQ || tx.channel == fabric::Channel::SNP;
+    fabric::GlobalPortId cocPort = isReq ? tx.src : tx.dst;
+    std::uint64_t tag = tx.tag;
+    if (isReq && (tx.opcode == endpoints::ReadShared || tx.opcode == endpoints::MakeUnique ||
+                  tx.opcode == endpoints::WriteBackFull) && tx.payload) {
+        const auto *info = static_cast<const endpoints::ReqInfo *>(tx.payload.get());
+        if (info && info->origRequester.valid()) {
+            cocPort = info->origRequester;
+            tag = info->origTag;
+        }
+    }
+    return (static_cast<std::uint64_t>(cocPort.die) << 48) |
+           (static_cast<std::uint64_t>(cocPort.port & 0xFFFFu) << 32) |
+           static_cast<std::uint32_t>(tag);
 }
 
 } // namespace
@@ -92,6 +111,12 @@ void SllcLink::recvChiFlit() {
                    "SLLC " << name_ << " port " << p.index << " " << fabric::channelName(f.txn->channel) << " sub "
                            << sub << ": rx buffer full");
             q.push_back({std::move(f), cycle_, cycle_});
+            if (auto *ct = fabric::CalibTrace::active(); ct && q.back().f.seq == 0 && q.back().f.txn) {
+                const auto &tx = *q.back().f.txn;
+                ct->record(now, "SLLC_RX", tx.src.die, static_cast<std::uint32_t>(p.index),
+                           calibGlobTx(tx), static_cast<std::uint64_t>(tx.id), tx.channel, tx.opcode, tx.addr,
+                           tx.sizeBytes, static_cast<std::int64_t>(p.index));
+            }
             ChanStats &st = stats_[p.index][c];
             st.flitsIn++;
             st.rxPeak = std::max(st.rxPeak, static_cast<int>(q.size()));
@@ -138,6 +163,12 @@ void SllcLink::sendChiFlit() {
                     const fabric::Cycle transit = cycle_ - e.recv;
                     st.transitSum += static_cast<std::uint64_t>(transit);
                     st.transitMax = std::max(st.transitMax, transit);
+                    if (auto *ct = fabric::CalibTrace::active(); ct && e.f.seq == 0 && e.f.txn) {
+                        const auto &tx = *e.f.txn;
+                        ct->record(now, "SLLC_TX", tx.dst.die, static_cast<std::uint32_t>(o.index),
+                                   calibGlobTx(tx), static_cast<std::uint64_t>(tx.id), ch, tx.opcode, tx.addr,
+                                   tx.sizeBytes, static_cast<std::int64_t>(transit));
+                    }
                     o.peer->accept(std::move(e.f), now);
                 }
             }

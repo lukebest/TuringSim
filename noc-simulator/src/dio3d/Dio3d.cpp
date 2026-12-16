@@ -1,4 +1,5 @@
 #include "dio3d/Dio3d.h"
+#include "fabric/CalibTrace.h"
 #include "Utils.h"
 #include "endpoints/Protocol.h"
 #include <algorithm>
@@ -132,6 +133,17 @@ void Dio3d::recvChiFlit() {
                 dfwOwedMax_ = std::max(dfwOwedMax_, dfwMon_.owed_beats());
             }
             q.push_back({std::move(f), cyc + cfg_.rxTransLatency[c], cyc, out});
+            if (auto *ct = fabric::CalibTrace::active(); ct && q.back().f.seq == 0 && q.back().f.txn) {
+                const auto &tx = *q.back().f.txn;
+                const auto &cocPort = (ch == Channel::REQ || ch == Channel::SNP) ? tx.src : tx.dst;
+                const std::uint64_t globTx =
+                    (static_cast<std::uint64_t>(cocPort.die) << 48) |
+                    (static_cast<std::uint64_t>(cocPort.port & 0xFFFFu) << 32) |
+                    static_cast<std::uint32_t>(tx.tag);
+                ct->record(now, "DIO3D_RX", tx.src.die, static_cast<std::uint32_t>(p.index),
+                           globTx, static_cast<std::uint64_t>(tx.id), ch, tx.opcode, tx.addr,
+                           tx.sizeBytes, static_cast<std::int64_t>(side(p.index)));
+            }
             perf_.onRecv(p.index, ch);
             perf_.peak(p.index, ch, RxBuf, static_cast<int>(q.size()));
         }
@@ -168,6 +180,17 @@ void Dio3d::sendChiFlit() {
                     e.f.dfwLevel = static_cast<std::uint8_t>(std::max<std::uint32_t>(e.f.dfwLevel, maxLv));
                 }
                 perf_.onSend(p.index, ch, e.f.bytes, cycle_ - e.recv);
+                if (auto *ct = fabric::CalibTrace::active(); ct && e.f.seq == 0 && e.f.txn) {
+                    const auto &tx = *e.f.txn;
+                    const auto &cocPort = (ch == Channel::REQ || ch == Channel::SNP) ? tx.src : tx.dst;
+                    const std::uint64_t globTx =
+                        (static_cast<std::uint64_t>(cocPort.die) << 48) |
+                        (static_cast<std::uint64_t>(cocPort.port & 0xFFFFu) << 32) |
+                        static_cast<std::uint32_t>(tx.tag);
+                    ct->record(now, "DIO3D_TX", tx.dst.die, static_cast<std::uint32_t>(p.index),
+                               globTx, static_cast<std::uint64_t>(tx.id), ch, tx.opcode, tx.addr,
+                               tx.sizeBytes, static_cast<std::int64_t>(cycle_ - e.recv));
+                }
                 p.peer->accept(std::move(e.f), now);
             }
         }
@@ -306,27 +329,40 @@ int Dio3d::portSelect(int in, const LinkFlit &f) {
         if (ports_[o]->peer->costTo(dst, ch) >= 0) cand.push_back(o);
     ASSERT(!cand.empty(), "3DIO " << name_ << ": no port reaches " << dst.str());
     const int n = static_cast<int>(cand.size());
-    int pick;
+    int pick = cand[0];
     if (cfg_.tgtPortSelect == PortSelect::Interleave) {
-        // Prefer the bottom-die port with the fewest ring-bridge hops (cost tier
-        // = floor(cost / 500): 0-hop VRing < 1-hop HRing < 2-hop VRing), falling
-        // back to deterministic interleaving across equal-tier candidates.
-        int bestTier = std::numeric_limits<int>::max();
-        std::vector<int> bestCand;
-        for (int o : cand) {
-            const double cst = ports_[o]->peer->costTo(dst, ch);
-            const int tier = static_cast<int>(cst / 500.0);
-            if (tier < bestTier) {
-                bestTier = tier;
-                bestCand.clear();
-                bestCand.push_back(o);
-            } else if (tier == bestTier) {
-                bestCand.push_back(o);
+        bool selected = false;
+        if (side(in) == Top && bottomPortSelect_) {
+            const int idx = bottomPortSelect_(*f.txn, static_cast<int>(t.size()));
+            if (idx >= 0 && idx < static_cast<int>(t.size())) {
+                const int o = t[static_cast<std::size_t>(idx)];
+                if (ports_[o]->peer->costTo(dst, ch) >= 0) {
+                    pick = o;
+                    selected = true;
+                }
             }
         }
-        const std::vector<int> &pool = bestCand.empty() ? cand : bestCand;
-        pick = pool[(dst.port + 7u * static_cast<std::uint32_t>(dst.die)) %
-                    static_cast<std::uint32_t>(pool.size())];
+        if (!selected) {
+            // Prefer the bottom-die port with the fewest ring-bridge hops (cost tier
+            // = floor(cost / 500): 0-hop VRing < 1-hop HRing < 2-hop VRing), falling
+            // back to deterministic interleaving across equal-tier candidates.
+            int bestTier = std::numeric_limits<int>::max();
+            std::vector<int> bestCand;
+            for (int o : cand) {
+                const double cst = ports_[o]->peer->costTo(dst, ch);
+                const int tier = static_cast<int>(cst / 500.0);
+                if (tier < bestTier) {
+                    bestTier = tier;
+                    bestCand.clear();
+                    bestCand.push_back(o);
+                } else if (tier == bestTier) {
+                    bestCand.push_back(o);
+                }
+            }
+            const std::vector<int> &pool = bestCand.empty() ? cand : bestCand;
+            pick = pool[(dst.port + 7u * static_cast<std::uint32_t>(dst.die)) %
+                        static_cast<std::uint32_t>(pool.size())];
+        }
     } else {
         int &rr = p.rrSel[fabric::idx(ch)];
         int best = -1, bestK = 0;

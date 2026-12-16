@@ -1,0 +1,56 @@
+{
+  "_notes": [
+    "内部逐 flit 环网日志的映射。样本来源：docs/calibration/promptD_output.md。",
+    "records 之间没有换行，整份日志是一行，靠 record_split 按时间戳前缀切分。",
+    "Time 字段就是拍（整数）；行首的 [752.1 ns] 是同一个时钟的 ns 表示，不用它换算。",
+    "这一路日志没有地址字段：只用于 NoC 侧（注入/逐跳/弹出）的时序对比，不能做地址配对。",
+    "srcid/tgtid 的编码与 HHA 日志不同（此处 0x1004a 是 die+port 编码），两路日志不能按 id 直接关联。",
+    "loopedTimes / detour_idx 是偏转证据，暂未映射进 canonical，等偏转类探针时再加列。",
+    "addr 列在有 tgtid 的记录上承载目的节点号（编码 = die<<16 | port），用于跨机按目的节点配对。"
+  ],
+  "format": "text",
+  "record_split": "\\[\\d+(?:\\.\\d+)?\\s*ns\\]\\s*\\[DEBUG\\s*\\]",
+  "require": ["cycle", "tx_id"],
+  "fields": {
+    "cycle": {
+      "regex": "\\bTime\\s*:\\s*(\\d+)"
+    },
+    "tx_id": {
+      "regex": "flitID\"?\\s*:\\s*\"?(\\d+)"
+    },
+    "node_role": {
+      "regex": "(ManyRing_[A-Za-z0-9_]+)"
+    },
+    "channel": {
+      "regex": "\"channel\"\\s*:\\s*\"(\\w+)\""
+    },
+    "addr": {
+      "regex": "\"tgtid\"\\s*:\\s*\"(0x[0-9a-fA-F]+)\""
+    }
+  },
+  "event_rules": [
+    {
+      "regex": "pushFlitToOutputBuffer",
+      "event": "EJECT"
+    },
+    {
+      "regex": "pushFlitToIn\\s",
+      "event": "INJECT"
+    },
+    {
+      "regex": "sendFlit to direction",
+      "event": "ARRIVE"
+    }
+  ],
+  "time": {
+    "unit": "cycle"
+  },
+  "transforms": {},
+  "node_alias": {},
+  "defaults": {
+    "addr": "",
+    "bytes": 0,
+    "eject_fail": 0,
+    "channel": "NA"
+  }
+}

@@ -44,6 +44,7 @@ const std::set<std::string> kKeys = {
     "p_channel_interleave_bit",
     "p_xor_interleave_loop_cnt",
     "p_strict_order_en",
+    "p_write_bypass_en",
 };
 
 // Features the model does not implement: accepted only with the value that
@@ -125,6 +126,7 @@ CocConfig CocConfig::from(const MemParams &p) {
     c.channelIntlvBit = nonNegativeInt(p, "p_channel_interleave_bit", c.channelIntlvBit);
     c.xorIntlvLoopCnt = positiveInt(p, "p_xor_interleave_loop_cnt", c.xorIntlvLoopCnt);
     c.strictOrderEn = p.flag("p_strict_order_en", c.strictOrderEn);
+    c.writeBypass = p.flag("p_write_bypass_en", c.writeBypass);
 
     if (c.tagEnable && !c.tagAlwaysHit)
         throw std::runtime_error(

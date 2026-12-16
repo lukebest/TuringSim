@@ -61,6 +61,7 @@ class ICoalesceBuffer {
         // False while the IO port cannot take another request (3DIO back
         // pressure); the buffer retries on the next cycle.
         virtual bool canIssue() const { return true; }
+        virtual bool canIssue(bool /*useSnp*/) const { return canIssue(); }
     };
     virtual ~ICoalesceBuffer() = default;
 

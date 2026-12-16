@@ -3,6 +3,7 @@
 
 #include "fabric/DieLink.h"
 #include "fabric/NocPort.h"
+#include <algorithm>
 #include <array>
 #include <deque>
 #include <memory>
@@ -56,7 +57,10 @@ class LinkGateway : public fabric::LinkPeer {
   public:
     LinkGateway(const fabric::DieLink &link, fabric::LinkPort &port, std::uint32_t flitBytes);
 
-    void addMember(Bridge *b) { members_.push_back(b); }
+    void addMember(Bridge *b) {
+        if (b && std::find(members_.begin(), members_.end(), b) == members_.end()) members_.push_back(b);
+    }
+    const std::vector<Bridge *> &members() const { return members_; }
     const fabric::DieLink &link() const { return link_; }
     std::uint32_t flitBytes() const { return flitBytes_; }
     void setIoPort(std::unique_ptr<GatewayIoPort> io);

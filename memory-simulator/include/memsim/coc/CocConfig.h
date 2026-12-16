@@ -16,7 +16,7 @@ struct CocConfig {
     int ioPorts = 1;                   // p_io_port_cnt (only 1 is supported)
     int pipeLanes = 4;                 // p_local_pipeline_cnt (power of two)
     int scheduleBuffer = 32;           // p_schedule_buffer_size
-    int lockTable = 384;               // p_lock_table_capacity: 96 per local pipe, 4 pipes
+    int lockTable = 96;                // p_lock_table_capacity: per local pipe (4 pipes = 384 total)
     int txReqBuffer = 8;               // p_tx_req_buf_capacity
     int bypassFifo = 2;                // p_bypass_fifo_size
     std::uint32_t busBits = 512;       // p_bus_size_in_bit (DAT flit = busBits / 8 bytes)
@@ -49,6 +49,7 @@ struct CocConfig {
     int channelIntlvBit = 10;          // p_channel_interleave_bit
     int xorIntlvLoopCnt = 3;           // p_xor_interleave_loop_cnt
     bool strictOrderEn = false;        // p_strict_order_en (CompDBIDResp, CompAck, WriteNoSnpFull)
+    bool writeBypass = true;           // p_write_bypass_en (WriteNoSnpFull bypasses SchdBuf/LockTable)
 
     std::uint32_t datFlitBytes() const { return busBits / 8; }
     std::uint32_t sectorBytes() const { return cachelineBytes / static_cast<std::uint32_t>(sectors); }

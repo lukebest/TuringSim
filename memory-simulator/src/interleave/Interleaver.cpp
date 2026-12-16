@@ -125,14 +125,29 @@ DawResult Interleaver::daw(std::uint64_t pa, int topDie) const {
     DawResult d = daw(pa);
     // Mode 1 picks the 3DIO port from address XORs, not from the partition butterfly.
     if (!cfg_->top3dioRoute || cfg_->mode == 1) return d;
+    bool remapped = false;
+    if (cfg_->memDieNum == 2 && !cfg_->remotePairedHaId.empty() && d.haId >= 0 &&
+        d.haId < static_cast<int>(cfg_->remotePairedHaId.size())) {
+        const int perDie = cfg_->hhaNum / 2;
+        const int homeMemDie = d.haId < perDie ? 0 : 1;
+        const int topDomain = topDie >= 8 ? 1 : 0; // domain 0: top 1..6 <-> die 0, domain 1: top 8..13 <-> die 7
+        if (topDomain != homeMemDie) {
+            const int localHa = cfg_->remotePairedHaId[static_cast<std::size_t>(d.haId)];
+            if (localHa >= 0 && !cfg_->haToPartition.empty() &&
+                localHa < static_cast<int>(cfg_->haToPartition.size())) {
+                d.partitionId = cfg_->haToPartition[static_cast<std::size_t>(localHa)];
+                remapped = true;
+            }
+        }
+    }
     bool groupB = false;
     for (int die : cfg_->top3dioGroupBDies)
         if (die == topDie) {
             groupB = true;
             break;
         }
-    if (!groupB) return d;
-    intlv::applyTop3dio(*cfg_, d, true);
+    if (!groupB && !remapped) return d;
+    intlv::applyTop3dio(*cfg_, d, groupB);
     return d;
 }
 

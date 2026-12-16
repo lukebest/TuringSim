@@ -67,6 +67,7 @@ struct HbmConfig {
     // interleave over HHAs x channels removed. 1 = none (standalone); the
     // HomeAgent sets it when it runs with the shared Interleaver.
     int deintlvWays = 1;               // deintlv_ways
+    bool closePageAp = false;          // close_page_ap: auto-precharge on final burst of open row (RD_AP / WR_AP)
 
     std::uint32_t burstBytes() const { return static_cast<std::uint32_t>(jedecBits * bl / 8); }
     // Peak data rate of one channel in GB/s.

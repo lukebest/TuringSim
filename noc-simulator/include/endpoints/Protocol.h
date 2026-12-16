@@ -31,6 +31,7 @@ enum Opcode : std::uint16_t {
     CompAck = 13,        // ESL RSP 0x102
     CompDBIDResp = 14,   // ESL RSP 0x105
     RespSepData = 15,    // ESL RSP 0x10a (D2D proxy read rsp)
+    WriteBackFull = 16,  // ESL REQ 0x01b (D2D dirty eviction)
 };
 
 enum class ReqKind : std::uint8_t { Unspecified, Read, Write, AtomicStore, AtomicLoad };

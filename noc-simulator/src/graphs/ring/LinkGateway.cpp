@@ -128,14 +128,23 @@ void LinkGateway::commit(fabric::Tick now) {
                 }
                 Bridge *best = members_.size() == 1 ? members_[0] : nullptr;
                 double bestCost = std::numeric_limits<double>::infinity();
-                if (!best)
+                if (!best) {
+                    Bridge *fallback = nullptr;
+                    double fallbackCost = std::numeric_limits<double>::infinity();
                     for (Bridge *b : members_) {
                         const double cst = b->costTo(t.dst, ch);
-                        if (cst >= 0 && cst < bestCost) {
+                        if (cst < 0) continue;
+                        if (cst < bestCost) {
                             bestCost = cst;
                             best = b;
                         }
+                        if (b->canAcceptForward(ch, sub) && cst < fallbackCost) {
+                            fallbackCost = cst;
+                            fallback = b;
+                        }
                     }
+                    if (best && !best->canAcceptForward(ch, sub) && fallback) best = fallback;
+                }
                 ASSERT(best, "gateway on link " << link_.name() << ": no bridge can reach " << t.dst.str());
                 if (!best->canAcceptForward(ch, sub)) break;
                 readyFlits_[c][sub] -= static_cast<int>(rq.front().flits);

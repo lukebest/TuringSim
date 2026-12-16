@@ -20,9 +20,9 @@ TEST(dv200_die_counts) {
     const MultiRing &b = *t->die(0).mr;
     CHECK_EQ(b.ringCnt, 28);
     CHECK_EQ(b.hRingCnt, 12);
-    CHECK_EQ(b.totalCs(), 840);
-    CHECK_EQ(static_cast<int>(b.devices.size()), 235);
-    CHECK_EQ(b.deviceNiCount(), 438);
+    CHECK_EQ(b.totalCs(), 870);
+    CHECK_EQ(static_cast<int>(b.devices.size()), 241);
+    CHECK_EQ(b.deviceNiCount(), 434);
     CHECK_EQ(static_cast<int>(b.connectPoints.size()), 192);
     int k3dio = 0, ha = 0, d2d = 0, d2u = 0, stars = 0, x1 = 0, x2 = 0;
     for (auto &d : b.devices) {
@@ -36,10 +36,10 @@ TEST(dv200_die_counts) {
     CHECK_EQ(k3dio, 96);
     CHECK_EQ(ha, 96);
     CHECK_EQ(d2d, 32);
-    CHECK_EQ(d2u, 10);
+    CHECK_EQ(d2u, 16);
     CHECK_EQ(stars, 1);
-    CHECK_EQ(x1, 32);
-    CHECK_EQ(x2, 203);
+    CHECK_EQ(x1, 48);
+    CHECK_EQ(x2, 193);
     // every top die shares one topology
     for (int d = 1; d <= 6; d++) {
         const MultiRing &tp = *t->die(d).mr;
@@ -54,11 +54,11 @@ TEST(dv200_die_counts) {
 TEST(dv200_ring_latency_totals) {
     const MultiRing &b = *dv200()->die(0).mr;
     // Sum of CC link latencies per ring (the reference oneCycleLatency).
-    for (int r = 0; r < 12; r++) CHECK_EQ(b.rings[r][3].oneCycleLatency, 80);
-    CHECK_EQ(b.rings[12][3].oneCycleLatency, 106);
-    CHECK_EQ(b.rings[13][3].oneCycleLatency, 106);
-    for (int r = 14; r < 26; r++) CHECK_EQ(b.rings[r][3].oneCycleLatency, 102);
-    CHECK_EQ(b.rings[26][3].oneCycleLatency, 108);
+    for (int r = 0; r < 12; r++) CHECK_EQ(b.rings[r][3].oneCycleLatency, 106);
+    CHECK_EQ(b.rings[12][3].oneCycleLatency, 129);
+    CHECK_EQ(b.rings[13][3].oneCycleLatency, 129);
+    for (int r = 14; r < 26; r++) CHECK_EQ(b.rings[r][3].oneCycleLatency, 124);
+    CHECK_EQ(b.rings[26][3].oneCycleLatency, 129);
     const MultiRing &tp = *dv200()->die(1).mr;
     CHECK_EQ(tp.rings[0][3].oneCycleLatency, 42);
     CHECK_EQ(tp.rings[0][3].etagReserveCycle, 10);
@@ -122,7 +122,7 @@ TEST(port_config_rules) {
     CHECK_EQ((*cc)[Channel::DAT].l1SwapDirection, 0);
     CHECK_EQ((*cc)[Channel::DAT].maxSplitNum, 1);
     CHECK_EQ((*cc)[Channel::REQ].maxSplitNum, 2);
-    CHECK_EQ((*cc)[Channel::REQ].outBufDepth, 15);
+    CHECK_EQ((*cc)[Channel::REQ].outBufDepth, 13);
     CHECK_EQ((*cc)[Channel::REQ].outLatency, 4);
     CHECK_EQ((*cc)[Channel::REQ].itagThreshold, 100); // not set -> reference default
     CHECK_THROWS(PortConfig::fromToml(TomlDoc::parseString("[common]\nbogusKey = 1\n"), "x"));

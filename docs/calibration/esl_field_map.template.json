@@ -1,0 +1,42 @@
+{
+  "_notes": [
+    "针对内部 HHA 逐事务 debug 日志（HA_<a>_<b>_<c>_<n>_debug.txt）实测格式生成，已用 283 行真实样本验证。",
+    "时间列是 ns（1 位小数），HHA 时钟 1.8 GHz -> ps_per_cycle = 555.556。",
+    "size 是十六进制且表示 log2(字节数)：size: 0x6 -> 64B，由 transforms.bytes=pow2 处理。",
+    "tx_id 用日志里的 task：它在一份日志内部自洽，可用于算单侧延迟。",
+    "跨机配对不能靠 task：两台仿真器各自分配事务号，永不相同。差分时用 --key addr。",
+    "RSP/DAT 行不带 addr，因此在 --key addr 模式下会被自动排除；这是日志本身的限制。",
+    "eject_fail 目前恒为 0：日志里的 retry cnt 是重试计数，不是弹出失败，语义确认前不映射。"
+  ],
+  "format": "text",
+  "fields": {
+    "cycle": { "regex": "^\\[(\\d+\\.\\d+)\\s+ns\\]" },
+    "tx_id": { "regex": "\\btask=(\\d+)" },
+    "node_role": { "regex": "\\b[Pp]ort_(\\d+)" },
+    "channel": { "regex": "<(REQ|RSP|SNP|DAT)," },
+    "addr": { "regex": "\\baddr[=:]\\s*(0x[0-9a-fA-F]+)" },
+    "bytes": { "regex": "\\bsize[=:]\\s*(0x[0-9a-fA-F]+)" }
+  },
+  "event_rules": [
+    { "regex": "no credit|txdat limit", "event": "BLOCK" },
+    { "regex": "RECV PGRANT|RESEND ready", "event": "RETRY" },
+    { "regex": "WR CMD COMPLETE|req complete\\(pre-release\\)|recv chi rsp of Comp", "event": "COMPLETE" },
+
+    { "regex": "\\[TOP RXREQ", "event": "ARRIVE" },
+    { "regex": "\\[TOP RXSNP", "event": "ARRIVE" },
+    { "regex": "\\[TOP RXRSP", "event": "ARRIVE" },
+    { "regex": "\\[TOP RXDAT", "event": "ARRIVE" },
+    { "regex": "\\[RX MEM (RSP|DAT)", "event": "ARRIVE" },
+
+    { "regex": "\\[TOP TXREQ", "event": "INJECT" },
+    { "regex": "\\[TOP TXSNP", "event": "INJECT" },
+    { "regex": "\\[TOP TXRSP", "event": "INJECT" },
+    { "regex": "\\[TOP TXDAT", "event": "INJECT" },
+    { "regex": "DDR_INTF SCH\\[\\d+\\]\\[\\d+\\] TX CMD SUCC", "event": "INJECT" }
+  ],
+  "require": ["addr", "channel"],
+  "time": { "unit": "ns", "ps_per_cycle": 555.556 },
+  "transforms": { "bytes": "pow2" },
+  "node_alias": {},
+  "defaults": { "eject_fail": 0, "tx_id": "0" }
+}

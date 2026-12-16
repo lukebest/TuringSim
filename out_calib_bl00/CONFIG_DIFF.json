@@ -1,0 +1,2136 @@
+{
+ "modules": [
+  {
+   "module": "3dio",
+   "matched_count": 48,
+   "diff_count": 0,
+   "diffs": [],
+   "moon_only_count": 0,
+   "moon_only": [],
+   "esl_only_count": 6,
+   "esl_only": [
+    {
+     "key": "p_cbusy_dat_txbuf_to_rsp",
+     "esl": "0"
+    },
+    {
+     "key": "p_cbusy_req_txbuf_to_dat",
+     "esl": "0"
+    },
+    {
+     "key": "p_cbusy_req_txbuf_to_rsp",
+     "esl": "0"
+    },
+    {
+     "key": "p_cbusy_rsp_rxbuf_to_rsp",
+     "esl": "0"
+    },
+    {
+     "key": "p_debug_log_enable",
+     "esl": "0"
+    },
+    {
+     "key": "p_overwrite_debug_log_enable",
+     "esl": "0"
+    }
+   ],
+   "esl_found": true
+  },
+  {
+   "module": "sllc",
+   "matched_count": 1,
+   "diff_count": 0,
+   "diffs": [],
+   "moon_only_count": 34,
+   "moon_only": [
+    {
+     "key": "dat_flit_bytes",
+     "moon": "64"
+    },
+    {
+     "key": "decoder_delay",
+     "moon": "0"
+    },
+    {
+     "key": "flit_bits_dat",
+     "moon": "760"
+    },
+    {
+     "key": "flit_bits_req",
+     "moon": "159"
+    },
+    {
+     "key": "flit_bits_rsp",
+     "moon": "70"
+    },
+    {
+     "key": "flit_bits_snp",
+     "moon": "159"
+    },
+    {
+     "key": "lane_cnt",
+     "moon": "2"
+    },
+    {
+     "key": "max_flits_per_cycle_dat",
+     "moon": "2"
+    },
+    {
+     "key": "max_flits_per_cycle_req",
+     "moon": "1"
+    },
+    {
+     "key": "max_flits_per_cycle_rsp",
+     "moon": "2"
+    },
+    {
+     "key": "max_flits_per_cycle_snp",
+     "moon": "1"
+    },
+    {
+     "key": "remote_credit_dat",
+     "moon": "68"
+    },
+    {
+     "key": "remote_credit_req",
+     "moon": "64"
+    },
+    {
+     "key": "remote_credit_rsp",
+     "moon": "64"
+    },
+    {
+     "key": "remote_credit_snp",
+     "moon": "64"
+    },
+    {
+     "key": "ring2sllc_delay",
+     "moon": "1"
+    },
+    {
+     "key": "rx_dat_buffer_size",
+     "moon": "8"
+    },
+    {
+     "key": "rx_req_buffer_size",
+     "moon": "8"
+    },
+    {
+     "key": "rx_rsp_buffer_size",
+     "moon": "8"
+    },
+    {
+     "key": "rx_snp_buffer_size",
+     "moon": "8"
+    },
+    {
+     "key": "sioe_sync_lat",
+     "moon": "3"
+    },
+    {
+     "key": "sioe_to_sllc_delay",
+     "moon": "1"
+    },
+    {
+     "key": "sllc2ring_delay",
+     "moon": "1"
+    },
+    {
+     "key": "sllc_cross_sio_delay",
+     "moon": "8"
+    },
+    {
+     "key": "sllc_to_sioe_delay",
+     "moon": "1"
+    },
+    {
+     "key": "sub_channel_cnt",
+     "moon": "1,2,1,2"
+    },
+    {
+     "key": "sync_lat",
+     "moon": "3"
+    },
+    {
+     "key": "tx_buf_delay",
+     "moon": "1"
+    },
+    {
+     "key": "tx_dat_buffer_size",
+     "moon": "12"
+    },
+    {
+     "key": "tx_pld_bits",
+     "moon": "769"
+    },
+    {
+     "key": "tx_pld_dat_mix_enable",
+     "moon": "1"
+    },
+    {
+     "key": "tx_req_buffer_size",
+     "moon": "12"
+    },
+    {
+     "key": "tx_rsp_buffer_size",
+     "moon": "12"
+    },
+    {
+     "key": "tx_snp_buffer_size",
+     "moon": "12"
+    }
+   ],
+   "esl_only_count": 80,
+   "esl_only": [
+    {
+     "key": "Cbusy_Sllc_Enable",
+     "esl": "0"
+    },
+    {
+     "key": "Cbusy_rxdat_to_rxdat",
+     "esl": "1"
+    },
+    {
+     "key": "Cbusy_rxdat_to_txdat",
+     "esl": "1"
+    },
+    {
+     "key": "Cbusy_rxdat_to_txreq",
+     "esl": "0"
+    },
+    {
+     "key": "Cbusy_rxdat_to_txrsp",
+     "esl": "1"
+    },
+    {
+     "key": "Cbusy_rxreq_to_txrsp",
+     "esl": "0"
+    },
+    {
+     "key": "Cbusy_rxrsp_to_rxdat",
+     "esl": "1"
+    },
+    {
+     "key": "Cbusy_rxrsp_to_rxrsp",
+     "esl": "1"
+    },
+    {
+     "key": "Cbusy_rxrsp_to_txreq",
+     "esl": "0"
+    },
+    {
+     "key": "Cbusy_txdat_to_rxreq",
+     "esl": "0"
+    },
+    {
+     "key": "Cbusy_txdat_to_rxrsp",
+     "esl": "1"
+    },
+    {
+     "key": "Cbusy_txdat_to_txdat",
+     "esl": "1"
+    },
+    {
+     "key": "Cbusy_txreq_to_rxdat",
+     "esl": "0"
+    },
+    {
+     "key": "Cbusy_txreq_to_rxrsp",
+     "esl": "0"
+    },
+    {
+     "key": "Cbusy_txrsp_to_rxreq",
+     "esl": "0"
+    },
+    {
+     "key": "Cbusy_txrsp_to_txdat",
+     "esl": "1"
+    },
+    {
+     "key": "Cbusy_txrsp_to_txrsp",
+     "esl": "1"
+    },
+    {
+     "key": "RxDAT_Cbusy_Depth",
+     "esl": "20,16,6"
+    },
+    {
+     "key": "RxRSP_Cbusy_Depth",
+     "esl": "23,20,15"
+    },
+    {
+     "key": "RxReq_Cbusy_Depth",
+     "esl": "23,20,15"
+    },
+    {
+     "key": "TxDAT_Cbusy_Depth",
+     "esl": "7,5,2"
+    },
+    {
+     "key": "TxRSP_Cbusy_Depth",
+     "esl": "7,5,2"
+    },
+    {
+     "key": "TxReq_Cbusy_Depth",
+     "esl": "7,5,2"
+    },
+    {
+     "key": "architecture.is_d2d",
+     "esl": "1"
+    },
+    {
+     "key": "buffer.ring2sllcDatBufDepth",
+     "esl": "8,8"
+    },
+    {
+     "key": "buffer.ring2sllcHscbBufDepth",
+     "esl": "8,8"
+    },
+    {
+     "key": "buffer.ring2sllcReqBufDepth",
+     "esl": "8,8"
+    },
+    {
+     "key": "buffer.ring2sllcRspBufDepth",
+     "esl": "8,8"
+    },
+    {
+     "key": "buffer.ring2sllcSnpBufDepth",
+     "esl": "8,8"
+    },
+    {
+     "key": "buffer.sllc2ringDatBufDepth",
+     "esl": "8,8"
+    },
+    {
+     "key": "buffer.sllc2ringHscbBufDepth",
+     "esl": "8,8"
+    },
+    {
+     "key": "buffer.sllc2ringReqBufDepth",
+     "esl": "8,8"
+    },
+    {
+     "key": "buffer.sllc2ringRspBufDepth",
+     "esl": "8,8"
+    },
+    {
+     "key": "buffer.sllc2ringSnpBufDepth",
+     "esl": "8,8"
+    },
+    {
+     "key": "buffer.sllcRxAsyncBufDepth",
+     "esl": "12,12"
+    },
+    {
+     "key": "buffer.sllcTxAsyncBufDepth",
+     "esl": "12,12"
+    },
+    {
+     "key": "cbusy.Cbusy_Sllc_Enable",
+     "esl": "0"
+    },
+    {
+     "key": "cbusy.Cbusy_rxdat_to_rxdat",
+     "esl": "1"
+    },
+    {
+     "key": "cbusy.Cbusy_rxdat_to_txdat",
+     "esl": "1"
+    },
+    {
+     "key": "cbusy.Cbusy_rxdat_to_txreq",
+     "esl": "0"
+    },
+    {
+     "key": "cbusy.Cbusy_rxdat_to_txrsp",
+     "esl": "1"
+    },
+    {
+     "key": "cbusy.Cbusy_rxreq_to_txrsp",
+     "esl": "0"
+    },
+    {
+     "key": "cbusy.Cbusy_rxrsp_to_rxdat",
+     "esl": "1"
+    },
+    {
+     "key": "cbusy.Cbusy_rxrsp_to_rxrsp",
+     "esl": "1"
+    },
+    {
+     "key": "cbusy.Cbusy_rxrsp_to_txreq",
+     "esl": "0"
+    },
+    {
+     "key": "cbusy.Cbusy_txdat_to_rxreq",
+     "esl": "0"
+    },
+    {
+     "key": "cbusy.Cbusy_txdat_to_rxrsp",
+     "esl": "1"
+    },
+    {
+     "key": "cbusy.Cbusy_txdat_to_txdat",
+     "esl": "1"
+    },
+    {
+     "key": "cbusy.Cbusy_txreq_to_rxdat",
+     "esl": "0"
+    },
+    {
+     "key": "cbusy.Cbusy_txreq_to_rxrsp",
+     "esl": "0"
+    },
+    {
+     "key": "cbusy.Cbusy_txrsp_to_rxreq",
+     "esl": "0"
+    },
+    {
+     "key": "cbusy.Cbusy_txrsp_to_txdat",
+     "esl": "1"
+    },
+    {
+     "key": "cbusy.Cbusy_txrsp_to_txrsp",
+     "esl": "1"
+    },
+    {
+     "key": "cbusy.RxDAT_Cbusy_Depth",
+     "esl": "20,16,6"
+    },
+    {
+     "key": "cbusy.RxRSP_Cbusy_Depth",
+     "esl": "23,20,15"
+    },
+    {
+     "key": "cbusy.RxReq_Cbusy_Depth",
+     "esl": "23,20,15"
+    },
+    {
+     "key": "cbusy.TxDAT_Cbusy_Depth",
+     "esl": "7,5,2"
+    },
+    {
+     "key": "cbusy.TxRSP_Cbusy_Depth",
+     "esl": "7,5,2"
+    },
+    {
+     "key": "cbusy.TxReq_Cbusy_Depth",
+     "esl": "7,5,2"
+    },
+    {
+     "key": "chiCreditDelay",
+     "esl": "0"
+    },
+    {
+     "key": "crdRrNum",
+     "esl": "6"
+    },
+    {
+     "key": "credit.crdRrNum",
+     "esl": "6"
+    },
+    {
+     "key": "credit.datInitCrdNum",
+     "esl": "68"
+    },
+    {
+     "key": "credit.hscbInitCrdNum",
+     "esl": "64"
+    },
+    {
+     "key": "credit.idleFlitCrdTh",
+     "esl": "16"
+    },
+    {
+     "key": "credit.reqInitCrdNum",
+     "esl": "64"
+    },
+    {
+     "key": "credit.rspInitCrdNum",
+     "esl": "64"
+    },
+    {
+     "key": "credit.snpInitCrdNum",
+     "esl": "64"
+    },
+    {
+     "key": "credit.txDatCrdTh",
+     "esl": "1"
+    },
+    {
+     "key": "credit.txHscbCrdTh",
+     "esl": "2"
+    },
+    {
+     "key": "credit.txReqCrdTh",
+     "esl": "2"
+    },
+    {
+     "key": "credit.txRspCrdTh",
+     "esl": "2"
+    },
+    {
+     "key": "credit.txSnpCrdTh",
+     "esl": "2"
+    },
+    {
+     "key": "datInitCrdNum",
+     "esl": "68"
+    },
+    {
+     "key": "decoderDelay",
+     "esl": "0"
+    },
+    {
+     "key": "hscbInitCrdNum",
+     "esl": "64"
+    },
+    {
+     "key": "idleFlitCrdTh",
+     "esl": "16"
+    },
+    {
+     "key": "inter_low_power.inter_lp_drain_timeout",
+     "esl": "256"
+    },
+    {
+     "key": "inter_low_power.inter_lp_mode_en",
+     "esl": "0"
+    },
+    {
+     "key": "inter_low_power.inter_lp_swap_recover_level",
+     "esl": "1"
+    }
+   ],
+   "esl_found": true
+  },
+  {
+   "module": "coc",
+   "matched_count": 28,
+   "diff_count": 0,
+   "diffs": [],
+   "moon_only_count": 6,
+   "moon_only": [
+    {
+     "key": "p_rx_dat_buffer_lat",
+     "moon": "1"
+    },
+    {
+     "key": "p_rx_req_buffer_lat",
+     "moon": "1"
+    },
+    {
+     "key": "p_rx_rsp_buffer_lat",
+     "moon": "1"
+    },
+    {
+     "key": "p_tx_dat_buffer_lat",
+     "moon": "1"
+    },
+    {
+     "key": "p_tx_req_buffer_lat",
+     "moon": "4"
+    },
+    {
+     "key": "p_tx_rsp_buffer_lat",
+     "moon": "4"
+    }
+   ],
+   "esl_only_count": 80,
+   "esl_only": [
+    {
+     "key": "p_backend_frequency_ratio",
+     "esl": "2"
+    },
+    {
+     "key": "p_bottom_use_snp_channel_for_req",
+     "esl": "1"
+    },
+    {
+     "key": "p_bus_size_ratio",
+     "esl": "1"
+    },
+    {
+     "key": "p_cache_bank_num_per_pipe",
+     "esl": "2"
+    },
+    {
+     "key": "p_cache_port_cnt",
+     "esl": "4"
+    },
+    {
+     "key": "p_cache_replacement_policy",
+     "esl": "1"
+    },
+    {
+     "key": "p_cache_wr_lat",
+     "esl": "1"
+    },
+    {
+     "key": "p_cnfl_buf_rd_req_timecnt_threshold",
+     "esl": "4"
+    },
+    {
+     "key": "p_cnfl_buf_rd_req_timeout_check_en",
+     "esl": "1"
+    },
+    {
+     "key": "p_cnfl_buf_rd_req_timeout_check_period",
+     "esl": "64"
+    },
+    {
+     "key": "p_cnfl_buf_rx_rd_req_buf_depth",
+     "esl": "8"
+    },
+    {
+     "key": "p_cnfl_buf_rx_wr_dat_buf_depth",
+     "esl": "4"
+    },
+    {
+     "key": "p_coalesce_buffer_3dio_has_xbar",
+     "esl": "0"
+    },
+    {
+     "key": "p_coalesce_buffer_3dio_txreq_multipush",
+     "esl": "0"
+    },
+    {
+     "key": "p_coalesce_buffer_cbusy_en",
+     "esl": "0"
+    },
+    {
+     "key": "p_coalesce_buffer_cbusy_window_size",
+     "esl": "64"
+    },
+    {
+     "key": "p_coalesce_buffer_early_dat_return_enable",
+     "esl": "0"
+    },
+    {
+     "key": "p_coalesce_buffer_extra_window",
+     "esl": "0"
+    },
+    {
+     "key": "p_coalesce_buffer_prefetch_mode",
+     "esl": "0"
+    },
+    {
+     "key": "p_coalesce_buffer_prefetch_size",
+     "esl": "256"
+    },
+    {
+     "key": "p_coalesce_buffer_static_window",
+     "esl": "0"
+    },
+    {
+     "key": "p_coalesce_buffer_table_access_latency",
+     "esl": "0"
+    },
+    {
+     "key": "p_coalesce_buffer_tx_dat_merge_en",
+     "esl": "1"
+    },
+    {
+     "key": "p_coalesce_buffer_txdat_limit_bytes_per_cycle",
+     "esl": "64"
+    },
+    {
+     "key": "p_coalesce_buffer_txdat_limit_en",
+     "esl": "0"
+    },
+    {
+     "key": "p_coalesce_buffer_txdat_limit_threshold",
+     "esl": "256"
+    },
+    {
+     "key": "p_coalesce_buffer_txrsp_based_on_tgtid",
+     "esl": "0"
+    },
+    {
+     "key": "p_coalesce_buffer_window_enable_threshold",
+     "esl": "4294967295"
+    },
+    {
+     "key": "p_coalesce_bypass_window_size",
+     "esl": "125"
+    },
+    {
+     "key": "p_coalesce_parallel_enable",
+     "esl": "0"
+    },
+    {
+     "key": "p_coalesce_window_bypass_en",
+     "esl": "0"
+    },
+    {
+     "key": "p_coalesce_window_bypass_thd",
+     "esl": "5"
+    },
+    {
+     "key": "p_conflict_buffer_allow_multi_push",
+     "esl": "0"
+    },
+    {
+     "key": "p_conflict_buffer_wr_dat_buf_schd_policy",
+     "esl": "0"
+    },
+    {
+     "key": "p_dat_channel_ring_port_id_list",
+     "esl": "0,1"
+    },
+    {
+     "key": "p_debug_interval",
+     "esl": "1048576"
+    },
+    {
+     "key": "p_debug_log_enable",
+     "esl": "0"
+    },
+    {
+     "key": "p_debug_log_level",
+     "esl": "0"
+    },
+    {
+     "key": "p_didt_monitor_ascend_weight_list",
+     "esl": "8,8,4,4,2,2,1,1,0,0,0,0,0,0,0,0"
+    },
+    {
+     "key": "p_didt_monitor_descend_weight_list",
+     "esl": "0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0"
+    },
+    {
+     "key": "p_didt_monitor_enable",
+     "esl": "1"
+    },
+    {
+     "key": "p_didt_monitor_end_bit",
+     "esl": "8"
+    },
+    {
+     "key": "p_didt_monitor_input_weight_list",
+     "esl": "16,16"
+    },
+    {
+     "key": "p_didt_monitor_prbs_mode",
+     "esl": "0"
+    },
+    {
+     "key": "p_didt_monitor_sample_window_size",
+     "esl": "32"
+    },
+    {
+     "key": "p_didt_monitor_start_bit",
+     "esl": "11"
+    },
+    {
+     "key": "p_doze_cancel_enable",
+     "esl": "1"
+    },
+    {
+     "key": "p_doze_cancel_timeout_threshold",
+     "esl": "8"
+    },
+    {
+     "key": "p_doze_req_replace_lock_table_req_coalesce_cnt_threshold",
+     "esl": "4"
+    },
+    {
+     "key": "p_doze_req_replace_lock_table_req_en",
+     "esl": "0"
+    },
+    {
+     "key": "p_doze_req_replace_lock_table_req_strategy",
+     "esl": "COALESCE_COUNT"
+    },
+    {
+     "key": "p_dpipe_dat_fifo_size",
+     "esl": "8"
+    },
+    {
+     "key": "p_force_disable_coalesce",
+     "esl": "0"
+    },
+    {
+     "key": "p_global_pipe_bypass_mask",
+     "esl": "0"
+    },
+    {
+     "key": "p_ha_harden_cnt",
+     "esl": "1"
+    },
+    {
+     "key": "p_is_aic_single_wr_channel",
+     "esl": "0"
+    },
+    {
+     "key": "p_is_evenly_divided",
+     "esl": "1"
+    },
+    {
+     "key": "p_is_ring_port_req_single_subchnl",
+     "esl": "1"
+    },
+    {
+     "key": "p_is_ring_port_rsp_single_subchnl",
+     "esl": "1"
+    },
+    {
+     "key": "p_local_set_cnt",
+     "esl": "64"
+    },
+    {
+     "key": "p_lock_table_timeout_cycle",
+     "esl": "40000"
+    },
+    {
+     "key": "p_perf_interval",
+     "esl": "1000"
+    },
+    {
+     "key": "p_perf_log_enable",
+     "esl": "1"
+    },
+    {
+     "key": "p_pipe_candidate_schedule_strategy",
+     "esl": "RR"
+    },
+    {
+     "key": "p_pipe_input_type_schedule_strategy",
+     "esl": "RR"
+    },
+    {
+     "key": "p_pipe_input_wrr_ratio",
+     "esl": "1:1"
+    },
+    {
+     "key": "p_pipe_interleave_mode",
+     "esl": "0"
+    },
+    {
+     "key": "p_req_cc_cw_rr_schd_enable",
+     "esl": "0"
+    },
+    {
+     "key": "p_req_channel_ring_port_id_list",
+     "esl": "0,1"
+    },
+    {
+     "key": "p_resource_pool_size",
+     "esl": "0"
+    },
+    {
+     "key": "p_retry_many_cnt_threshold",
+     "esl": "3"
+    },
+    {
+     "key": "p_retry_many_timeout_cycle_threshold",
+     "esl": "5000"
+    },
+    {
+     "key": "p_retry_many_timeout_enable",
+     "esl": "0"
+    },
+    {
+     "key": "p_retry_many_timeout_otsd_threshold_per_type",
+     "esl": "1"
+    },
+    {
+     "key": "p_ring_port_txdat_cc_cw_rr_enable",
+     "esl": "0"
+    },
+    {
+     "key": "p_rsp_channel_ring_port_id_list",
+     "esl": "0,1"
+    },
+    {
+     "key": "p_rx_buffer_dat_lat",
+     "esl": "1"
+    },
+    {
+     "key": "p_rx_buffer_req_lat",
+     "esl": "1"
+    },
+    {
+     "key": "p_rx_buffer_rsp_lat",
+     "esl": "1"
+    },
+    {
+     "key": "p_rx_buffer_snp_lat",
+     "esl": "1"
+    }
+   ],
+   "esl_found": true
+  },
+  {
+   "module": "hha",
+   "matched_count": 31,
+   "diff_count": 0,
+   "diffs": [],
+   "moon_only_count": 11,
+   "moon_only": [
+    {
+     "key": "cacheline_size",
+     "moon": "256"
+    },
+    {
+     "key": "dmc_frequency",
+     "moon": "1.6"
+    },
+    {
+     "key": "dmc_latency_ns",
+     "moon": "60"
+    },
+    {
+     "key": "hha_frequency",
+     "moon": "1.8"
+    },
+    {
+     "key": "l2_alloc_on_read_miss",
+     "moon": "1"
+    },
+    {
+     "key": "l2_bus_bytes",
+     "moon": "128"
+    },
+    {
+     "key": "l2_latency",
+     "moon": "15"
+    },
+    {
+     "key": "p_d2d_use_snp_channel",
+     "moon": "1"
+    },
+    {
+     "key": "p_strict_order_en",
+     "moon": "1"
+    },
+    {
+     "key": "p_tx_lat_direct_l2",
+     "moon": "5"
+    },
+    {
+     "key": "tag_latency",
+     "moon": "0"
+    }
+   ],
+   "esl_only_count": 80,
+   "esl_only": [
+    {
+     "key": "atomicReadLastEn",
+     "esl": "0"
+    },
+    {
+     "key": "back_pressure_src",
+     "esl": "DHA"
+    },
+    {
+     "key": "bank_cnt",
+     "esl": "8"
+    },
+    {
+     "key": "bank_frequency_ratio",
+     "esl": "4"
+    },
+    {
+     "key": "bank_interleave_en",
+     "esl": "1"
+    },
+    {
+     "key": "bank_log_size",
+     "esl": "6"
+    },
+    {
+     "key": "bank_mask_schd_en",
+     "esl": "1"
+    },
+    {
+     "key": "isReadHitNoUpdateLru",
+     "esl": "0"
+    },
+    {
+     "key": "l2CacheModeEn",
+     "esl": "1"
+    },
+    {
+     "key": "l2CachePlruGroupSize",
+     "esl": "2"
+    },
+    {
+     "key": "l2CacheRcEn",
+     "esl": "0"
+    },
+    {
+     "key": "l2CacheReplaceStrategy",
+     "esl": "LRU"
+    },
+    {
+     "key": "l2CacheStashFwdEn",
+     "esl": "0"
+    },
+    {
+     "key": "p_AI_core_MPAM_lower_limit",
+     "esl": "264,264"
+    },
+    {
+     "key": "p_AI_core_MPAM_upper_limit",
+     "esl": "264,264"
+    },
+    {
+     "key": "p_AI_core_RR_schdPipe_en",
+     "esl": "0"
+    },
+    {
+     "key": "p_AI_core_bit_map_range",
+     "esl": "0 ~ 71"
+    },
+    {
+     "key": "p_AI_core_partID",
+     "esl": "1"
+    },
+    {
+     "key": "p_AI_core_set_en",
+     "esl": "0"
+    },
+    {
+     "key": "p_AI_core_set_list",
+     "esl": "0x102 0x005 0x304 0x007 | 0x306 0x109 0x209 0x208"
+    },
+    {
+     "key": "p_AI_core_set_num",
+     "esl": "2"
+    },
+    {
+     "key": "p_AI_vector_MPAM_lower_limit",
+     "esl": "264,264"
+    },
+    {
+     "key": "p_AI_vector_MPAM_upper_limit",
+     "esl": "264,264"
+    },
+    {
+     "key": "p_AI_vector_partID",
+     "esl": "2"
+    },
+    {
+     "key": "p_AI_vector_set_en",
+     "esl": "0"
+    },
+    {
+     "key": "p_AI_vector_set_list",
+     "esl": "0x003 0x103 0x303 0x302 | 0x205 0x006 0x106 0x206"
+    },
+    {
+     "key": "p_AI_vector_set_num",
+     "esl": "2"
+    },
+    {
+     "key": "p_CBUSY_Dbuf_Threashold",
+     "esl": "2,2,2"
+    },
+    {
+     "key": "p_CBUSY_RdWr_Split_en",
+     "esl": "0"
+    },
+    {
+     "key": "p_CBUSY_Rd_Dbuf_Threashold",
+     "esl": "2,2,2"
+    },
+    {
+     "key": "p_CBUSY_Rd_Ltab_Threashold",
+     "esl": "0.52,0.52,0.52"
+    },
+    {
+     "key": "p_CBUSY_Rd_Pq_Threashold",
+     "esl": "1,1,1"
+    },
+    {
+     "key": "p_CBUSY_Threashold_LockTable",
+     "esl": "1,1,1"
+    },
+    {
+     "key": "p_CBUSY_Threashold_PQ",
+     "esl": "1,1,1"
+    },
+    {
+     "key": "p_CBUSY_Threashold_ReqMem",
+     "esl": "0.6,0.5,0.2"
+    },
+    {
+     "key": "p_CBUSY_Wr_Dbuf_Threashold",
+     "esl": "2,2,2"
+    },
+    {
+     "key": "p_CBUSY_Wr_Ltab_Threashold",
+     "esl": "1,1,1"
+    },
+    {
+     "key": "p_CBUSY_Wr_Pq_Threashold",
+     "esl": "1,1,1"
+    },
+    {
+     "key": "p_CBUSY_en",
+     "esl": "1"
+    },
+    {
+     "key": "p_CBUSY_remote_dir_hit_S_optimization_enable",
+     "esl": "1"
+    },
+    {
+     "key": "p_CBUSY_sllc_level_num",
+     "esl": "4"
+    },
+    {
+     "key": "p_CBUSY_sllc_update_window",
+     "esl": "100"
+    },
+    {
+     "key": "p_DVPP_bit_map_range",
+     "esl": "72 ~ 77"
+    },
+    {
+     "key": "p_DVPP_partID",
+     "esl": "3"
+    },
+    {
+     "key": "p_GPU_partID",
+     "esl": "7"
+    },
+    {
+     "key": "p_H_retry_threshold",
+     "esl": "250"
+    },
+    {
+     "key": "p_IO_partID",
+     "esl": "8"
+    },
+    {
+     "key": "p_L3Tag_partID",
+     "esl": "5"
+    },
+    {
+     "key": "p_LD_threshold",
+     "esl": "2"
+    },
+    {
+     "key": "p_LH_retry_threshold",
+     "esl": "240"
+    },
+    {
+     "key": "p_LL_retry_threshold",
+     "esl": "225"
+    },
+    {
+     "key": "p_MATA_backend_freq_ratio",
+     "esl": "1"
+    },
+    {
+     "key": "p_MEDIA_partID",
+     "esl": "6"
+    },
+    {
+     "key": "p_MPAM_lower_limit",
+     "esl": "0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0"
+    },
+    {
+     "key": "p_MPAM_upper_limit",
+     "esl": "134,134,134,134,134,134,134,134,134,134,134,134,134,134,134,134"
+    },
+    {
+     "key": "p_QIC_partID",
+     "esl": "4"
+    },
+    {
+     "key": "p_QOS_level_num",
+     "esl": "8"
+    },
+    {
+     "key": "p_QOS_merge_range",
+     "esl": "0"
+    },
+    {
+     "key": "p_QOS_merge_strategy",
+     "esl": "1"
+    },
+    {
+     "key": "p_VFG_MPAM_en",
+     "esl": "0"
+    },
+    {
+     "key": "p_VFG_MPAM_limit",
+     "esl": "35,15"
+    },
+    {
+     "key": "p_VFG_hard_limit_enable",
+     "esl": "false,false"
+    },
+    {
+     "key": "p_VFG_partID_list_0",
+     "esl": "0,1,6"
+    },
+    {
+     "key": "p_VFG_partID_list_1",
+     "esl": "7"
+    },
+    {
+     "key": "p_addr_conflict_cnt_threshold",
+     "esl": "2"
+    },
+    {
+     "key": "p_alu_backpress_enable",
+     "esl": "1"
+    },
+    {
+     "key": "p_armCacheSnpLogSize",
+     "esl": "7"
+    },
+    {
+     "key": "p_armStdDirSetCnt",
+     "esl": "8192"
+    },
+    {
+     "key": "p_armStdDirWayCnt",
+     "esl": "6"
+    },
+    {
+     "key": "p_asymmetric_intlv_en",
+     "esl": "0"
+    },
+    {
+     "key": "p_asymmetric_intlv_strategy",
+     "esl": "XOR"
+    },
+    {
+     "key": "p_asymmetric_intlv_xor_bit_cnt",
+     "esl": "13"
+    },
+    {
+     "key": "p_atomic_alu_bypass_dbuf_enable",
+     "esl": "1"
+    },
+    {
+     "key": "p_atomic_alu_lock_entry_cnt",
+     "esl": "1"
+    },
+    {
+     "key": "p_atomic_alu_otsd",
+     "esl": "8"
+    },
+    {
+     "key": "p_atomic_alu_reuse_cache_depth",
+     "esl": "4"
+    },
+    {
+     "key": "p_atomic_alu_reuse_cache_enable",
+     "esl": "1"
+    },
+    {
+     "key": "p_atomic_alu_reuse_enable",
+     "esl": "1"
+    },
+    {
+     "key": "p_atomic_alu_speed",
+     "esl": "1"
+    },
+    {
+     "key": "p_atomic_cache_hit_split_comp_dbid",
+     "esl": "0"
+    }
+   ],
+   "esl_found": true
+  },
+  {
+   "module": "l2buffer",
+   "matched_count": 38,
+   "diff_count": 0,
+   "diffs": [],
+   "moon_only_count": 6,
+   "moon_only": [
+    {
+     "key": "chi_credit_cnt",
+     "moon": "8"
+    },
+    {
+     "key": "dat_sub_port_en",
+     "moon": "0"
+    },
+    {
+     "key": "l2_dat_latency",
+     "moon": "0"
+    },
+    {
+     "key": "l2b_clk_frequency",
+     "moon": "1.8"
+    },
+    {
+     "key": "rd_link_cnt",
+     "moon": "2"
+    },
+    {
+     "key": "wr_link_cnt",
+     "moon": "2"
+    }
+   ],
+   "esl_only_count": 45,
+   "esl_only": [
+    {
+     "key": "atomic_ops_strategy",
+     "esl": "0"
+    },
+    {
+     "key": "bank_interleave_en",
+     "esl": "1"
+    },
+    {
+     "key": "bank_mask_schd_en",
+     "esl": "0"
+    },
+    {
+     "key": "bank_multi_schd_en",
+     "esl": "0"
+    },
+    {
+     "key": "comp_dbid_combine_enable",
+     "esl": "0"
+    },
+    {
+     "key": "force_bank_intlv_balance",
+     "esl": "0"
+    },
+    {
+     "key": "high_qos_credit_en",
+     "esl": "0"
+    },
+    {
+     "key": "high_qos_credit_max_cnt",
+     "esl": "16"
+    },
+    {
+     "key": "high_qos_credit_ratio",
+     "esl": "0.35"
+    },
+    {
+     "key": "l2_FP16_merge_latency",
+     "esl": "14"
+    },
+    {
+     "key": "l2_FP16_merge_rate",
+     "esl": "2"
+    },
+    {
+     "key": "l2_FP32_merge_latency",
+     "esl": "14"
+    },
+    {
+     "key": "l2_FP32_merge_rate",
+     "esl": "1"
+    },
+    {
+     "key": "l2_fifolist_en",
+     "esl": "1"
+    },
+    {
+     "key": "l2_high_qos_txn_queue_reserve_size",
+     "esl": "1"
+    },
+    {
+     "key": "l2_random_compression_enable",
+     "esl": "0"
+    },
+    {
+     "key": "l2_random_compression_probability",
+     "esl": "70"
+    },
+    {
+     "key": "l2_random_compression_ratio",
+     "esl": "75"
+    },
+    {
+     "key": "level1_bank_cnt",
+     "esl": "2"
+    },
+    {
+     "key": "level1_bank_log_size",
+     "esl": "9"
+    },
+    {
+     "key": "log_enable",
+     "esl": "0"
+    },
+    {
+     "key": "log_enable_chi_debug",
+     "esl": "1"
+    },
+    {
+     "key": "log_enable_txn_debug",
+     "esl": "1"
+    },
+    {
+     "key": "log_interval_time",
+     "esl": "1000"
+    },
+    {
+     "key": "log_rec_max_cnt",
+     "esl": "1000000"
+    },
+    {
+     "key": "log_start_time",
+     "esl": "0"
+    },
+    {
+     "key": "merge_buffer_cache_retire_threshold",
+     "esl": "128"
+    },
+    {
+     "key": "noc_aware_sched_en",
+     "esl": "0"
+    },
+    {
+     "key": "noc_aware_tx_dat_en",
+     "esl": "0"
+    },
+    {
+     "key": "noc_aware_txn_rr_en",
+     "esl": "0"
+    },
+    {
+     "key": "pipe_monitor_stage_id_list",
+     "esl": "0,1,2,3"
+    },
+    {
+     "key": "pmu_window_log_size",
+     "esl": "9"
+    },
+    {
+     "key": "read_receipt_enable",
+     "esl": "1"
+    },
+    {
+     "key": "req_rd_no_conflict",
+     "esl": "1"
+    },
+    {
+     "key": "schd_rd_bank_en",
+     "esl": "1"
+    },
+    {
+     "key": "schd_rd_separate_en",
+     "esl": "1"
+    },
+    {
+     "key": "schd_rd_tx_dat_reorder_en",
+     "esl": "0"
+    },
+    {
+     "key": "snp_correlation_enable",
+     "esl": "1"
+    },
+    {
+     "key": "snp_rd_no_conflict",
+     "esl": "1"
+    },
+    {
+     "key": "trace_enable",
+     "esl": "0"
+    },
+    {
+     "key": "tx_dat_latency",
+     "esl": "0"
+    },
+    {
+     "key": "tx_noc_dat_send_by_ha_enable",
+     "esl": "1"
+    },
+    {
+     "key": "wait_txn_rsp_en",
+     "esl": "1"
+    },
+    {
+     "key": "wr_2bank_en",
+     "esl": "0"
+    },
+    {
+     "key": "wr_dat_headblock_rsc",
+     "esl": "6"
+    }
+   ],
+   "esl_found": true
+  },
+  {
+   "module": "daw",
+   "matched_count": 6,
+   "diff_count": 0,
+   "diffs": [],
+   "moon_only_count": 22,
+   "moon_only": [
+    {
+     "key": "coc_set_interleave_mode",
+     "moon": "5"
+    },
+    {
+     "key": "dmc_per_hha",
+     "moon": "2"
+    },
+    {
+     "key": "ha_table_file",
+     "moon": "dv200_12top_daw_tables.cfg"
+    },
+    {
+     "key": "interleave_log_size",
+     "moon": "9"
+    },
+    {
+     "key": "intlv_seed",
+     "moon": "1"
+    },
+    {
+     "key": "ipoly_bit_config_0",
+     "moon": "0,8,12,13,14,18,21,23"
+    },
+    {
+     "key": "ipoly_bit_config_1",
+     "moon": "1,9,13,14,15,19,22"
+    },
+    {
+     "key": "ipoly_bit_config_2",
+     "moon": "2,8,10,12,13,15,16,18,20,21"
+    },
+    {
+     "key": "ipoly_bit_config_3",
+     "moon": "3,8,9,11,12,16,17,18,19,22,23"
+    },
+    {
+     "key": "ipoly_bit_config_4",
+     "moon": "4,8,9,10,14,17,19,20,21"
+    },
+    {
+     "key": "ipoly_bit_config_5",
+     "moon": "5,9,10,11,15,18,20,21,22"
+    },
+    {
+     "key": "ipoly_bit_config_6",
+     "moon": "6,10,11,12,16,19,21,22,23"
+    },
+    {
+     "key": "ipoly_bit_config_7",
+     "moon": "7,11,12,13,17,20,22,23"
+    },
+    {
+     "key": "ipoly_clip",
+     "moon": "1"
+    },
+    {
+     "key": "mem_die_num",
+     "moon": "2"
+    },
+    {
+     "key": "msd_window_base",
+     "moon": "0x8000000000,0xC000000000,0x0"
+    },
+    {
+     "key": "msd_window_cnt",
+     "moon": "3"
+    },
+    {
+     "key": "msd_window_size",
+     "moon": "0x2F00000000,0xBC0000000,0xBC0000000"
+    },
+    {
+     "key": "port_partition_map",
+     "moon": "1"
+    },
+    {
+     "key": "top_3dio_group_b_dies",
+     "moon": "4,5,6,11,12,13"
+    },
+    {
+     "key": "top_3dio_route",
+     "moon": "1"
+    },
+    {
+     "key": "zhuque_en",
+     "moon": "1"
+    }
+   ],
+   "esl_only_count": 43,
+   "esl_only": [
+    {
+     "key": "0",
+     "esl": "8,12,13,14,18,21,23"
+    },
+    {
+     "key": "1",
+     "esl": "9,13,14,15,19,22"
+    },
+    {
+     "key": "2",
+     "esl": "8,10,12,13,15,16,18,20,21"
+    },
+    {
+     "key": "3",
+     "esl": "8,9,11,12,16,17,18,19,22,23"
+    },
+    {
+     "key": "3Dio_daw_entry",
+     "esl": "(48,0x100 0x101 0x102 0x103 0x104 0x105 0x106 0x107 0x108 0x109 0x10a 0x10b 0x10c 0x10d 0x10e 0x10f 0x110 0x111 0x112 0x"
+    },
+    {
+     "key": "3Dio_link_connect",
+     "esl": "7,47,13,7,7,0"
+    },
+    {
+     "key": "3dio_port_by_HApartitionId",
+     "esl": "15 (1,4,0) (2,12,0) (3,20,0) (4,31,1) (5,39,1) (6,47,1) (8,4,0) (9,12,0) (10,20,0) (11,31,1) (12,39,1) (13,47,1)"
+    },
+    {
+     "key": "3dio_port_by_sllcId",
+     "esl": "0x7002f (8,0,1) (8,0,0) (8,1,1) (8,1,0) (8,2,1) (8,2,0) (8,3,1) (8,3,0) (8,4,1) (8,4,0) (8,5,1) (8,5,0) (8,6,1) (8,6,0)"
+    },
+    {
+     "key": "4",
+     "esl": "8,9,10,14,17,19,20,21"
+    },
+    {
+     "key": "5",
+     "esl": "9,10,11,15,18,20,21,22"
+    },
+    {
+     "key": "6",
+     "esl": "10,11,12,16,19,21,22,23"
+    },
+    {
+     "key": "7",
+     "esl": "11,12,13,17,20,22,23"
+    },
+    {
+     "key": "COB_Port_List",
+     "esl": "0x10040 0x10041 0x10042 0x10043 0x10044 0x10045 0x10046 0x10047 0x10048 0x10049 0x1004a 0x1004b 0x1004c 0x1004d 0x1004e"
+    },
+    {
+     "key": "Cube_DAW_entry",
+     "esl": "(HHA_dummy,0,HA,CHIP,2,0x00000c000000000,0x00000cbbfffffff,0x0,188,0x200 0x201 0x202 0x203 0x204 0x205 0x206 0x207 0x208"
+    },
+    {
+     "key": "InstSpace",
+     "esl": "( 0x600000000,0x61fffffff )"
+    },
+    {
+     "key": "UB_DAW_entry",
+     "esl": "(LSAR,80,0xe0100 0xe0101 0xe0102 0xe0103 0xe0110 0xe0111 0xe0112 0xe0113 0xe0120 0xe0121 0xe0122 0xe0123 0xe0130 0xe0131"
+    },
+    {
+     "key": "buffer_multiple_interleave_log_size",
+     "esl": "0"
+    },
+    {
+     "key": "coalesce_broadcast_domain_CA_port_list",
+     "esl": "(2,0xc 0xd 0xe 0xf 0x10 0x11)"
+    },
+    {
+     "key": "coalesce_broadcast_domain_num",
+     "esl": "3"
+    },
+    {
+     "key": "coalesce_broadcast_ring_num",
+     "esl": "0"
+    },
+    {
+     "key": "d2d_sllc_detour_3dio_ratio",
+     "esl": "3,3,3,2,2,2,2,1"
+    },
+    {
+     "key": "d2d_sllc_detour_en",
+     "esl": "true true true true"
+    },
+    {
+     "key": "d2d_sllc_detour_ha2ha_ratio",
+     "esl": "4,4,4,4,1,1,1,1"
+    },
+    {
+     "key": "d2d_sllc_detour_ha2top_ratio",
+     "esl": "3,3,3,3,2,2,2,2"
+    },
+    {
+     "key": "d2dsllc_from_d2usllc",
+     "esl": "15,30,31"
+    },
+    {
+     "key": "domain_CA_port_list",
+     "esl": "(1,0x1)"
+    },
+    {
+     "key": "domain_die_id_list",
+     "esl": "(1,7 8 9 10 11 12 13 15)"
+    },
+    {
+     "key": "domain_num",
+     "esl": "2"
+    },
+    {
+     "key": "hha_cxl_map_list",
+     "esl": "(0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42"
+    },
+    {
+     "key": "hha_home_remote_map_list",
+     "esl": "(0x200 0x201 0x202 0x203 0x204 0x205 0x206 0x207 0x208 0x209 0x20a 0x20b 0x20c 0x20d 0x20e 0x20f 0x210 0x211 0x212 0x213"
+    },
+    {
+     "key": "hha_is_cxl_list",
+     "esl": "(false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false"
+    },
+    {
+     "key": "portId_to_partition_map",
+     "esl": "0 0x280 0x70280"
+    },
+    {
+     "key": "sllc_d2d_daw_entry",
+     "esl": "( 32,port_id ( 0x0 ) port_id ( 0x1 ) port_id ( 0x2 ) port_id ( 0x3 ) port_id ( 0x4 ) port_id ( 0x5 ) port_id ( 0x6 ) por"
+    },
+    {
+     "key": "sllc_d2d_link_connect",
+     "esl": "0,31,31,7,0,0"
+    },
+    {
+     "key": "sllc_d2d_num_per_die",
+     "esl": "32"
+    },
+    {
+     "key": "sllc_d2d_pg_list",
+     "esl": "7,4,12,20,28"
+    },
+    {
+     "key": "sllc_d2d_xbar",
+     "esl": "1"
+    },
+    {
+     "key": "sllc_d2d_xbar_merge",
+     "esl": "0"
+    },
+    {
+     "key": "sllc_d2u_daw_entry",
+     "esl": "( 16,port_id ( 0x20 ) port_id ( 0x21 ) port_id ( 0x22 ) port_id ( 0x23 ) port_id ( 0x24 ) port_id ( 0x25 ) port_id ( 0x2"
+    },
+    {
+     "key": "sllc_d2u_link_connect",
+     "esl": "7,11,9,15,9,9"
+    },
+    {
+     "key": "sllc_d2u_num_per_die",
+     "esl": "12"
+    },
+    {
+     "key": "sllc_d2u_pg_list",
+     "esl": "15,10,11"
+    },
+    {
+     "key": "vring_detour_3dio_map",
+     "esl": "0x15d 0x15f"
+    }
+   ],
+   "esl_found": true
+  },
+  {
+   "module": "hbm",
+   "matched_count": 46,
+   "diff_count": 1,
+   "diffs": [
+    {
+     "key": "STATE_LOG",
+     "moon": "0",
+     "esl": "1"
+    }
+   ],
+   "moon_only_count": 16,
+   "moon_only": [
+    {
+     "key": "axi_bytes_per_cycle",
+     "moon": "32"
+    },
+    {
+     "key": "banks_per_bg",
+     "moon": "4"
+    },
+    {
+     "key": "ctrl_latency",
+     "moon": "0"
+    },
+    {
+     "key": "hbm_dmc_clk_frequency",
+     "moon": "1.6"
+    },
+    {
+     "key": "rd_queue_depth",
+     "moon": "256"
+    },
+    {
+     "key": "row_bytes",
+     "moon": "1024"
+    },
+    {
+     "key": "tRFC",
+     "moon": "420"
+    },
+    {
+     "key": "tRTP",
+     "moon": "4"
+    },
+    {
+     "key": "tRTW",
+     "moon": "8"
+    },
+    {
+     "key": "tWR",
+     "moon": "20"
+    },
+    {
+     "key": "tWTR_L",
+     "moon": "7"
+    },
+    {
+     "key": "tWTR_S",
+     "moon": "3"
+    },
+    {
+     "key": "wr_drain_high",
+     "moon": "192"
+    },
+    {
+     "key": "wr_drain_low",
+     "moon": "64"
+    },
+    {
+     "key": "wr_queue_depth",
+     "moon": "256"
+    },
+    {
+     "key": "write_ack_latency_ns",
+     "moon": "20"
+    }
+   ],
+   "esl_only_count": 80,
+   "esl_only": [
+    {
+     "key": "ABR_PSTPND_LEVEL",
+     "esl": "7"
+    },
+    {
+     "key": "ACT_LEFT_CYCLE",
+     "esl": "6"
+    },
+    {
+     "key": "ADAPT_PRI_RD",
+     "esl": "0,48,48,48,48,48,48"
+    },
+    {
+     "key": "ADAPT_PRI_WR",
+     "esl": "0,48,48,48,48,48,48"
+    },
+    {
+     "key": "ADDR_EXP_EN",
+     "esl": "0"
+    },
+    {
+     "key": "ARB_GROUP_NUM",
+     "esl": "4"
+    },
+    {
+     "key": "AREF_OFFSET_EN",
+     "esl": "0"
+    },
+    {
+     "key": "ASREF_ADAPT_EN",
+     "esl": "0"
+    },
+    {
+     "key": "ASREF_ADAPT_LEVEL",
+     "esl": "2,4,40"
+    },
+    {
+     "key": "ASREF_ADAPT_PRD",
+     "esl": "4000,5000,7000,8000"
+    },
+    {
+     "key": "ASREF_ADAPT_WIN",
+     "esl": "10000"
+    },
+    {
+     "key": "ASREF_ENABLE",
+     "esl": "1"
+    },
+    {
+     "key": "ASREF_PRD",
+     "esl": "10000"
+    },
+    {
+     "key": "BANK_CMD_TH",
+     "esl": "0,0,0,0,0"
+    },
+    {
+     "key": "BANK_SLOT_NUM",
+     "esl": "48"
+    },
+    {
+     "key": "BA_SHIFT_BIT",
+     "esl": "0"
+    },
+    {
+     "key": "BA_SHIFT_DIR",
+     "esl": "0"
+    },
+    {
+     "key": "BG_PRE_N_CMD",
+     "esl": "1"
+    },
+    {
+     "key": "BSC_EN",
+     "esl": "0"
+    },
+    {
+     "key": "BS_BP_LVL",
+     "esl": "6"
+    },
+    {
+     "key": "BUSYSTATE_INC_WCMD",
+     "esl": "0"
+    },
+    {
+     "key": "BUSYSTATE_TH",
+     "esl": "32"
+    },
+    {
+     "key": "BYP_ACT_EN",
+     "esl": "1"
+    },
+    {
+     "key": "BYP_ACT_PIPE3_EN",
+     "esl": "0"
+    },
+    {
+     "key": "CAS_FS_EN",
+     "esl": "0"
+    },
+    {
+     "key": "CAS_FS_TH",
+     "esl": "8"
+    },
+    {
+     "key": "CLKH2CLKL",
+     "esl": "2"
+    },
+    {
+     "key": "CMD_ROW_ORDER",
+     "esl": "0"
+    },
+    {
+     "key": "CONF_EN",
+     "esl": "0"
+    },
+    {
+     "key": "CORE_CONCURR",
+     "esl": "2"
+    },
+    {
+     "key": "CORE_CONCURR_PRD",
+     "esl": "1"
+    },
+    {
+     "key": "CPU_MID_END",
+     "esl": "62"
+    },
+    {
+     "key": "CPU_MID_START",
+     "esl": "46"
+    },
+    {
+     "key": "DDR_MODE",
+     "esl": ""
+    },
+    {
+     "key": "DEBUG_BANK",
+     "esl": "0"
+    },
+    {
+     "key": "DEBUG_BUS",
+     "esl": "0"
+    },
+    {
+     "key": "DEBUG_END_TIME",
+     "esl": "4294967295"
+    },
+    {
+     "key": "DEBUG_GBUF_STATE",
+     "esl": "0"
+    },
+    {
+     "key": "DEBUG_PDU",
+     "esl": "0"
+    },
+    {
+     "key": "DEBUG_PERF",
+     "esl": "0"
+    },
+    {
+     "key": "DEBUG_RMW_STATE",
+     "esl": "0"
+    },
+    {
+     "key": "DEBUG_START_TIME",
+     "esl": "0"
+    },
+    {
+     "key": "DEBUG_STATE",
+     "esl": "0"
+    },
+    {
+     "key": "DEBUG_SWITCH",
+     "esl": "0"
+    },
+    {
+     "key": "DERATING_EN",
+     "esl": "0"
+    },
+    {
+     "key": "DERATING_RATIO",
+     "esl": "1"
+    },
+    {
+     "key": "DMC_BW_LEVEL",
+     "esl": "25,50,75"
+    },
+    {
+     "key": "DMC_BW_WIN",
+     "esl": "1024"
+    },
+    {
+     "key": "DMC_THEORY_BW",
+     "esl": "11"
+    },
+    {
+     "key": "DMC_V580",
+     "esl": "1"
+    },
+    {
+     "key": "DMC_V590",
+     "esl": "1"
+    },
+    {
+     "key": "DMC_V596",
+     "esl": "0"
+    },
+    {
+     "key": "DRAM_MODE",
+     "esl": ""
+    },
+    {
+     "key": "DRESP_BP_TH",
+     "esl": "6"
+    },
+    {
+     "key": "DROP_WRITE_CMD",
+     "esl": "0"
+    },
+    {
+     "key": "EARLY_W2R_GAP_TH",
+     "esl": "1"
+    },
+    {
+     "key": "EARLY_W2R_PF_TH",
+     "esl": "2"
+    },
+    {
+     "key": "EARLY_W2R_PTC_TH",
+     "esl": "4"
+    },
+    {
+     "key": "EM_ENABLE",
+     "esl": "0"
+    },
+    {
+     "key": "EM_MODE",
+     "esl": "0"
+    },
+    {
+     "key": "ENGRP_LR_LEVEL",
+     "esl": "32"
+    },
+    {
+     "key": "ENHAN_RD_AP_EN",
+     "esl": "0"
+    },
+    {
+     "key": "ENHAN_WR_AP_EN",
+     "esl": "0"
+    },
+    {
+     "key": "ENH_PAGE_ADPT_EN",
+     "esl": "0"
+    },
+    {
+     "key": "ENH_PAGE_ADPT_LVL",
+     "esl": "3,5,20"
+    },
+    {
+     "key": "ENH_PAGE_ADPT_TIME",
+     "esl": "0,48,64,128"
+    },
+    {
+     "key": "ENH_PAGE_ADPT_WIN",
+     "esl": "1024"
+    },
+    {
+     "key": "ENH_PBR_CEIL_EN",
+     "esl": "0"
+    },
+    {
+     "key": "ENH_PBR_EN",
+     "esl": "0"
+    },
+    {
+     "key": "EXEC_UNLIMIT_EN",
+     "esl": "1"
+    },
+    {
+     "key": "EX_LR_LEVEL",
+     "esl": "16"
+    },
+    {
+     "key": "FASTWAKEUP_EN",
+     "esl": "0"
+    },
+    {
+     "key": "FAST_HQOS_PUSH_EN",
+     "esl": "1"
+    },
+    {
+     "key": "FAST_HQOS_PUSH_MODE",
+     "esl": "3"
+    },
+    {
+     "key": "FAST_RD_CANCEL_EN",
+     "esl": "1"
+    },
+    {
+     "key": "FAST_RD_CANCEL_MODE",
+     "esl": "1"
+    },
+    {
+     "key": "FAST_READ_EN",
+     "esl": "1"
+    },
+    {
+     "key": "FAST_READ_MODE",
+     "esl": "1"
+    },
+    {
+     "key": "FLOW_STAT_TIME",
+     "esl": "512000"
+    },
+    {
+     "key": "FORCE_BAINTLV_EN",
+     "esl": "0"
+    }
+   ],
+   "esl_found": true
+  }
+ ]
+}

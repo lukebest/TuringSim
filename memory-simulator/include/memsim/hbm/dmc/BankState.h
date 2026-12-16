@@ -46,9 +46,9 @@ class BankState {
     void pre(int b, fabric::Cycle c, bool conflict = false);
     bool canRead(int b, fabric::Cycle c) const;
     // Returns the cycle after the data burst (end of the transfer).
-    fabric::Cycle read(int b, fabric::Cycle c);
+    fabric::Cycle read(int b, fabric::Cycle c, bool autoPre = false);
     bool canWrite(int b, fabric::Cycle c) const;
-    void write(int b, fabric::Cycle c);
+    void write(int b, fabric::Cycle c, bool autoPre = false);
     // Bank (or all banks) unavailable until `until` (refresh).
     void block(int b, fabric::Cycle until);
 
