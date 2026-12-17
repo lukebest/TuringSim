@@ -362,9 +362,9 @@ TEST(mech_special_routing_and_special_route) {
 TEST(mech_vdetour_pg_partner) {
     // On dv200_12top/system.cfg, die0 D2D 0x00 is PG, so both NIs on PG ring 12 (0x00, 0x01)
     // remain enabled via 2x2 NIXbar (left_port_en=[true, true]) and trigger PG V-detour
-    // (`hasPgPartner`) onto adjacent ring 14 via H8/H9, with 1:2 distinct-live-SLLC V-ring
-    // weighting (33.3% on PG ring 12, 66.7% on twin ring 13 0x02/0x03):
-    // - ha2ha (pct=22): no sameVgroup gate -> 34 flits on PG ring 12 -> floor(34*22/100) = 7 detoured flits.
+    // (`hasPgPartner`) onto adjacent ring 14 via H8/H9, with the default 2:3 V-ring weighting
+    // (40% on PG ring 12, 60% on twin ring 13 0x02/0x03):
+    // - ha2ha (pct=22): no sameVgroup gate -> 40 flits on PG ring 12 -> floor(40*22/100) = 8 detoured flits.
     // - ha2top (pct=44): gated on sameVgroup (peer V-ring 26/27 right half matches Group B top11, not Group A top8).
     auto topo = ring::MultiDieTopology::load(ft::dataDir() + "/dv200_12top/system.cfg");
     CHECK(topo->detour.enabled[0]);
@@ -433,32 +433,32 @@ TEST(mech_vdetour_pg_partner) {
 
     Stats on = runDetour(true, 7, 0);
     Stats off = runDetour(false, 7, 0);
-    // 100 ha2ha REQ flits with 1:2 V-ring weighting -> 34 on PG ring 12 (pct=22) -> 7 detoured flits on die0.
-    CHECK_EQ(on.get("die0_DetourFlits"), 7.0);
+    // 100 ha2ha REQ flits with 2:3 V-ring weighting -> 40 on PG ring 12 (pct=22) -> 8 detoured flits on die0.
+    CHECK_EQ(on.get("die0_DetourFlits"), 8.0);
     CHECK_EQ(off.get("die0_DetourFlits"), 0.0);
 
     // ha2top sameVgroup gating: peer V-ring 26/27 is in the right Vgroup (20..27).
-    // top11 COC_IO 0x50 hits peer 3DIO on V-ring 26/27 (same Vgroup) -> 34 on PG ring 12 * pct=44 -> 14 detoured flits;
+    // top11 COC_IO 0x50 hits peer 3DIO on V-ring 26/27 (same Vgroup) -> 40 on PG ring 12 * pct=44 -> 17 detoured flits;
     // top8 COC_IO 0x50 hits peer 3DIO on V-ring 12/13 (opposite Vgroup) -> 0 detoured flits.
     Stats topSame = runDetour(true, 11, 0x50u);
     Stats topOpp = runDetour(true, 8, 0x50u);
-    CHECK_EQ(topSame.get("die0_DetourFlits"), 14.0);
+    CHECK_EQ(topSame.get("die0_DetourFlits"), 17.0);
     CHECK_EQ(topOpp.get("die0_DetourFlits"), 0.0);
 }
 
-TEST(mech_detour_vring_boost_is_opt_in) {
-    // The V-ring weight follows the live SLLC count (1:2 on a PG pair) unless the detour
-    // config opts into the 2:3 highway/SLLC blend.
+TEST(mech_detour_vring_boost_default_and_opt_out) {
+    // The V-ring weight blends highway and SLLC capacity (2:3 on a PG pair) by default;
+    // detour.cfg can opt back into the exact live-SLLC ratio.
     const auto topo = ring::MultiDieTopology::load(ft::dataDir() + "/dv200_12top/system.cfg");
-    CHECK(!topo->detour.pgVringBoost);
+    CHECK(topo->detour.pgVringBoost);
     const fs::path p = fs::temp_directory_path() / "moonsim_detour_boost.cfg";
     {
         std::ofstream os(p);
         os << "d2d_sllc_pg_detour_en true true true true\n";
-        os << "d2d_sllc_pg_vring_boost 1\n";
+        os << "d2d_sllc_pg_vring_boost 0\n";
     }
     const ring::DetourConfig c = ring::DetourConfig::load(p.string());
-    CHECK(c.pgVringBoost);
+    CHECK(!c.pgVringBoost);
     CHECK(c.enabled[0]);
     std::error_code ec;
     fs::remove(p, ec);
@@ -517,13 +517,11 @@ TEST(d2d_nixbar_balances_pg_and_twin_rings) {
     CHECK_EQ(st.get("leakedFlits"), 0.0);
 
     // Without NIXbar, HA 0x230 at CS 1 only hit r21 0x12 (sllc18) and r20 0x11 (sllc17), starving
-    // sllc19 (0x13) and PG NI 0x10. With 2x2 NIXbar + 1:2 distinct-live-SLLC V-ring weighting,
-    // PG ring 20 sends 34 txns via live NI 0x10 (sllc17) and twin ring 21 splits 66 txns 33/33
+    // sllc19 (0x13) and PG NI 0x10. With 2x2 NIXbar + the default 2:3 V-ring weighting,
+    // PG ring 20 sends 40 txns via live NI 0x10 (sllc17) and twin ring 21 splits 60 txns
     // across sllc18 and sllc19.
     CHECK(b10->txnsForwarded > 0);
-    CHECK_EQ(b11->gateway()->txnsSent, std::uint64_t(34));
-    // The twin ring's 66 txns alternate over its two NIs; the split depends on the shared
-    // WRR phase, so only the pair total is exact.
-    CHECK_EQ(b12->gateway()->txnsSent + b13->gateway()->txnsSent, std::uint64_t(66));
-    CHECK(b12->gateway()->txnsSent >= 30 && b13->gateway()->txnsSent >= 30);
+    CHECK_EQ(b11->gateway()->txnsSent, std::uint64_t(40));
+    CHECK_EQ(b12->gateway()->txnsSent + b13->gateway()->txnsSent, std::uint64_t(60));
+    CHECK(b12->gateway()->txnsSent >= 28 && b13->gateway()->txnsSent >= 28);
 }

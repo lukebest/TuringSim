@@ -962,6 +962,11 @@ TEST(ha_miss_buf_per_pipe_derivation) {
     CHECK_EQ(HaConfig::from(MemParams::parse("p_miss_buf_capacity=16 p_l2_cnt_per_hha=2")).missBufPerPipeCount(), 32);
     CHECK_EQ(HaConfig::from(MemParams::parse("p_miss_buf_per_pipe=64")).missBufPerPipeCount(), 64);
     CHECK_EQ(HaConfig::from(MemParams::parse("p_miss_buf_capacity=0")).missBufPerPipeCount(), 0);
+    // Same per-slice reading for the line-lock table: 192 * 3 = 576 per pipeline.
+    CHECK_EQ(f.lockTable, 192);
+    CHECK_EQ(f.lockTablePerPipeCount(), 576);
+    CHECK_EQ(HaConfig::from(MemParams::parse("p_lock_table_capacity=16 p_l2_cnt_per_hha=2")).lockTablePerPipeCount(), 32);
+    CHECK_EQ(HaConfig::from(MemParams::parse("p_lock_table_per_pipe=64")).lockTablePerPipeCount(), 64);
 }
 
 TEST(ha_data_buffer_absorbs_responses_before_tx) {

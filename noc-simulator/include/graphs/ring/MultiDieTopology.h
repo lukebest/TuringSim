@@ -44,10 +44,12 @@ struct DetourConfig {
     std::array<int, kChannelCount> ha2topPct{{0, 0, 0, 0}};
     std::array<int, kChannelCount> io3dPct{{0, 0, 0, 0}};
     std::map<std::uint32_t, std::uint32_t> vringDetour3dioMap;
-    // Model knob for the V-ring selection weight: when set, every distinct V-ring in the
-    // candidate set gets one extra WRR slot, which turns the live-SLLC 1:2 of a PG pair
-    // into 2:3 (40%/60%). 0 (default) keeps the exact live-SLLC ratio.
-    bool pgVringBoost = false;
+    // Model knob for the V-ring selection weight: every distinct V-ring in the candidate set
+    // gets one extra WRR slot, which turns the live-SLLC 1:2 of a PG pair into 2:3
+    // (40%/60%). Default on: the 150k ll17-rate reproducer runs 5.8% faster with it
+    // (1718 vs 1823 ns) and Round 12's best ll17 used the same 2:3 ratio; set
+    // `d2d_sllc_pg_vring_boost 0` in detour.cfg to fall back to the exact live-SLLC ratio.
+    bool pgVringBoost = true;
 
     static DetourConfig load(const std::string &path);
 };

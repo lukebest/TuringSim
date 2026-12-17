@@ -39,7 +39,9 @@ struct HaConfig {
     int dirWays = 10;                  // p_l2CacheDirWayCnt (informational: no snoopers in CHI-lite)
     int tagWays = 10;                  // p_l2CacheTagWayCnt
     int protocolQueue = 88;            // p_protocol_que_depth
-    int lockTable = 192;               // p_lock_table_capacity
+    int lockTable = 192;               // p_lock_table_capacity per L2 slice: a pipeline owns
+                                       // p_lock_table_capacity * p_l2_cnt_per_hha entries
+    int lockTablePerPipe = 0;          // p_lock_table_per_pipe: direct per-pipeline override (0 = derive)
     int mergeBuffer = 62;              // p_merge_buffer_capacity
     double dmcPerPipe = 1.0;           // p_dmc_cnt_per_pipe
     bool txDatLimit = true;            // p_txdat_limit_en
@@ -95,13 +97,19 @@ struct HaConfig {
     std::uint32_t sectorBytes() const { return cachelineBytes / static_cast<std::uint32_t>(sectors); }
     // Miss-buffer credits one pipeline owns. ESL sizes the miss buffer per L2 slice
     // (p_miss_buf_capacity=88) and one HHA pipeline reads all p_l2_cnt_per_hha slices, so
-    // the pipeline owns 88 * 3 = 264 on dv200_12top. That is what lets an HHA sustain one
-    // read per cycle: ll17 runs its HHAs at 2.03 reads/cycle (2 pipelines), and with the
-    // per-slice value only (88) the model reaches 1.43.
+    // the pipeline owns 88 * 3 = 264 on dv200_12top.
     int missBufPerPipeCount() const {
         if (missBufPerPipe > 0) return missBufPerPipe;
         if (missBufCapacity <= 0) return 0;
         return missBufCapacity * std::max(1, l2Count);
+    }
+    // Line-lock entries one pipeline owns, same per-slice reading as the miss buffer:
+    // 192 * 3 = 576 on dv200_12top. A lock is held from dispatch until the read data
+    // comes back, so the table caps how many misses one HHA keeps in flight (ll17
+    // spends most of its HA time on haLockFull, 192 per pipeline).
+    int lockTablePerPipeCount() const {
+        if (lockTablePerPipe > 0) return lockTablePerPipe;
+        return lockTable * std::max(1, l2Count);
     }
     std::uint32_t dmcBytesPerCycle() const { return dmcBusBits / 8; }
     // Total DMCs of the HA (pipelines * p_dmc_cnt_per_pipe, at least 1).
