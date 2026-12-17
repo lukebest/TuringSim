@@ -16,7 +16,8 @@
 
 【执行步骤（按顺序逐条执行，不要跳步）】
 
-Step 1：检查 Round 14 同步代码并**强制重编** MoonSim simulator，确认 ESL 环境与用例就绪
+Step 1：检查 Round 15 同步代码并**强制重编** MoonSim simulator，确认 ESL 环境与用例就绪
+要求：以下检查**逐条在同一 shell 中直接执行**，不要包进函数/子 shell（否则 `exit 1` 只退出那一层）；任一检查非 0 立即停止。
 执行：
   cd "$MOONSIM_ROOT"
   test -x scripts/calibration/run_microbench.sh
@@ -34,7 +35,11 @@ Step 1：检查 Round 14 同步代码并**强制重编** MoonSim simulator，确
   grep -q 'drainDatBuf' memory-simulator/src/homeagent/HomeAgent.cpp
   grep -q 'missBufPerPipeCount' memory-simulator/src/homeagent/HomeAgent.cpp
   grep -q 'haDatBufFull' noc-simulator/tools/soc_calib_diff.py
-  grep -q 'setOnSend' noc-simulator/src/fabric/Endpoint.cpp
+  grep -q 'p_datbuf_size' memory-simulator/src/homeagent/HaConfig.cpp
+  grep -q 'p_miss_buf_capacity' memory-simulator/src/homeagent/HaConfig.cpp
+  grep -q 'p_miss_buf_per_pipe' memory-simulator/src/homeagent/HaConfig.cpp
+  grep -q 'setOnSend' noc-simulator/include/fabric/Endpoint.h
+  grep -q 'onSend_' noc-simulator/src/fabric/Endpoint.cpp
   grep -q 'writeBackDmc' memory-simulator/src/homeagent/HomeAgent.cpp
   grep -q 'multiDieD2d' memory-simulator/src/homeagent/HomeAgent.cpp
   grep -q 'rspRr_' memory-simulator/src/homeagent/HomeAgent.cpp
@@ -49,8 +54,10 @@ Step 1：检查 Round 14 同步代码并**强制重编** MoonSim simulator，确
   grep -q 'hbm.close_page_ap=1' noc-simulator/experiments/calibration_stim_bl00/config.txt
   grep -q 'case/mbtest_' scripts/calibration/run_microbench.sh
   grep -q 'haProxy=auto' noc-simulator/experiments/calibration_stim_bl00/config.txt
-  # PG V-ring 权重已恢复 1:2：以下膨胀逻辑必须不存在
-  if grep -q 'b.weight++' noc-simulator/src/graphs/ring/DieEngine.cpp; then echo 'STALE_CODE b.weight++'; exit 1; fi
+  # PG V-ring 的 2:3 膨胀只能存在于 pgVringBoost 开关下，且默认必须是 false（精确 1:2）
+  grep -q 'pgVringBoost' noc-simulator/src/graphs/ring/DieEngine.cpp
+  grep -q 'pgVringBoost = false' noc-simulator/include/graphs/ring/MultiDieTopology.h
+  grep -q 'd2d_sllc_pg_vring_boost' noc-simulator/src/graphs/ring/MultiDieTopology.cpp
   cmake -S noc-simulator -B noc-simulator/build -DCMAKE_BUILD_TYPE=Release
   cmake --build noc-simulator/build -j --target simulator
   test -x noc-simulator/build/simulator
