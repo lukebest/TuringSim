@@ -299,7 +299,7 @@ TEST(ha_capacity_back_pressure_and_drain) {
     CHECK(r.run(1e6));
     CHECK_EQ(r.received(), std::size_t(320));
     const HaCounters c = r.total();
-    CHECK_EQ(c.pqPeak, 88);
+    CHECK_EQ(c.pqPeak, 44); // p_protocol_que_depth=88 per HHA split across 2 pipelines
     CHECK(c.rxFull > 0);
     CHECK(c.lockConflicts > 0);
     CHECK_EQ(c.lockPeak, 1);
@@ -953,20 +953,24 @@ TEST(ha_tx_dat_buffer_backpressure_bounds_queue_and_drains) {
 }
 
 TEST(ha_miss_buf_per_pipe_derivation) {
-    // p_miss_buf_capacity is per L2 slice (06_hha_l2buf.md 3.3) and one pipeline reads all
-    // p_l2_cnt_per_hha slices, so dv200_12top (88 x 3) gives a pipeline 264 miss credits.
+    // Round 18 ll17 ablation: hha.conf capacities are per HHA and split across the two
+    // pipelines, so dv200_12top gives 44 miss credits, 96 lock entries and 44 protocol
+    // queue slots per pipeline. Per-pipeline overrides remain available for A/B.
     const HaConfig f = HaConfig::from(MemParams::load(std::string(MEMSIM_DATA_DIR) + "/dv200_12top_hha.cfg"));
     CHECK_EQ(f.missBufCapacity, 88);
     CHECK_EQ(f.l2Count, 3);
-    CHECK_EQ(f.missBufPerPipeCount(), 264);
-    CHECK_EQ(HaConfig::from(MemParams::parse("p_miss_buf_capacity=16 p_l2_cnt_per_hha=2")).missBufPerPipeCount(), 32);
+    CHECK_EQ(f.missBufPerPipeCount(), 44);
+    CHECK_EQ(HaConfig::from(MemParams::parse("p_miss_buf_capacity=16 p_l2_cnt_per_hha=2")).missBufPerPipeCount(), 8);
     CHECK_EQ(HaConfig::from(MemParams::parse("p_miss_buf_per_pipe=64")).missBufPerPipeCount(), 64);
     CHECK_EQ(HaConfig::from(MemParams::parse("p_miss_buf_capacity=0")).missBufPerPipeCount(), 0);
-    // Lock table stays at the literal per-pipeline value (see lockTablePerPipeCount).
     CHECK_EQ(f.lockTable, 192);
-    CHECK_EQ(f.lockTablePerPipeCount(), 192);
-    CHECK_EQ(HaConfig::from(MemParams::parse("p_lock_table_capacity=16 p_l2_cnt_per_hha=2")).lockTablePerPipeCount(), 16);
+    CHECK_EQ(f.lockTablePerPipeCount(), 96);
+    CHECK_EQ(HaConfig::from(MemParams::parse("p_lock_table_capacity=16 p_l2_cnt_per_hha=2")).lockTablePerPipeCount(), 8);
     CHECK_EQ(HaConfig::from(MemParams::parse("p_lock_table_per_pipe=64")).lockTablePerPipeCount(), 64);
+    CHECK_EQ(f.protocolQueue, 88);
+    CHECK_EQ(f.protocolQueuePerPipeCount(), 44);
+    CHECK_EQ(HaConfig::from(MemParams::parse("p_pipelineCnt=1 p_protocol_que_depth=8")).protocolQueuePerPipeCount(), 8);
+    CHECK_EQ(HaConfig{}.txDatBufDepth, 0);
 }
 
 TEST(ha_data_buffer_absorbs_responses_before_tx) {

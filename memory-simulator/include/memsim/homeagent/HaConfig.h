@@ -28,7 +28,7 @@ struct HaConfig {
     int reqMemSize = 512;              // p_req_mem_size (informational; unit to be confirmed)
     int rxReqDepth = 10;               // p_rx_req_buffer_depth (full -> NoC back-pressure)
     int txReqDepth = 17;               // p_tx_req_buffer_depth (informational: the HA sends no REQ)
-    int txDatBufDepth = 20;            // p_tx_dat_buffer_depth (0 = unlimited; DAT tx stalls -> HBM back-pressure)
+    int txDatBufDepth = 0;             // p_tx_dat_buffer_depth (0 = unlimited; calibrated: 20 choked HA egress on ll17)
     int l2Count = 3;                   // p_l2_cnt_per_hha
     int pipelines = 2;                 // p_pipelineCnt
     int hardens = 1;                   // p_hardenCnt (informational)
@@ -38,8 +38,8 @@ struct HaConfig {
     int dirSets = 512;                 // p_dirSetCntPerL2
     int dirWays = 10;                  // p_l2CacheDirWayCnt (informational: no snoopers in CHI-lite)
     int tagWays = 10;                  // p_l2CacheTagWayCnt
-    int protocolQueue = 88;            // p_protocol_que_depth
-    int lockTable = 192;               // p_lock_table_capacity (per pipeline)
+    int protocolQueue = 88;            // p_protocol_que_depth (per HHA, split across pipelines)
+    int lockTable = 192;               // p_lock_table_capacity (per HHA, split across pipelines)
     int lockTablePerPipe = 0;          // p_lock_table_per_pipe: direct per-pipeline override (0 = lockTable)
     int mergeBuffer = 62;              // p_merge_buffer_capacity
     double dmcPerPipe = 1.0;           // p_dmc_cnt_per_pipe
@@ -85,8 +85,7 @@ struct HaConfig {
     int pipeline2Delay = 0;            // p_pipeline2_delay (spec 12)
     int txLatDirectL2 = 0;             // p_tx_lat_direct_l2 (spec 5)
     int ingressBufDepth = 0;           // p_ingress_buf_depth (spec 31; 0 = unlimited)
-    int missBufCapacity = 0;           // p_miss_buf_capacity (spec 88) per L2 slice: a pipeline owns
-                                       // p_miss_buf_capacity * p_l2_cnt_per_hha credits
+    int missBufCapacity = 0;           // p_miss_buf_capacity (spec 88) per HHA: split across pipelines
     int missBufPerPipe = 0;            // p_miss_buf_per_pipe: direct per-pipeline override (0 = derive)
     int datBufSize = 0;                // p_datbuf_size (spec 256; 0 = unlimited)
     // Model knob: besides holding a response in the TX DAT buffer (ESL behaviour), also
@@ -94,22 +93,28 @@ struct HaConfig {
     bool txDatDispatchGate = false;     // p_tx_dat_dispatch_gate
 
     std::uint32_t sectorBytes() const { return cachelineBytes / static_cast<std::uint32_t>(sectors); }
-    // Miss-buffer credits one pipeline owns. ESL sizes the miss buffer per L2 slice
-    // (p_miss_buf_capacity=88) and one HHA pipeline reads all p_l2_cnt_per_hha slices, so
-    // the pipeline owns 88 * 3 = 264 on dv200_12top.
+    // Protocol-queue slots one pipeline owns. Round 18 ll17 ablation showed the hha.conf
+    // capacities are per HHA (shared by the two pipelines): splitting 88 -> 44 per pipe
+    // together with the other per-HHA caps gave the best result (ll17 21607 ns vs 26280).
+    int protocolQueuePerPipeCount() const {
+        const int p = std::max(1, pipelines);
+        return std::max(1, (protocolQueue + p - 1) / p);
+    }
+    // Miss-buffer credits one pipeline owns. Round 18 ablation: p_miss_buf_capacity=88 is
+    // per HHA, so 44 credits per pipeline (was 88 * l2_cnt = 264 in Round 15-17, which
+    // multiplied HBM row conflicts 381 -> 7735).
     int missBufPerPipeCount() const {
         if (missBufPerPipe > 0) return missBufPerPipe;
         if (missBufCapacity <= 0) return 0;
-        return missBufCapacity * std::max(1, l2Count);
+        const int p = std::max(1, pipelines);
+        return std::max(1, (missBufCapacity + p - 1) / p);
     }
-    // Line-lock entries one pipeline owns. Round 16 tried the same per-slice x3 scaling as
-    // the miss buffer (192 -> 576): haLockFull went 1.43M -> 0, but the HHA then pushed
-    // deeper into the TX DAT buffer, haAvgReadLatency rose 1223 -> 1869 ns and ll17 got
-    // 3.3% slower. The lock table is therefore kept at the literal value; the override is
-    // still available for A/B.
+    // Line-lock entries one pipeline owns. Round 18 ablation: p_lock_table_capacity=192 is
+    // per HHA, so 96 per pipeline; p_lock_table_per_pipe overrides it.
     int lockTablePerPipeCount() const {
         if (lockTablePerPipe > 0) return lockTablePerPipe;
-        return lockTable;
+        const int p = std::max(1, pipelines);
+        return std::max(1, (lockTable + p - 1) / p);
     }
     std::uint32_t dmcBytesPerCycle() const { return dmcBusBits / 8; }
     // Total DMCs of the HA (pipelines * p_dmc_cnt_per_pipe, at least 1).

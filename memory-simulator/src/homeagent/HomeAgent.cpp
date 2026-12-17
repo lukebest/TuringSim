@@ -39,8 +39,8 @@ int log2Of(std::uint32_t v) {
 
 HomeAgent::HomeAgent(std::string name, const HaConfig &cfg, std::uint32_t id, std::shared_ptr<const Interleaver> intlv)
     : TlmEndpoint(std::move(name)), intlv_(std::move(intlv)), cfg_(withInterleave(cfg, intlv_.get())), id_(id),
-      period_(fabric::periodFromGHz(cfg.ghz)), pq_(cfg.protocolQueue, cfg.pipelines),
-      d2dPq_(cfg.protocolQueue, cfg.pipelines),
+      period_(fabric::periodFromGHz(cfg.ghz)), pq_(cfg.protocolQueuePerPipeCount(), cfg.pipelines),
+      d2dPq_(cfg.protocolQueuePerPipeCount(), cfg.pipelines),
       lock_(static_cast<std::size_t>(cfg.pipelines), ha::LockTable(cfg.lockTablePerPipeCount())),
       proxyLock_(static_cast<std::size_t>(cfg.pipelines), ha::LockTable(cfg.lockTablePerPipeCount())),
       merge_(static_cast<std::size_t>(cfg.pipelines), ha::MergeBuffer(cfg.mergeBuffer)),
