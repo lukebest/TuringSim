@@ -39,9 +39,8 @@ struct HaConfig {
     int dirWays = 10;                  // p_l2CacheDirWayCnt (informational: no snoopers in CHI-lite)
     int tagWays = 10;                  // p_l2CacheTagWayCnt
     int protocolQueue = 88;            // p_protocol_que_depth
-    int lockTable = 192;               // p_lock_table_capacity per L2 slice: a pipeline owns
-                                       // p_lock_table_capacity * p_l2_cnt_per_hha entries
-    int lockTablePerPipe = 0;          // p_lock_table_per_pipe: direct per-pipeline override (0 = derive)
+    int lockTable = 192;               // p_lock_table_capacity (per pipeline)
+    int lockTablePerPipe = 0;          // p_lock_table_per_pipe: direct per-pipeline override (0 = lockTable)
     int mergeBuffer = 62;              // p_merge_buffer_capacity
     double dmcPerPipe = 1.0;           // p_dmc_cnt_per_pipe
     bool txDatLimit = true;            // p_txdat_limit_en
@@ -103,13 +102,14 @@ struct HaConfig {
         if (missBufCapacity <= 0) return 0;
         return missBufCapacity * std::max(1, l2Count);
     }
-    // Line-lock entries one pipeline owns, same per-slice reading as the miss buffer:
-    // 192 * 3 = 576 on dv200_12top. A lock is held from dispatch until the read data
-    // comes back, so the table caps how many misses one HHA keeps in flight (ll17
-    // spends most of its HA time on haLockFull, 192 per pipeline).
+    // Line-lock entries one pipeline owns. Round 16 tried the same per-slice x3 scaling as
+    // the miss buffer (192 -> 576): haLockFull went 1.43M -> 0, but the HHA then pushed
+    // deeper into the TX DAT buffer, haAvgReadLatency rose 1223 -> 1869 ns and ll17 got
+    // 3.3% slower. The lock table is therefore kept at the literal value; the override is
+    // still available for A/B.
     int lockTablePerPipeCount() const {
         if (lockTablePerPipe > 0) return lockTablePerPipe;
-        return lockTable * std::max(1, l2Count);
+        return lockTable;
     }
     std::uint32_t dmcBytesPerCycle() const { return dmcBusBits / 8; }
     // Total DMCs of the HA (pipelines * p_dmc_cnt_per_pipe, at least 1).
