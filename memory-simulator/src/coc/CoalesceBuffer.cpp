@@ -48,6 +48,8 @@ class CoalesceBuffer final : public ICoalesceBuffer {
     bool busy() const override {
         return !schd_.empty() || lock_.size() > 0 || !txReq_.empty() || !bypass_.empty() || !bypassOut_.empty();
     }
+    int lockUsed() const override { return lock_.size(); }
+    int lockCapacity() const override { return cfg_.lockTable * cfg_.pipeLanes; }
 
   private:
     const CocConfig cfg_;
@@ -185,6 +187,7 @@ void CoalesceBuffer::pipeDone(std::uint64_t id, Cycle c) {
     case LockTable::Hit::Merge: {
         LockEntry *le = lock_.find(lk.id);
         le->down->members.push_back(r);
+        le->down->noAlloc = le->down->noAlloc && r->noAlloc;
         schd_.erase(id);
         ctr_.coalesceSucc++;
         grant(r, le->down, c);
@@ -230,6 +233,7 @@ DownReqPtr CoalesceBuffer::newDown(const CocReqPtr &leader, bool bypass) {
     d->size = leader->size;
     d->home = leader->home;
     d->bypass = bypass;
+    d->noAlloc = leader->noAlloc;
     d->members.push_back(leader);
     return d;
 }

@@ -224,6 +224,7 @@ void HomeAgent::requestIn(const TxnPtr &t, Tick now) {
     r.dataPeer = (r.isD2d && info->origRequester.valid()) ? info->origRequester : t->src;
     r.dataTag = (r.isD2d && info->origRequester.valid()) ? info->origTag : t->tag;
     r.datSlot = info->datSlot;
+    r.noAlloc = info->noAlloc;
     r.pipe = pipeOf(r.addr);
     r.lineB = r.addr / lineBytes();
     r.lineE = (r.addr + std::max<std::uint32_t>(r.size, 1) + lineBytes() - 1) / lineBytes();
@@ -319,7 +320,7 @@ void HomeAgent::rspIn(const TxnPtr &t, Tick now) {
         if (cfg_.d2dRespCompAck) sendRspTo(t->src, t->tag, endpoints::CompAck, edge(now) + period_);
         if (preq.reqId != 0) {
             Req &r = reqs_.at(preq.reqId);
-            if (r.kind == Kind::Read && cfg_.l2AllocOnReadMiss) {
+            if (r.kind == Kind::Read && cfg_.l2AllocOnReadMiss && !r.noAlloc) {
                 for (std::uint64_t line = r.lineB; line < r.lineE; line++) {
                     const std::uint32_t mask = sectorMask(line, r.addr, r.size);
                     const std::uint32_t miss = tags_.missing(line, mask);
@@ -537,7 +538,7 @@ void HomeAgent::dispatch(Req &r, Cycle c) {
     }
     const Tick at = (c + cfg_.tagLatency + pipeLat + cfg_.txLatDirectL2) * period_;
     if (r.kind == Kind::Read) {
-        const bool fill = cfg_.l2AllocOnReadMiss && !(cfg_.proxyL2Cache && r.isD2d);
+        const bool fill = cfg_.l2AllocOnReadMiss && !r.noAlloc && !(cfg_.proxyL2Cache && r.isD2d);
         fetch(r.id, at, fill, true, &HomeAgent::readReady);
         return;
     }

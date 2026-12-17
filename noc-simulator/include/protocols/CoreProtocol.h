@@ -70,6 +70,10 @@ struct CoreWorkloadSpec {
     bool dfwEnabled() const;
     // srcfc_dfw parameters (v3 defaults when dfw=on) plus dfw.<key> overrides.
     srcfc_dfw::Params dfwParams(double coreGHz) const;
+    // dfw.locksensor=1: the COC stamps its lock-table occupancy level on upstream
+    // responses. dfw.lk1/lk2/lk3 are the three watermarks, in percents of capacity.
+    bool lockSensor() const;
+    int lockWatermark(int i) const;
     std::string tag() const;
 };
 

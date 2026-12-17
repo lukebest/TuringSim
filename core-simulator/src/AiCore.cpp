@@ -63,11 +63,11 @@ void AiCore::kickstart(const BlockDispatch &b) {
             op.size = 64;
             op.partial = false;
             op.owner = UINT32_MAX;
-            biu_.pushRead(op);
+            biu_.pushRead(op, kernel_->now());
             biu_.issueReads(kernel_->now());
         });
     }
-    kernel_->scheduleIn(cfg_.kickLatency * period_, [this] {
+    kernel_->scheduleIn(cfg_.kickLatency * period_ + staggerTicks_, [this] {
         eventsPending_--;
         readyBlocks_++;
         beginBlock();
@@ -110,8 +110,11 @@ void AiCore::beginBlock() {
 void AiCore::pump() {
     if (pumping_ || !run_) return;
     pumping_ = true;
+    const bool deferIssue = biu_.mergeDeferEnabled();
+    if (deferIssue) biu_.beginPumpDefer();
     while (run_ && step(*run_)) {
     }
+    if (deferIssue) biu_.endPumpDefer(kernel_->now());
     pumping_ = false;
     if (run_ && !biu_.dfwEnabled() && cfg_.issueIntervalCycles > 0 && !issueWakeScheduled_) {
         const Tick now = kernel_->now();
@@ -126,6 +129,15 @@ void AiCore::pump() {
                 pump();
             });
         }
+    }
+    if (run_ && biu_.dfwEnabled() && !dfwWakeScheduled_ && biu_.dfwWriteWake()) {
+        dfwWakeScheduled_ = true;
+        eventsPending_++;
+        kernel_->scheduleIn(32 * period_, [this] {
+            dfwWakeScheduled_ = false;
+            eventsPending_--;
+            pump();
+        });
     }
     if (run_ && run_->ended) {
         if (cfg_.overheadCycles > 0 && !run_->overheadDone) {
@@ -151,7 +163,7 @@ bool AiCore::step(Running &r) {
     while (r.nextLoad < plan.ksteps.size() && l1Free_ > 0) {
         auto ops = plan.loads(r.nextLoad, cfg_);
         r.loadsLeft[r.nextLoad] = static_cast<int>(ops.size());
-        for (const MemOp &op : ops) biu_.pushRead(op);
+        for (const MemOp &op : ops) biu_.pushRead(op, now);
         l1Free_--;
         r.nextLoad++;
         progress = true;
@@ -177,7 +189,11 @@ bool AiCore::step(Running &r) {
         r.storeQ.pop_front();
         if (tr.tiles[op.owner].firstStore < 0) tr.tiles[op.owner].firstStore = now;
         biu_.pushWrite(op, now);
-        if (--r.unadmitted[op.owner] == 0) l0cFree_++;
+        if (--r.unadmitted[op.owner] == 0) {
+            l0cFree_++;
+            if (++r.tilesAdmitted == r.plan.tiles.size() && biu_.dfwEnabled())
+                biu_.flushQueuedWrites(now);
+        }
         progress = true;
     }
     // Writes admitted above leave now, ahead of nothing: the reads of this step already left

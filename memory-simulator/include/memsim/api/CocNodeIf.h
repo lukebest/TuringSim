@@ -189,6 +189,11 @@ class ICocNode {
     virtual void collectStats(fabric::Stats &s, const std::string &prefix) const { counters().write(s, prefix); }
     virtual void setDfwEnabled(bool) {}
     virtual std::uint64_t dfwL15BeatsMarked() const { return 0; }
+    // Stamp the lock-table occupancy level (0..3) on every upstream response
+    // instead of the downstream dfwLevel. t1 < t2 < t3 are percents of capacity.
+    virtual void setDfwLockLevel(bool, int, int, int) {}
+    // Upstream responses stamped at each level since the last reset.
+    virtual std::uint64_t dfwLockLevelCount(int) const { return 0; }
     using ProxyRouterFn = std::function<fabric::GlobalPortId(const fabric::GlobalPortId &home)>;
     virtual void setProxyRouter(int /*localBottomDie*/, ProxyRouterFn /*fn*/) {}
 };

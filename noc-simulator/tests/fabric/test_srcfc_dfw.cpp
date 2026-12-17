@@ -610,3 +610,157 @@ TEST(srcfc_dfw_bridge_per_channel_no_req_dat_deadlock) {
     CHECK_EQ(r.stats.get("bytesWritten"), r.stats.get("bytesWrittenExpected"));
     CHECK(r.stats.get("haRxFull") > 0.0 || r.stats.get("haLockFull") > 0.0);
 }
+
+TEST(srcfc_dfw_lock_level_decoupled) {
+    Params p = v2Defaults();
+    p.priv = 1000;
+    p.pool = 1000;
+    p.lcred = 2;
+    p.lborrow = 2;
+    p.lgate = 2;
+    p.l15_free = false;
+    DfwCore<8> c;
+    c.reset(p);
+    // The 3DIO owed-beat level feeds the read gate only; it must not move the lock level.
+    c.on_read_beat(0, 3, kDio);
+    c.end_cycle();
+    CHECK(c.level(0) == 3);
+    CHECK(c.lock_level(0) == 0);
+    CHECK(c.can_issue_read(0, 1));
+    c.on_issue_read(0, 1);
+    CHECK(c.can_issue_read(0, 1));
+    c.on_issue_read(0, 1);
+    // Two requests in flight == lcred; two more may borrow only below lgate.
+    CHECK(c.lock_ok(0));
+    c.on_lock_level(0, 2);
+    CHECK(c.lock_ok(0)); // latched only at end_cycle
+    c.end_cycle();
+    CHECK(c.lock_level(0) == 2);
+    CHECK(!c.lock_ok(0));
+    c.on_lock_level(0, 1);
+    c.end_cycle();
+    CHECK(c.lock_ok(0));
+    // Read beats (non-COC) still leave the lock level alone.
+    c.on_read_beat(1, 2, kDio);
+    c.end_cycle();
+    CHECK(c.level(1) == 2);
+    CHECK(c.lock_level(1) == 0);
+    // Write levels use the same independent latch.
+    c.on_write_level(2, 3);
+    c.end_cycle();
+    CHECK(c.lock_level(2) == 3);
+    CHECK(c.lock_level(0) == 1);
+    // lgate controls borrowing on the independent lock level.
+    Params g = p;
+    g.wcnt = 1;
+    g.wgate = 2;
+    g.wgate_tmo = 0;
+    c.reset(g);
+    CHECK(c.lock_ok_write(0));
+    c.on_write_level(0, 2);
+    c.end_cycle();
+    CHECK(!c.lock_ok_write(0));
+    c.on_write_level(0, 1);
+    c.end_cycle();
+    CHECK(c.lock_ok_write(0));
+    CHECK(c.invariant_ok());
+}
+
+TEST(srcfc_dfw_dv200_source_read_merge) {
+    const std::string wl =
+        "microbench id=0 kernel=aic_access a=0x90c0000000 req=64 stride=4096 rd_tile=128 rd=256 "
+        "block_dim=4 stride_backward=1 stride_backward_unit=64\n";
+    auto plain = runDv200Dfw("dfw=on", wl);
+    auto merged = runDv200Dfw("dfw=on dfw.merge=512", wl);
+    CHECK(plain.drained && merged.drained);
+    CHECK_EQ(plain.stats.get("bytesRead"), merged.stats.get("bytesRead"));
+    CHECK_EQ(plain.stats.get("readsCompleted"), merged.stats.get("readsCompleted"));
+    CHECK_EQ(plain.stats.get("readsCompleted"), 16.0);
+    CHECK_EQ(plain.stats.get("cocReadsIn"), 16.0);
+    CHECK_EQ(merged.stats.get("cocReadsIn"), 8.0);
+    CHECK_EQ(merged.stats.get("dfwPoolMismatch"), 0.0);
+    CHECK_EQ(merged.stats.get("dfwTxnResidual"), 0.0);
+    CHECK_EQ(merged.stats.get("dfwResidual"), 0.0);
+}
+
+TEST(srcfc_dfw_dv200_source_read_merge_l15) {
+    const std::string wl =
+        "microbench id=0 kernel=aic_access a=0x90c0000000 req=64 stride=4096 rd_tile=128 rd=256 "
+        "block_dim=4 stride_backward=1 stride_backward_unit=64\n";
+    auto merged = runDv200Dfw("coc.p_tag_enable=1 coc.p_tag_always_hit=1 dfw=on dfw.merge=512", wl);
+    CHECK(merged.drained);
+    CHECK_EQ(merged.stats.get("bytesRead"), 1024.0);
+    CHECK_EQ(merged.stats.get("readsCompleted"), 16.0);
+    CHECK_EQ(merged.stats.get("cocTagHit"), 8.0);
+    CHECK_EQ(merged.stats.get("dfwL15BeatsMarked"), 16.0);
+    CHECK_EQ(merged.stats.get("dfwPoolMismatch"), 0.0);
+    CHECK_EQ(merged.stats.get("dfwTxnResidual"), 0.0);
+    CHECK_EQ(merged.stats.get("dfwResidual"), 0.0);
+}
+
+TEST(srcfc_dfw_write_data_cap) {
+    Params p = v2Defaults();
+    p.wwin = 1000;
+    p.wq_at_dbid = true;
+    p.wq_cap = 16;
+    DfwCore<8> c;
+    c.reset(p);
+    CHECK(c.can_issue_write(0, 8));
+    c.on_issue_write(0, 8);
+    CHECK(c.can_issue_write(0, 8));
+    c.on_issue_write(0, 8);
+    CHECK(!c.can_issue_write(0, 8)); // 16 beats outstanding
+    c.on_write_dbid(8);
+    c.on_write_done(0, 8); // moves 8 from in-flight REQ to unsent data
+    CHECK(!c.can_issue_write(0, 8)); // still 16 beats outstanding
+    for (int i = 0; i < 8; ++i) c.on_write_beat_sent();
+    CHECK(c.can_issue_write(0, 8)); // only 8 beats remain
+    c.on_write_beat_sent(); // no underflow
+    CHECK(c.can_issue_write(0, 8));
+    CHECK(c.invariant_ok());
+}
+TEST(srcfc_dfw_dv200_source_read_merge_two_waves) {
+    const std::string wl =
+        "microbench id=0 kernel=aic_access a=0x90c0000000 req=64 stride=4096 rd_tile=128 rd=512 "
+        "block_dim=4 stride_backward=1 stride_backward_unit=64\n";
+    auto merged = runDv200Dfw("dfw=on dfw.merge=512", wl);
+    CHECK(merged.drained);
+    CHECK_EQ(merged.stats.get("bytesRead"), 2048.0);
+    CHECK_EQ(merged.stats.get("readsCompleted"), 32.0);
+    CHECK_EQ(merged.stats.get("cocReadsIn"), 16.0); // both K-step pairs fully combined
+    CHECK_EQ(merged.stats.get("dfwPoolMismatch"), 0.0);
+    CHECK_EQ(merged.stats.get("dfwTxnResidual"), 0.0);
+    CHECK_EQ(merged.stats.get("dfwResidual"), 0.0);
+}
+
+
+
+TEST(srcfc_dfw_write_skip_and_read_aware_window) {
+    Params p = v2Defaults();
+    p.wwin = 4;
+    p.wtot = 4;
+    p.wbusy = 0;
+    p.wr_off_with_reads = true;
+    p.write_skip = 1;
+    DfwCore<8> c;
+    c.reset(p);
+    CHECK(c.can_issue_write(0, 4));
+    c.on_issue_write(0, 4);
+    CHECK(!c.can_issue_write(0, 4)); // private window and shared ceiling both full
+    CHECK(c.write_skip_other());     // read-free core may pass a blocked head on another link
+    c.on_issue_read(0, 1);
+    CHECK(c.read_issued());
+    CHECK(!c.write_skip_other());    // mixed core keeps the same-link order
+    CHECK(c.can_issue_write(0, 4));  // the fixed write window is off after a read
+    CHECK(c.invariant_ok());
+}
+
+TEST(srcfc_dfw_write_skip_always) {
+    Params p = v2Defaults();
+    p.write_skip = 2;
+    DfwCore<8> c;
+    c.reset(p);
+    CHECK(c.write_skip_other());
+    c.on_issue_read(0, 1);
+    CHECK(c.write_skip_other());
+}

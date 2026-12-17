@@ -44,7 +44,14 @@ class AiCore : public fabric::TlmEndpoint, public ICoreNode {
         trace_.clear();
         biu_.resetDfwCounters();
     }
-    void configureDfw(const srcfc_dfw::Params &p, LinkGroupFn fn) override { biu_.configureDfw(p, std::move(fn)); }
+    void configureDfw(const srcfc_dfw::Params &p, LinkGroupFn fn, std::uint32_t coreId = 0,
+                      LinkGroupFn laneFn = {}) override {
+        biu_.configureDfw(p, std::move(fn), coreId, std::move(laneFn));
+        staggerTicks_ = (p.stagger_mod && p.stagger_cycles && coreId % p.stagger_mod)
+                            ? static_cast<fabric::Tick>(coreId % p.stagger_mod) *
+                                  static_cast<fabric::Tick>(p.stagger_cycles) * period_
+                            : 0;
+    }
     DfwCoreStats dfwStats() const override { return biu_.dfwStats(); }
 
     const CoreConfig &config() const { return cfg_; }
@@ -77,6 +84,7 @@ class AiCore : public fabric::TlmEndpoint, public ICoreNode {
         std::deque<std::size_t> vecQ, mte3Q;
         std::deque<MemOp> storeQ;      // MTE3 output waiting for store-buffer room
         std::size_t tilesDone = 0;
+        std::size_t tilesAdmitted = 0;
         bool ended = false;
         bool overheadStarted = false;
         bool overheadDone = false;
@@ -109,6 +117,8 @@ class AiCore : public fabric::TlmEndpoint, public ICoreNode {
     bool issueWakeScheduled_ = false;
     int eventsPending_ = 0;
     bool pumping_ = false;
+    bool dfwWakeScheduled_ = false;
+    fabric::Tick staggerTicks_ = 0;
     std::vector<BlockTrace> trace_;
 };
 

@@ -107,6 +107,7 @@ struct CHIFlitFields {
     uint64_t moonsim_flit_id = 0;
     uint8_t moonsim_dfw_level = 0;
     uint8_t moonsim_dfw_src = 0;
+    uint8_t moonsim_lock_level = 0;
 
     void validate_unicast() const {
         if (ctrl.m_isDmtBroadcast || ctrl.m_isCoalesceSucc || ctrl.m_broadcastGrpNum != 0 ||

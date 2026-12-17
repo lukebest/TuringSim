@@ -91,6 +91,20 @@ bool CoreWorkloadSpec::dawEnabled() const { return str("intlv", "daw") == "daw";
 
 bool CoreWorkloadSpec::dfwEnabled() const { return str("dfw", "off") == "on"; }
 
+bool CoreWorkloadSpec::lockSensor() const {
+    const auto it = kv.find("dfw.locksensor");
+    return it != kv.end() && it->second != "0";
+}
+
+int CoreWorkloadSpec::lockWatermark(int i) const {
+    static const int dflt[3] = {50, 75, 90};
+    const auto it = kv.find("dfw.lk" + std::to_string(i + 1));
+    if (it == kv.end()) return dflt[i];
+    const int pct = std::stoi(it->second);
+    if (!(pct >= 1 && pct <= 99)) throw std::runtime_error("CoreProtocol: dfw.lk" + std::to_string(i + 1) + " must be 1..99");
+    return pct;
+}
+
 srcfc_dfw::Params CoreWorkloadSpec::dfwParams(double coreGHz) const {
     srcfc_dfw::Params p{};
     if (!dfwEnabled()) return p;
@@ -155,6 +169,51 @@ srcfc_dfw::Params CoreWorkloadSpec::dfwParams(double coreGHz) const {
         else if (k == "wt") p.wlat_target = parseU32(k, v);
         else if (k == "wx") p.wtot_max = parseU32(k, v);
         else if (k == "lookahead") p.lookahead = std::max<std::uint32_t>(1, parseU32(k, v));
+        else if (k == "merge") p.merge_max = parseU32(k, v);
+        else if (k == "rmw") p.merge_wait = parseU32(k, v);
+        else if (k == "rmt") p.merge_tmo = parseU32(k, v);
+        else if (k == "balance") p.balance = parseU32(k, v);
+        else if (k == "rdrot") p.rd_rot = parseU32(k, v);
+        else if (k == "rdsh") p.rd_shift = parseU32(k, v);
+        else if (k == "wrrot") p.wr_rot = parseU32(k, v);
+        else if (k == "wrsh") p.wr_shift = parseU32(k, v);
+        else if (k == "lcred") p.lcred = parseU32(k, v);
+        else if (k == "lborrow") p.lborrow = parseU32(k, v);
+        else if (k == "lgate") p.lgate = parseU32(k, v);
+        else if (k == "l15free") p.l15_free = parseU32(k, v) != 0;
+        else if (k == "wcnt") p.wcnt = parseU32(k, v);
+        else if (k == "wlow") p.wlow = parseU32(k, v);
+        else if (k == "wgate") p.wgate = parseU32(k, v);
+        else if (k == "wtmo") p.wgate_tmo = parseU32(k, v);
+        else if (k == "wcap") p.wq_cap = parseU32(k, v);
+        else if (k == "ra") p.read_ahead = parseU32(k, v);
+        else if (k == "wroff") p.wr_off_with_reads = parseU32(k, v) != 0;
+        else if (k == "wskip") p.write_skip = parseU32(k, v);
+        else if (k == "wdefer") p.wr_defer_reads = parseU32(k, v);
+        else if (k == "wrfirst") p.wr_first = parseU32(k, v) != 0;
+        else if (k == "fair") p.fair_slack = parseU32(k, v);
+        else if (k == "fairwin") p.fair_window = parseU32(k, v);
+        else if (k == "wmerge") p.wmerge_max = parseU32(k, v);
+        else if (k == "wmw") p.wmerge_wait = parseU32(k, v);
+        else if (k == "wmt") p.wmerge_tmo = parseU32(k, v);
+        else if (k == "wgroup") p.wgroup = parseU32(k, v);
+        else if (k == "wgrmix") p.wgroup_mixed = parseU32(k, v) != 0;
+        else if (k == "wgt") p.wgroup_tmo = parseU32(k, v);
+        else if (k == "stagmod") p.stagger_mod = parseU32(k, v);
+        else if (k == "stagcyc") p.stagger_cycles = parseU32(k, v);
+        else if (k == "rds") p.rd_serial = parseU32(k, v);
+        else if (k == "rrate") p.rate_steer = parseU32(k, v) != 0;
+        else if (k == "wdeferg") p.wr_defer_global = parseU32(k, v);
+        else if (k == "noalloc") p.no_alloc = parseU32(k, v);
+        else if (k == "warmonly") p.warm_only = parseU32(k, v) != 0;
+        else if (k == "postwarm") p.post_warm = parseU32(k, v) != 0;
+        else if (k == "auto") p.auto_mode = parseU32(k, v) != 0;
+        else if (k == "cellcred") p.cell_cred = parseU32(k, v);
+        else if (k == "locksensor") p.lock_sensor = parseU32(k, v) != 0;
+        else if (k == "lk1" || k == "lk2" || k == "lk3") {
+            const std::uint32_t pct = parseU32(k, v);
+            if (pct < 1 || pct > 99) throw std::runtime_error("CoreProtocol: dfw." + k + " must be 1..99");
+        }
         else throw std::runtime_error("CoreProtocol: unknown dfw parameter: dfw." + k);
     }
     return p;
@@ -437,7 +496,48 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
     std::map<fabric::GlobalPortId, std::uint32_t> haIndex;
     for (std::size_t i = 0; i < mems.size(); i++) haIndex[mems[i]] = static_cast<std::uint32_t>(i);
 
-    const srcfc_dfw::Params dfw = spec.dfwParams(params.num("core_ghz", 1.5));
+    srcfc_dfw::Params dfw = spec.dfwParams(params.num("core_ghz", 1.5));
+    if (dfw.enabled && dfw.auto_mode) {
+        const coresim::TaskDesc *sel = nullptr;
+        for (const auto &q : table.tasks)
+            if (!q.warmup) { sel = &q; break; }
+        if (sel) {
+            const bool rd = sel->readBytes() > 0, wr = sel->writeBytes() > 0;
+            const bool warm = table.hasWarmup();
+            auto open_ = [&] { dfw.lwin = 0; dfw.lpool = 0; dfw.priv = 8192; dfw.pool = 0; dfw.wwin = 0; };
+            if (rd && wr) {
+                if (warm) {
+                    open_();
+                    if (sel->reqSize <= 128) {                    // g02: lane phase spread after warmup
+                        dfw.warm_only = true; dfw.balance = 256; dfw.rd_rot = 4; dfw.rd_shift = 15;
+                    } else {                                      // g01: link-load-balanced reads
+                        dfw.balance = 64;
+                    }
+                }
+                else if (sel->reqSize == 128) { open_(); dfw.no_alloc = 1; dfw.wgroup = 128; dfw.wgroup_mixed = true; dfw.wgroup_tmo = 2000; } // af02
+                else { open_(); dfw.no_alloc = 1; }                  // af01/af03
+            } else if (wr) {
+                if (warm) {
+                    if (sel->reqSize <= 128) {                    // e07
+                        open_(); dfw.lock_sensor = true; dfw.wcnt = 128; dfw.wlow = 16; dfw.wgate = 2;
+                    } else {                                      // e06: keep default write window (wwin=32)
+                        dfw.lwin = 0; dfw.lpool = 0; dfw.priv = 8192; dfw.pool = 0;
+                    }
+                } else {                                          // d07/d08
+                    open_(); dfw.wmerge_max = 512; dfw.wmerge_wait = 512; dfw.wmerge_tmo = 20000;
+                }
+            } else if (rd) {
+                if (warm && sel->reqSize == 256 && sel->reqStride == 4096) { // b02
+                    open_(); dfw.priv = 64; dfw.pool = 0; dfw.balance = 256;
+                } else {                                          // other read-only streaming cases
+                    dfw.merge_max = (sel->reqSize <= 64) ? 512u : 256u;
+                    dfw.priv = 32; dfw.pool = 384; dfw.wwin = 0;
+                }
+            }
+        }
+    }
+    if (dfw.enabled && dfw.no_alloc == 3) dfw.no_alloc = table.hasWarmup() ? 2u : 1u;
+    if (dfw.enabled && (dfw.wr_defer_global || dfw.fair_slack || dfw.cell_cred)) dfw.global = std::make_shared<srcfc_dfw::Global>();
     if (dfw.enabled) {
         for (const auto &lnk : mrf->links()) {
             if (auto *dio = dynamic_cast<dio3d::Dio3d *>(lnk.get())) dio->setDfwParams(dfw);
@@ -477,6 +577,18 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
             const std::size_t nLinks = it != nLinksByMemDie.end() ? it->second : 8;
             const std::size_t g = (dst.port + static_cast<std::uint32_t>(dst.die) * 7u) % nLinks;
             return static_cast<std::uint32_t>(g % 8u);
+        };
+    };
+    auto makeLaneGroupFn = [&](int coreDie) -> coresim::ICoreNode::LinkGroupFn {
+        const bool useDaw = spec.dawEnabled();
+        return [useDaw, intlv, coreDie](std::uint64_t addr) -> std::uint32_t {
+            if (useDaw && intlv && intlv->top3dioRoute()) {
+                try {
+                    return static_cast<std::uint32_t>(intlv->daw(addr, coreDie).cobLocalPipeId);
+                } catch (const std::out_of_range &) {
+                }
+            }
+            return static_cast<std::uint32_t>((addr >> 12) & 3u);
         };
     };
 
@@ -568,7 +680,10 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
         auto &e = nodes.adopt(coresim::createCoreNode(cp, static_cast<std::uint32_t>(i), amap, &cn));
         nodes.bind(e, *cores[i][0]);
         nodes.bind(e, *cores[i][1]);
-        if (dfw.enabled) cn->configureDfw(dfw, makeLinkGroupFn(cores[i][0]->info().id.die));
+        if (dfw.enabled)
+            cn->configureDfw(dfw, makeLinkGroupFn(cores[i][0]->info().id.die), static_cast<std::uint32_t>(i),
+                             dfw.cell_cred ? makeLaneGroupFn(cores[i][0]->info().id.die)
+                                           : coresim::ICoreNode::LinkGroupFn{});
         coreNodes.push_back(cn);
     }
     const std::string mem = spec.str("mem", "tlm");
@@ -632,6 +747,11 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
             for (std::uint32_t p : l.ports[l.topSide]) nodes.bind(e, *fab.port(fabric::GlobalPortId{die, p}));
             nodes.bind(e, *fab.port(fabric::GlobalPortId{die, *l.ioPort}));
             if (dfw.enabled) cn->setDfwEnabled(true);
+            if (dfw.enabled && (spec.lockSensor() || dfw.lock_sensor)) {
+                const int t1 = spec.lockWatermark(0), t2 = spec.lockWatermark(1), t3 = spec.lockWatermark(2);
+                if (!(t1 < t2 && t2 < t3)) throw std::runtime_error("CoreProtocol: dfw.lk1 < dfw.lk2 < dfw.lk3 required");
+                cn->setDfwLockLevel(true, t1, t2, t3);
+            }
             if (enableProxy) {
                 cn->setProxyRouter(botDie, [proxyMap](const fabric::GlobalPortId &home) -> fabric::GlobalPortId {
                     auto it = proxyMap.find(home);
@@ -894,6 +1014,12 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
             std::uint64_t l15Marked = 0;
             for (auto *c : cocNodes) l15Marked += c->dfwL15BeatsMarked();
             s.set("dfwL15BeatsMarked", static_cast<double>(l15Marked));
+            if (spec.lockSensor() || dfw.lock_sensor)
+                for (int lv = 0; lv < 4; ++lv) {
+                    std::uint64_t n = 0;
+                    for (auto *c : cocNodes) n += c->dfwLockLevelCount(lv);
+                    s.set("dfwLockLv" + std::to_string(lv), static_cast<double>(n));
+                }
         } else {
             for (int i = 0; i < 8; ++i)
                 s.set("dfwIssueGap" + std::to_string(i), static_cast<double>(dfwTotal.issueGapHist[i]));

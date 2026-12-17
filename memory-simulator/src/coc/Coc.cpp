@@ -71,6 +71,15 @@ void Coc::start() {
 
 bool Coc::busy() const { return (cb_ && cb_->busy()) || !down_.empty() || pendingSends() > 0; }
 
+// Lock table occupancy as a 2-bit level: how many of the three watermarks
+// (percents of the capacity) the number of entries in use has reached.
+std::uint8_t Coc::lockLevel() const {
+    const int cap = cb_->lockCapacity();
+    if (cap <= 0) return 0;
+    const int pct = cb_->lockUsed() * 100 / cap;
+    return static_cast<std::uint8_t>((pct >= lockT1_) + (pct >= lockT2_) + (pct >= lockT3_));
+}
+
 bool Coc::isRingPort(const fabric::GlobalPortId &id) const {
     for (std::size_t p = 0; p < ringPorts_; p++)
         if (ports_[p]->info().id == id) return true;
@@ -131,6 +140,7 @@ void Coc::requestIn(const TxnPtr &t, Tick now) {
     r->upTag = t->tag;
     r->ringPort = static_cast<int>(bestRingPort(t->src));
     r->datSlot = info->datSlot;
+    r->noAlloc = info->noAlloc;
     r->arrived = now;
     switch (r->kind) {
     case CocKind::Read:
@@ -206,6 +216,8 @@ Tick Coc::respond(const CocReq &m, Opcode op, Tick base, std::uint8_t cbusy, std
     r->cbusy = cbusy;
     r->dfwLevel = dfwLevel;
     r->dfwSrc = dfwSrc;
+    r->lockLevel = dfwLockLevel_ ? lockLevel() : 0;
+    if (dfwLockLevel_) dfwLockLv_[std::min<std::uint32_t>(r->lockLevel, 3)]++;
     ctr_.ringTx[fabric::idx(r->channel)]++;
     if (auto *ct = fabric::CalibTrace::active()) {
         const auto &ioId = ports_[io_]->info().id;
@@ -257,6 +269,7 @@ void Coc::onIssue(const DownReqPtr &down, Tick when) {
     st.info->origRequester = ioId;
     st.info->origTag = down->id;
     st.info->remoteHome = fabric::GlobalPortId{};
+    st.info->noAlloc = down->noAlloc;
     if (proxyRouter_ && localBottomDie_ >= 0 && down->home.die != localBottomDie_) {
         const fabric::GlobalPortId proxy = proxyRouter_(down->home);
         if (proxy.valid()) {

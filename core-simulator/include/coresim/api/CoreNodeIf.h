@@ -220,8 +220,12 @@ struct DfwCoreStats {
     // Consecutive issues of the same direction versus a turn from read to write or back.
     // Diagnostic: it changes no decision.
     std::uint64_t issueRun = 0, issueTurn = 0;
+    // Lock credits (v4): times a read / a write was held by the lock-credit test.
+    std::uint64_t lkRdBlocks = 0, lkWrBlocks = 0;
 
     void merge(const DfwCoreStats &o) {
+        lkRdBlocks += o.lkRdBlocks;
+        lkWrBlocks += o.lkWrBlocks;
         markFlips += o.markFlips;
         l15Timeouts += o.l15Timeouts;
         mispredict += o.mispredict;
@@ -255,7 +259,8 @@ struct DfwCoreStats {
         s.set("dfwWqMax", d(wqMax));
         s.set("dfwFirstBusyNs", firstBusyNs);
         for (int i = 0; i < 8; ++i) s.set("dfwIssueGap" + std::to_string(i), d(issueGapHist[i]));
-
+        s.set("dfwLkRdBlocks", d(lkRdBlocks));
+        s.set("dfwLkWrBlocks", d(lkWrBlocks));
     }
 };
 
@@ -274,7 +279,7 @@ class ICoreNode {
     virtual const CoreCounters &counters() const = 0;
     virtual void resetCounters() {}
     virtual void collectStats(fabric::Stats &s, const std::string &prefix) const { counters().write(s, prefix); }
-    virtual void configureDfw(const srcfc_dfw::Params &, LinkGroupFn) {}
+    virtual void configureDfw(const srcfc_dfw::Params &, LinkGroupFn, std::uint32_t = 0, LinkGroupFn = {}) {}
     virtual DfwCoreStats dfwStats() const { return {}; }
 };
 

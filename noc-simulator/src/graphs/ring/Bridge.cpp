@@ -260,6 +260,7 @@ void Bridge::inject(std::int64_t cycle) {
                 f.moonsim_flit_id = flitId;
                 f.moonsim_dfw_level = a.txn->dfwLevel;
                 f.moonsim_dfw_src = a.txn->dfwSrc;
+                f.moonsim_lock_level = a.txn->lockLevel;
             };
 
             const uint32_t subU = static_cast<uint32_t>(sub);
@@ -398,6 +399,7 @@ void Bridge::drain(std::int64_t cycle) {
             t->cbusy = std::max<std::uint8_t>(t->cbusy, static_cast<std::uint8_t>(fields.flit_cbusy));
             t->dfwLevel = std::max(t->dfwLevel, fields.moonsim_dfw_level);
             if (fields.moonsim_dfw_src != fabric::Transaction::kDfwSrcCocL15) t->dfwSrc = 0;
+            t->lockLevel = std::max(t->lockLevel, fields.moonsim_lock_level);
 
             InFlight &st = die_.inflight(t);
             if (++st.arrived < st.total) continue;

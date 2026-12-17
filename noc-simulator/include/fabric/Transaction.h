@@ -60,6 +60,7 @@ struct Transaction {
     static constexpr std::uint8_t kDfwSrcCocL15 = 3;
     std::uint8_t dfwLevel = 0; // 0..3 owed-beat level stamped by 3DIO top-side
     std::uint8_t dfwSrc = 0;   // kDfwSrcCocL15 when served from COC L1.5
+    std::uint8_t lockLevel = 0; // 0..3 COC lock-table occupancy level stamped upstream
     bool vringDetour = false;  // set on forward PG D2D V-ring detour, persists across die crossing
 
     // ringGrant: credits consumed by this transaction's flits at the source

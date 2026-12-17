@@ -91,6 +91,7 @@ class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
         int pending = 0;                    // outstanding L2 / DMC accesses
         fabric::Tick ready = 0;             // latest completion of those accesses
         bool holdsMissBuf = false;          // counts against p_miss_buf_capacity
+        bool noAlloc = false;               // source streaming hint: no L2 fill on miss
     };
     struct ProxyReq {
         fabric::GlobalPortId remoteHome;

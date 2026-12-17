@@ -46,6 +46,7 @@ struct ReqInfo {
     fabric::GlobalPortId origRequester; // original COC IO port for D2D DMT/DCT direct data
     fabric::GlobalPortId remoteHome;    // actual home HA when routed via local proxy HA
     std::uint64_t origTag = 0;          // original COC downstream tag for D2D DMT/DCT
+    bool noAlloc = false;               // source hint: serve this streaming read without allocating L2
 };
 
 inline fabric::TxnPtr makeTxn(fabric::Channel ch, Opcode op, const fabric::GlobalPortId &src,

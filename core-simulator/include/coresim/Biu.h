@@ -8,6 +8,9 @@
 #include "fabric/NocPort.h"
 #include <array>
 #include <deque>
+#include <list>
+#include <unordered_map>
+#include <vector>
 #include <functional>
 #include <unordered_map>
 
@@ -47,7 +50,7 @@ class Biu {
     // chanPorts[c] = (adapter index, port info) of bus channel c.
     void bind(std::array<std::pair<std::size_t, const fabric::PortInfo *>, 2> chanPorts, Submit submit, Done done);
 
-    void pushRead(const MemOp &op);
+    void pushRead(const MemOp &op, fabric::Tick now = 0);
     bool canAcceptWrite() const { return stbUsed_ < cfg_.stbDepth; }
     // Writes enter the store buffer; when dfw is off they are requested right away,
     // when dfw is on they queue for lookahead issue on the core clock.
@@ -61,14 +64,23 @@ class Biu {
     bool busy() const { return !readQ_.empty() || !writeQ_.empty() || !inflight_.empty(); }
 
     // srcfc_dfw hooks (inactive unless configureDfw enables params.enabled).
-    void configureDfw(const srcfc_dfw::Params &p, ICoreNode::LinkGroupFn linkGroupFn);
+    void configureDfw(const srcfc_dfw::Params &p, ICoreNode::LinkGroupFn linkGroupFn, std::uint32_t coreId = 0,
+                      ICoreNode::LinkGroupFn laneGroupFn = {});
     bool dfwEnabled() const { return dfwParams_.enabled; }
     void dfwService(fabric::Tick now);
+    // With source read combining on, defer issue to the end of one core pump so all
+    // K-steps loaded at the same instant are in the queue before reads are paired.
+    bool mergeDeferEnabled() const { return dfwParams_.enabled && dfwParams_.merge_max != 0; }
+    void beginPumpDefer() { pumpDefer_ = true; }
+    void endPumpDefer(fabric::Tick now);
     // Admit queued reads and writes now, without the per-cycle state machine. A tile's stores are
     // queued after the reads of the same step were already served, so the writes must be admitted
     // in that same step or the reads leave ahead of them.
     void dfwIssue(fabric::Tick now);
     void onWriteBeatAcceptedByPort() { pendingWriteBeatsSent_++; }
+    // All stores of the current block have entered writeQ_: release a held home-group window.
+    void flushQueuedWrites(fabric::Tick now);
+    bool dfwWriteWake() const;
     void resetDfwCounters();
     DfwCoreStats dfwStats() const;
 
@@ -76,9 +88,14 @@ class Biu {
     struct QueuedOp {
         MemOp op;
         std::uint32_t link = 0;
+        fabric::Tick queuedAt = 0; // write only: when the op entered writeQ_
+        std::uint64_t home = 0;    // write only: target HA port key (die, port)
+        std::vector<MemOp> subs;   // non-empty: combined write waiting to be emitted
+        std::uint32_t lane = 0;    // COC local pipe lane from DAW
     };
     struct Inflight {
         MemOp op;
+        std::vector<MemOp> subs; // non-empty: source-merged read, complete each sub-op
         std::size_t chan;
         fabric::GlobalPortId target;
         fabric::Tick created;
@@ -87,9 +104,14 @@ class Biu {
     };
     std::size_t selectChannel(std::uint64_t addr);
     fabric::TxnPtr request(std::uint64_t tag, const Inflight &f, std::uint16_t opcode) const;
-    std::uint64_t emitRead(const MemOp &op, int units, fabric::Tick now);
+    using ReadQ = std::list<QueuedOp>;
+    using ReadIt = ReadQ::iterator;
+    std::uint64_t emitRead(const MemOp &op, int units, fabric::Tick now, std::vector<MemOp> subs = {});
+    void trackReadIt(ReadIt it);
+    void untrackReadIt(ReadIt it);
+    bool tryMergeRead(ReadIt head, ReadIt &partner, MemOp &merged) const;
     void noteIssue(fabric::Tick now, bool isRead);
-    std::uint64_t emitWrite(const MemOp &op, fabric::Tick now, bool countStb);
+    std::uint64_t emitWrite(const MemOp &op, fabric::Tick now, bool countStb, std::vector<MemOp> subs = {});
     void issueDfwReads(fabric::Tick now);
     void issueDfwWrites(fabric::Tick now);
 
@@ -101,10 +123,21 @@ class Biu {
     std::array<std::pair<std::size_t, const fabric::PortInfo *>, 2> chan_{};
     Submit submit_;
     Done done_;
-    std::deque<QueuedOp> readQ_;
-    std::deque<QueuedOp> writeQ_;
+    ReadQ readQ_;
+    std::unordered_multimap<std::uint64_t, ReadIt> readByAddr_;
+    using WriteQ = std::list<QueuedOp>;
+    using WriteIt = WriteQ::iterator;
+    WriteQ writeQ_;
+    std::unordered_multimap<std::uint64_t, WriteIt> writeByAddr_;
+    void untrackWriteIt(WriteIt it);
+    bool tryMergeWrite(WriteIt head, WriteIt &partner, MemOp &merged) const;
+    void emitDfwWrite(const QueuedOp &q, fabric::Tick now);
     std::unordered_map<std::uint64_t, Inflight> inflight_;
+    std::unordered_map<std::uint32_t, int> rdOwnerInflight_;
+    std::uint64_t rdRateStart_ = 0, rdRateCount_ = 0;
     std::uint64_t nextTag_ = 1; // core-local, so tag % subs spreads over sub-channels
+    bool noAllocOn_ = false;    // streaming reads carry the L2 no-allocate hint
+    bool warmSchedOn_ = true;   // false after the warmup reset when warm_only is set
     int readOstd64B_ = 0, readsInFlight_ = 0, stbUsed_ = 0;
     fabric::Tick nextIssueTick_ = 0;
     std::size_t rrChan_ = 0;
@@ -112,6 +145,7 @@ class Biu {
     // srcfc_dfw state (unused when dfwParams_.enabled == false)
     srcfc_dfw::Params dfwParams_{};
     ICoreNode::LinkGroupFn linkGroupFn_;
+    ICoreNode::LinkGroupFn laneGroupFn_;
     srcfc_dfw::DfwCore<8> dfwCore_;
     srcfc_dfw::TxnTable dfwTxn_;
     DfwCoreStats dfwStats_;
@@ -120,6 +154,18 @@ class Biu {
     fabric::Cycle dfwCycle_ = 0;
     fabric::Tick lastIssueTick_ = 0; // diagnostic: gap between issues, see DfwCoreStats::issueGapHist
     std::uint8_t lastIssueWasRead_ = 2; // 2 = none yet
+    bool pumpDefer_ = false;
+    bool flushWrites_ = false;
+    fabric::Tick staggerUntil_ = 0;
+    std::uint32_t coreId_ = 0;
+    std::uint32_t rdRotSeq_ = 0;
+    std::uint32_t wrRotSeq_ = 0;
+    std::uint64_t rdFairIssued_ = 0;
+    std::uint32_t cellKey(std::uint32_t link, std::uint32_t lane) const;
+    bool cellRoom(std::uint32_t key) const;
+    void cellTake(std::uint32_t key);
+    void cellDrop(std::uint32_t key);
+    std::uint64_t portKey(std::uint64_t addr) const;
 };
 
 } // namespace coresim

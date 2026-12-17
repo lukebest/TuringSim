@@ -42,9 +42,21 @@ class Coc final : public fabric::TlmEndpoint, public ICocNode, private ICoalesce
     void resetCounters() override {
         ctr_ = CocCounters{};
         dfwL15BeatsMarked_ = 0;
+        for (auto &v : dfwLockLv_) v = 0;
     }
     void setDfwEnabled(bool en) override { dfwEnabled_ = en; }
     std::uint64_t dfwL15BeatsMarked() const override { return dfwL15BeatsMarked_; }
+    void setDfwLockLevel(bool en, int t1, int t2, int t3) override {
+        dfwLockLevel_ = en;
+        if (t1 > 0 && t1 < t2 && t2 < t3 && t3 < 100) {
+            lockT1_ = t1;
+            lockT2_ = t2;
+            lockT3_ = t3;
+        }
+    }
+    std::uint64_t dfwLockLevelCount(int lv) const override {
+        return lv >= 0 && lv < 4 ? dfwLockLv_[lv] : 0;
+    }
     void setProxyRouter(int localBottomDie, ProxyRouterFn fn) override {
         localBottomDie_ = localBottomDie;
         proxyRouter_ = std::move(fn);
@@ -74,6 +86,10 @@ class Coc final : public fabric::TlmEndpoint, public ICocNode, private ICoalesce
     std::uint8_t lastDownCbusy_ = 0;
     bool dfwEnabled_ = false;
     std::uint64_t dfwL15BeatsMarked_ = 0;
+    bool dfwLockLevel_ = false;
+    int lockT1_ = 50, lockT2_ = 75, lockT3_ = 90;
+    std::uint64_t dfwLockLv_[4] = {};
+    std::uint8_t lockLevel() const;
     int localBottomDie_ = -1;
     ProxyRouterFn proxyRouter_;
     // p_dat_flit_throughput is a per-port limit: one slot per ring port

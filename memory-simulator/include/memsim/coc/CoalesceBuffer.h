@@ -27,6 +27,7 @@ struct CocReq {
     int datSlot = -1;               // DAT sub-channel key of the core (-1: tag)
     fabric::Tick arrived = 0;       // delivery time at the COC
     std::uint64_t downId = 0;       // set by the buffer when the request is granted
+    bool noAlloc = false;           // source streaming hint carried to the home
 };
 using CocReqPtr = std::shared_ptr<CocReq>;
 
@@ -39,6 +40,7 @@ struct DownReq {
     std::uint32_t size = 64;
     fabric::GlobalPortId home;
     bool bypass = false;
+    bool noAlloc = false;
     std::vector<CocReqPtr> members; // members[0] is the leader
 };
 using DownReqPtr = std::shared_ptr<DownReq>;
@@ -72,6 +74,10 @@ class ICoalesceBuffer {
     // The home completed `downId` (last downstream response handled).
     virtual void retire(std::uint64_t downId, fabric::Tick now) = 0;
     virtual bool busy() const = 0;
+    // Lock table occupancy: entries in use and the capacity they share. A source
+    // flow control scheme reads this through the COC shell.
+    virtual int lockUsed() const { return 0; }
+    virtual int lockCapacity() const { return 0; }
 };
 
 // The default implementation (see CoalesceBuffer.cpp for the model).
