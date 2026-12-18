@@ -1,0 +1,711 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>DV200 源端流控仿真报告</title>
+<style>
+:root{
+  color-scheme:light;
+  --page:#f9f9f9;--surface:#ffffff;--surface-2:#f4f5f7;--text:#191919;--muted:#666666;
+  --grid:#e7e7e7;--axis:#c2c2c2;--border:rgba(11,11,11,.10);--series:#257de0;--series-2:#f47230;--series-3:#00b894;
+  --series-soft:#e3f0fd;--good:#0aac23;--good-text:#006c10;--warning:#fbb315;--critical:#dc3c3d;
+  --code-bg:#f1f4f8;--chip-bg:#eef5fd;--tooltip-bg:#191919;--tooltip-fg:#efefef;
+  --shadow:0 1px 2px rgba(0,0,0,.04),0 10px 26px rgba(0,0,0,.045);--radius:16px;--maxw:1160px;
+}
+@media (prefers-color-scheme:dark){
+  :root:where(:not([data-theme="light"])){
+    color-scheme:dark;--page:#0b0b0b;--surface:#191919;--surface-2:#222222;--text:#efefef;--muted:#9c9c9c;
+    --grid:#303030;--axis:#474747;--border:rgba(255,255,255,.10);--series:#338ced;--series-2:#e76624;--series-3:#00a888;
+    --series-soft:#172a40;--good:#0aac23;--good-text:#53c556;--warning:#fbb315;--critical:#dc3c3d;
+    --code-bg:#11161c;--chip-bg:#172435;--tooltip-bg:#efefef;--tooltip-fg:#191919;--shadow:none;
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;--page:#0b0b0b;--surface:#191919;--surface-2:#222222;--text:#efefef;--muted:#9c9c9c;
+  --grid:#303030;--axis:#474747;--border:rgba(255,255,255,.10);--series:#338ced;--series-2:#e76624;--series-3:#00a888;
+  --series-soft:#172a40;--good:#0aac23;--good-text:#53c556;--warning:#fbb315;--critical:#dc3c3d;
+  --code-bg:#11161c;--chip-bg:#172435;--tooltip-bg:#efefef;--tooltip-fg:#191919;--shadow:none;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--page);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-size:15px;line-height:1.65;-webkit-font-smoothing:antialiased}
+a{color:var(--series);text-decoration:none}
+a:hover{text-decoration:underline}
+.skip-link{position:absolute;left:-999px;top:8px;background:var(--surface);padding:8px 12px;border-radius:8px;z-index:50}
+.skip-link:focus{left:12px}
+.topbar{position:sticky;top:0;z-index:30;background:var(--page);border-bottom:1px solid var(--border)}
+.topbar-inner{max-width:var(--maxw);margin:0 auto;padding:10px clamp(16px,4vw,32px);display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.brand{font-weight:700;font-size:13px;letter-spacing:.02em;white-space:nowrap}
+.nav{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;flex:1}
+.nav a{color:var(--muted)}
+.nav a:hover{color:var(--text)}
+.theme-btn{border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:999px;padding:5px 11px;font:inherit;font-size:12px;cursor:pointer}
+main{max-width:var(--maxw);margin:0 auto;padding:0 clamp(16px,4vw,32px) 72px}
+.hero{padding:clamp(36px,6vw,72px) 0 8px}
+.eyebrow{font-size:12px;font-weight:700;letter-spacing:.10em;text-transform:uppercase;color:var(--series)}
+h1{font-size:clamp(32px,5.4vw,54px);line-height:1.08;letter-spacing:-.025em;margin:14px 0 18px;font-weight:760}
+.lede{font-size:clamp(16px,2vw,19px);color:var(--muted);max-width:820px;margin:0}
+.meta-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:24px}
+.chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--border);background:var(--surface);border-radius:999px;padding:5px 10px;font-size:12px;color:var(--muted)}
+.chip strong{color:var(--text);font-weight:650}
+.chip.ok{border-color:color-mix(in srgb,var(--good) 35%,var(--border));background:color-mix(in srgb,var(--good) 8%,var(--surface))}
+.kpi-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:28px 0 8px}
+.stat{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:18px 18px 16px;box-shadow:var(--shadow);min-width:0}
+.stat-label{font-size:12px;color:var(--muted);font-weight:600}
+.stat-value{font-size:clamp(26px,3.4vw,38px);font-weight:740;line-height:1.12;margin-top:8px;letter-spacing:-.02em}
+.stat-note{font-size:12px;color:var(--muted);margin-top:6px}
+.stat-value .unit{font-size:.48em;font-weight:600;color:var(--muted);letter-spacing:0}
+section{margin-top:clamp(40px,6vw,72px)}
+h2{font-size:clamp(24px,3vw,32px);line-height:1.2;letter-spacing:-.02em;margin:0 0 10px;font-weight:730}
+h3{font-size:18px;margin:0 0 8px;font-weight:680;letter-spacing:-.01em}
+p{margin:0 0 14px;max-width:900px}
+.muted{color:var(--muted)}
+.small{font-size:12px;color:var(--muted)}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow);padding:clamp(16px,2.5vw,24px)}
+.grid-2{display:grid;grid-template-columns:1.08fr .92fr;gap:18px;align-items:start}
+.grid-2.equal{grid-template-columns:repeat(2,minmax(0,1fr))}
+.stack{display:grid;gap:16px}
+.card-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;margin-bottom:14px}
+.card-head p{margin:0;font-size:12px;color:var(--muted)}
+.chart-card .card-head h3{font-size:16px}
+.chart-caption{font-size:12px;color:var(--muted);margin-top:10px}
+.bar-chart{display:grid;gap:5px}
+.bar-row{display:grid;grid-template-columns:46px minmax(0,1fr);gap:10px;align-items:center;min-height:23px;outline:none}
+.bar-row.area-row{grid-template-columns:minmax(150px,230px) minmax(0,1fr)}
+.bar-row:focus-visible,.bar-row:hover{background:var(--surface-2);border-radius:6px}
+.bar-label{font-size:12px;font-weight:650;color:var(--text);font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.area-label{font-size:12px;text-align:left;font-weight:550;color:var(--muted);white-space:normal;line-height:1.25}
+.bar-track{position:relative;height:22px;min-width:0;background-image:linear-gradient(to right,var(--grid) 1px,transparent 1px);background-size:calc(100% / var(--tick-count,5)) 100%;background-repeat:repeat-x}
+.bar-fill{position:absolute;left:0;top:4px;height:14px;width:var(--w);background:var(--series);border-radius:0 4px 4px 0;min-width:2px}
+.bar-val{position:absolute;top:2px;left:calc(var(--w) + 7px);font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.bar-row:hover .bar-fill,.bar-row:focus-visible .bar-fill{filter:brightness(1.08)}
+.chart-axis{display:grid;grid-template-columns:46px minmax(0,1fr);gap:10px;margin-top:4px}
+.chart-axis.area-axis{grid-template-columns:minmax(150px,230px) minmax(0,1fr)}
+.axis-ticks{display:flex;justify-content:space-between;color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums;border-top:1px solid var(--axis);padding-top:5px}
+.axis-label{font-size:11px;color:var(--muted);padding-top:5px;border-top:1px solid var(--axis)}
+.field-table{width:100%;border-collapse:collapse;font-size:13px}
+.field-table th,.field-table td{padding:10px 11px;text-align:left;vertical-align:top;border-bottom:1px solid var(--border)}
+.field-table th{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:700;background:var(--surface-2)}
+.field-table th:first-child{border-radius:8px 0 0 0}
+.field-table th:last-child{border-radius:0 8px 0 0}
+.field-table tr:last-child td{border-bottom:0}
+.field-table td.num,.field-table th.num,.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.base-val{color:var(--muted);font-weight:400}
+.gain{color:var(--good-text);font-weight:700}
+.table-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:12px;background:var(--surface)}
+table.wide{width:100%;min-width:860px;border-collapse:collapse;font-size:12.5px;background:var(--surface)}
+table.wide th,table.wide td{padding:9px 10px;border-bottom:1px solid var(--border);text-align:left;vertical-align:top}
+table.wide thead th{font-size:11px;letter-spacing:.03em;color:var(--muted);background:var(--surface-2);position:sticky;top:0;z-index:1;font-weight:700}
+table.wide tbody tr:last-child td,table.wide tbody tr:last-child th{border-bottom:0}
+table.wide tbody tr:hover{background:var(--surface-2)}
+table.wide tbody th{font-weight:700;color:var(--text)}
+.ref-row{background:var(--chip-bg)}
+.callout{border-left:3px solid var(--series);background:var(--chip-bg);border-radius:0 12px 12px 0;padding:14px 16px;margin:14px 0}
+.callout strong{font-weight:700}
+.insight-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:16px}
+.insight{padding:16px}
+.insight .k{font-size:12px;color:var(--muted);font-weight:600;margin-bottom:4px}
+.insight .v{font-size:22px;font-weight:720;letter-spacing:-.02em}
+.insight p{font-size:12px;color:var(--muted);margin:8px 0 0;max-width:none}
+.badge{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:700;border-radius:999px;padding:3px 8px;background:color-mix(in srgb,var(--good) 12%,var(--surface));color:var(--good-text);border:1px solid color-mix(in srgb,var(--good) 30%,var(--border))}
+.badge::before{content:"✓";font-size:11px}
+code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+pre{background:var(--code-bg);border:1px solid var(--border);border-radius:12px;padding:15px 16px;overflow-x:auto;font-size:12px;line-height:1.65;margin:12px 0}
+code{font-size:12.5px;background:var(--code-bg);padding:1px 5px;border-radius:5px}
+pre code{background:transparent;padding:0}
+.algo-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:14px}
+.algo h3{font-size:15px;margin-bottom:4px}
+.algo p,.algo li{font-size:13px}
+.algo ul{margin:8px 0 0;padding-left:18px}
+.algo li{margin:3px 0}
+.arch-scroll{overflow-x:auto;border:1px solid var(--border);border-radius:12px;background:var(--surface)}
+.arch{display:block;width:100%;min-width:940px;height:auto;background:var(--surface)}
+.arch .lane{fill:var(--surface-2);stroke:var(--border);stroke-width:1.2}
+.arch .blk{fill:var(--surface);stroke:var(--axis);stroke-width:1.3}
+.arch .blk-accent{fill:var(--chip-bg);stroke:var(--series);stroke-width:1.5}
+.arch .t{fill:var(--text);font-size:13px;font-weight:650}
+.arch .s{fill:var(--muted);font-size:10.8px;font-weight:400}
+.arch .xs{fill:var(--muted);font-size:10px;font-weight:400}
+.arch .flow{stroke:var(--muted);stroke-width:1.4;fill:none;marker-end:url(#arr)}
+.arch .flow-accent{stroke:var(--series);stroke-width:1.8;fill:none;marker-end:url(#arrA)}
+.arch .fb{stroke:var(--muted);stroke-width:1.3;stroke-dasharray:5 4;fill:none;marker-end:url(#arr)}
+.arch .tag{fill:var(--series);font-size:10px;font-weight:700}
+.pipeline-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:14px}
+.step{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:13px 14px}
+.step-n{font-size:11px;font-weight:700;color:var(--series);letter-spacing:.06em}
+.step h4{font-size:13.5px;margin:4px 0 4px}
+.step p{font-size:12px;color:var(--muted);margin:0;max-width:none}
+.area-matrix{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:14px 0}
+.scenario{border:1px solid var(--border);border-radius:12px;padding:14px 15px;background:var(--surface)}
+.scenario.hi{border-color:var(--series);background:var(--chip-bg)}
+.scenario .k{font-size:11px;color:var(--muted);font-weight:650}
+.scenario .v{font-size:21px;font-weight:730;margin-top:4px;letter-spacing:-.02em}
+.scenario .d{font-size:12px;color:var(--muted);margin-top:4px}
+ul.clean{margin:8px 0 0;padding-left:18px}
+ul.clean li{margin:5px 0;font-size:13.5px}
+.note{font-size:12px;color:var(--muted);border-top:1px solid var(--border);margin-top:14px;padding-top:12px}
+.formula{font-size:12px;white-space:pre-wrap}
+footer{border-top:1px solid var(--border);margin-top:56px;padding-top:18px;color:var(--muted);font-size:12px;display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
+#tooltip{position:fixed;z-index:99;max-width:min(360px,calc(100vw - 24px));background:var(--tooltip-bg);color:var(--tooltip-fg);padding:9px 11px;border-radius:8px;font-size:12px;line-height:1.45;box-shadow:0 6px 24px rgba(0,0,0,.22);pointer-events:none;opacity:0;transition:opacity .1s ease}
+#tooltip.show{opacity:1}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+@media (max-width:900px){
+  .kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .grid-2,.grid-2.equal{grid-template-columns:1fr}
+  .insight-grid{grid-template-columns:1fr}
+  .pipeline-steps{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .area-matrix{grid-template-columns:1fr}
+  .algo-grid{grid-template-columns:1fr}
+}
+@media (max-width:560px){
+  .kpi-grid{grid-template-columns:1fr 1fr}
+  .bar-row{grid-template-columns:40px minmax(0,1fr)}
+  .bar-row.area-row{grid-template-columns:1fr;gap:2px}
+  .area-label{text-align:left}
+  .bar-track{height:20px}
+  .chart-axis{grid-template-columns:40px minmax(0,1fr)}
+  .chart-axis.area-axis{grid-template-columns:1fr}
+  .axis-label{display:none}
+  .pipeline-steps{grid-template-columns:1fr}
+  .topbar-inner{gap:8px}
+  .nav{order:3;flex-basis:100%;gap:10px}
+}
+@media print{
+  .topbar,.theme-btn,#tooltip{display:none!important}
+  body{background:#fff;color:#111;font-size:11px}
+  .card,.stat,.table-wrap,.arch-scroll{box-shadow:none;break-inside:avoid}
+  section{margin-top:26px}
+  .arch{min-width:0}
+  main{max-width:none;padding:0}
+}
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">跳到正文</a>
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">DV200 · Source Flow Control</div>
+    <nav class="nav" aria-label="报告目录">
+      <a href="#overview">总览</a><a href="#results">仿真结果</a><a href="#scheme">最终方案</a><a href="#microarch">微架构</a><a href="#area">面积评估</a><a href="#validation">验证与复现</a>
+    </nav>
+    <button class="theme-btn" id="themeBtn" type="button" aria-label="切换深浅色主题">◐ 主题</button>
+  </div>
+</header>
+<main id="main">
+  <section class="hero" id="overview">
+    <div class="eyebrow">DV200 12-top + 2-bottom · Microbench · dfw.auto=1</div>
+    <h1>无缓冲环 NoC<br>源端流控仿真与微架构报告</h1>
+    <p class="lede">在激励速率打满（<code>--max-inject</code>）条件下，对 17 个 DV200 microbench 用例验证自适应源端流控方案。全部用例的 makespan 均优于基线，读写带宽随 makespan 同步提升；本报告同时给出最终方案的微架构拆解与基于状态/逻辑规模的门级面积估算。</p>
+    <div class="meta-chips">
+      <span class="chip ok"><strong>17 / 17</strong> makespan 优于基线</span>
+      <span class="chip"><strong>120</strong> AIC · <strong>96</strong> COC · <strong>96</strong> 3DIO links</span>
+      <span class="chip"><strong>200 / 200</strong> fabric_tests 通过</span>
+      <span class="chip">分支 <strong>flowcontrol</strong> · commit <strong>71971a9</strong></span>
+    </div>
+  </section>
+
+  <section aria-label="关键指标">
+    <div class="kpi-grid">
+      <div class="stat"><div class="stat-label">平均 makespan 改善</div><div class="stat-value">+6.37<span class="unit">%</span></div><div class="stat-note">17 用例算术平均；几何平均 +5.92%</div></div>
+      <div class="stat"><div class="stat-label">最大 makespan 改善</div><div class="stat-value">+45.05<span class="unit">%</span></div><div class="stat-note">bl04：15399.5 → 8462.2 ns</div></div>
+      <div class="stat"><div class="stat-label">最小 makespan 改善</div><div class="stat-value">+0.21<span class="unit">%</span></div><div class="stat-note">af02：16559.3 → 16524.9 ns</div></div>
+      <div class="stat"><div class="stat-label">面积估算（7nm 参考）</div><div class="stat-value">0.9–1.3<span class="unit">mm²</span></div><div class="stat-note">逻辑/元数据增量；解析估算，非综合结果</div></div>
+    </div>
+  </section>
+
+  <section id="results">
+    <div class="eyebrow">01 · Simulation results</div>
+    <h2>17 个 microbench 用例结果</h2>
+    <p>基线为关闭任何源端流控（<code>dfw=off</code>）的 <code>off_maxinj_12top</code> 运行；新方案使用 <code>dfw=on dfw.auto=1</code>。所有用例均为单次确定性运行，字节数保持不变，因此读写带宽收益与 makespan 收益一致。</p>
+
+    <div class="grid-2">
+      <div class="card chart-card">
+        <div class="card-head">
+          <div><h3>makespan 收益（%）</h3><p>按收益降序 · 悬停或聚焦任意条目查看原始数值</p></div>
+          <span class="badge good">全部为正收益</span>
+        </div>
+        <div class="bar-chart" role="list" aria-label="17 个用例 makespan 收益" style="--tick-count:5">
+          <div class="bar-row" tabindex="0" role="listitem" data-tip="bl04 · makespan 8462.2 ns（基线 15399.5 ns）· 收益 +45.05% · 读 27880.4 / 写 0.0 GB/s" aria-label="bl04 · makespan 8462.2 ns（基线 15399.5 ns）· 收益 +45.05% · 读 27880.4 / 写 0.0 GB/s">
+  <div class="bar-label">bl04</div>
+  <div class="bar-track" aria-hidden="true"><div class="bar-fill" style="--w:90.10%"></div><span class="bar-val">+45.05%</span></div>
+</div><div class="bar-row" tabindex="0" role="listitem" data-tip="m11 · makespan 17029.2 ns（基线 19735.5 ns）· 收益 +13.71% · 读 14778.0 / 写 0.0 GB/s" aria-label="m11 · makespan 17029.2 ns（基线 19735.5 ns）· 收益 +13.71% · 读 14778.0 / 写 0.0 GB/s">
+  <div class="bar-label">m11</div>
+  <div class="bar-track" aria-hidden="true"><div class="bar-fill" style="--w:27.43%"></div><span class="bar-val">+13.71%</span></div>
+</div><div class="bar-row" tabindex="0" role="listitem" data-tip="bl00 · makespan 7176.4 ns（基线 8298.0 ns）· 收益 +13.52% · 读 32875.8 / 写 0.0 GB/s" aria-label="bl00 · makespan 7176.4 ns（基线 8298.0 ns）· 收益 +13.52% · 读 32875.8 / 写 0.0 GB/s">
+  <div class="bar-label">bl00</div>
+  <div class="bar-track" aria-hidden="true"><div class="bar-fill" style="--w:27.03%"></div><span class="bar-val">+13.52%</span></div>
+</div><div class="bar-row" tabindex="0" role="listitem" data-tip="ll17 · makespan 16273.0 ns（基线 17793.2 ns）· 收益 +8.54% · 读 13531.7 / 写 0.0 GB/s" aria-label="ll17 · makespan 16273.0 ns（基线 17793.2 ns）· 收益 +8.54% · 读 13531.7 / 写 0.0 GB/s">
+  <div class="bar-label">ll17</div>
+  <div class="bar-track" aria-hidden="true"><div class="bar-fill" style="--w:17.09%"></div><span class="bar-val">+8.54%</span></div>
+</div><div class="bar-row" tabindex="0" role="listitem" data-tip="bl01 · makespan 6712.8 ns（基线 7266.0 ns）· 收益 +7.61% · 读 35146.2 / 写 0.0 GB/s" aria-label="bl01 · makespan 6712.8 ns（基线 7266.0 ns）· 收益 +7.61% · 读 35146.2 / 写 0.0 GB/s">
+  <div class="bar-label">bl01</div>
+  <div class="bar-track" aria-hidden="true"><div class="bar-fill" style="--w:15.23%"></div><span class="bar-val">+7.61%</span></div>
+</div><div class="bar-row" tabindex="0" role="listitem" data-tip="d07 · makespan 14450.4 ns（基线 15602.8 ns）· 收益 +7.39% · 读 0.0 / 写 13061.5 GB/s" aria-label="d07 · makespan 14450.4 ns（基线 15602.8 ns）· 收益 +7.39% · 读 0.0 / 写 13061.5 GB/s">
+  <div class="bar-label">d07</div>
+  <div class="bar-track" aria-hidden="true"><div class="bar-fill" style="--w:14.77%"></div><span class="bar-val">+7.39%</span></div>
+</div><div class="bar-row" tabindex="0" role="listitem" data-tip="e07 · makespan 5092.8 ns（基线 5301.2 ns）· 收益 +3.93% · 读 0.0 / 写 12353.6 GB/s" aria-label="e07 · makespan 5092.8 ns（基线 5301.2 ns）· 收益 +3.93% · 读 0.0 / 写 12353.6 GB/s">
+  <div class="bar-label">e07</div>
+  <div class="bar-track" aria-hidden="true"><div class="bar-fill" style="--w:7.86%"></div><span class="bar-val">+3.93%</span></div>
+</div><div class="bar-row" tabindex="0" role="listitem" data-tip="b03 · makespan 18300.1 ns（基线 18629.0 ns）· 收益 +1.77% · 读 12892.3 / 写 0.0 GB/s" aria-label="b03 · makespan 18300.1 ns（基线 18629.0 ns）· 收益 +1.77% · 读 12892.3 / 写 0.0 GB/s">
+  <div class="bar-label">b03</div>
+  <div class="bar-track" aria-hidden="true"><div class="bar-fill" style="--w:3.53%"></div><span class="bar-val">+1.77%</span></div>
+</div><div class="bar-row" tabindex="0" role="listitem" data-tip="b02 · makespan 16341.5 ns（基线 16610.8 ns）· 收益 +1.62% · 读 14437.5 / 写 0.0 GB/s" aria-label="b02 · makespan 16341.5 ns（基线 16610.8 ns）· 收益 +1.62% · 读 14437.5 / 写 0.0 GB/s">
+  <div class="bar-label">b02</div>
+  <div class="bar-track" aria-hidden="true"><div class="bar-fill" style="--w:3.24%"></div><span class="bar-val">+1.62%</span></div>
+</div><div class="bar-row" tabindex="0" role="listitem" data-tip="af01 · makespan 14780.7 ns（基线 14962.0 ns）· 收益 +1.21% · 读 7332.5 / 写 7332.5 GB/s" aria-label="af01 · makespan 14780.7 ns（基线 14962.0 ns）· 收益 +1.21% · 读 7332.5 / 写 7332.5 GB/s">
+  <div class="bar-label">af01</div>
+  <div class="bar-track" aria-hidden="true"><div class="bar-fill" style="--w:2.42%"></div><span class="bar-val">+1.21%</span></div>
+</div><div class="bar-row" tabindex="0" role="listitem" data-tip="e06 · makespan 10740.5 ns（基线 10859.6 ns）· 收益 +1.10% · 读 0.0 / 写 11715.4 GB/s" aria-label="e06 · makespan 10740.5 ns（基线 10859.6 ns）· 收益 +1.10% · 读 0.0 / 写 11715.4 GB/s">
+  <div class="bar-label">e06</div>
+  <div class="bar-track" aria-hidden="true"><div class="bar-fill" style="--w:2.19%"></div><span class="bar-val">+1.10%</span></div>
+</div><div class="bar-row" tabindex="0" role="listitem" data-tip="g01 · makespan 31878.0 ns（基线 32217.0 ns）· 收益 +1.05% · 读 7771.1 / 写 7771.1 GB/s" aria-label="g01 · makespan 31878.0 ns（基线 32217.0 ns）· 收益 +1.05% · 读 7771.1 / 写 7771.1 GB/s">
+  <div class="bar-label">g01</div>
+  <div class="bar-track" aria-hidden="true"><div class="bar-fill" style="--w:2.10%"></div><span class="bar-val">+1.05%</span></div>
+</div><div class="bar-row" tabindex="0" role="listitem" data-tip="o05 · makespan 26523.2 ns（基线 26688.0 ns）· 收益 +0.62% · 读 14232.3 / 写 0.0 GB/s" aria-label="o05 · makespan 26523.2 ns（基线 26688.0 ns）· 收益 +0.62% · 读 14232.3 / 写 0.0 GB/s">
+  <div class="bar-label">o05</div>
+  <div class="bar-track" aria-hidden="true"><div class="bar-fill" style="--w:1.23%"></div><span class="bar-val">+0.62%</span></div>
+</div><div class="bar-row" tabindex="0" role="listitem" data-tip="d08 · makespan 15128.2 ns（基线 15184.0 ns）· 收益 +0.37% · 读 0.0 / 写 12476.3 GB/s" aria-label="d08 · makespan 15128.2 ns（基线 15184.0 ns）· 收益 +0.37% · 读 0.0 / 写 12476.3 GB/s">
+  <div class="bar-label">d08</div>
+  <div class="bar-track" aria-hidden="true"><div class="bar-fill" style="--w:0.73%"></div><span class="bar-val">+0.37%</span></div>
+</div><div class="bar-row" tabindex="0" role="listitem" data-tip="af03 · makespan 18294.1 ns（基线 18360.4 ns）· 收益 +0.36% · 读 5830.3 / 写 5830.3 GB/s" aria-label="af03 · makespan 18294.1 ns（基线 18360.4 ns）· 收益 +0.36% · 读 5830.3 / 写 5830.3 GB/s">
+  <div class="bar-label">af03</div>
+  <div class="bar-track" aria-hidden="true"><div class="bar-fill" style="--w:0.72%"></div><span class="bar-val">+0.36%</span></div>
+</div><div class="bar-row" tabindex="0" role="listitem" data-tip="g02 · makespan 35806.4 ns（基线 35889.8 ns）· 收益 +0.23% · 读 6808.7 / 写 6808.7 GB/s" aria-label="g02 · makespan 35806.4 ns（基线 35889.8 ns）· 收益 +0.23% · 读 6808.7 / 写 6808.7 GB/s">
+  <div class="bar-label">g02</div>
+  <div class="bar-track" aria-hidden="true"><div class="bar-fill" style="--w:0.46%"></div><span class="bar-val">+0.23%</span></div>
+</div><div class="bar-row" tabindex="0" role="listitem" data-tip="af02 · makespan 16524.9 ns（基线 16559.3 ns）· 收益 +0.21% · 读 6454.5 / 写 6454.5 GB/s" aria-label="af02 · makespan 16524.9 ns（基线 16559.3 ns）· 收益 +0.21% · 读 6454.5 / 写 6454.5 GB/s">
+  <div class="bar-label">af02</div>
+  <div class="bar-track" aria-hidden="true"><div class="bar-fill" style="--w:0.42%"></div><span class="bar-val">+0.21%</span></div>
+</div>
+        </div>
+        <div class="chart-axis" aria-hidden="true"><div></div><div class="axis-ticks"><span>0%</span><span>10%</span><span>20%</span><span>30%</span><span>40%</span><span>50%</span></div></div>
+        <div class="chart-caption">收益 = (基线 makespan − 新 makespan) / 基线 makespan。柱形为单一系列，直接数值标注与下方表格共同提供可读性。</div>
+      </div>
+
+      <div class="stack">
+        <div class="insight-grid" style="grid-template-columns:1fr;margin-top:0">
+          <div class="card insight">
+            <div class="k">g02 关键案例 · warmup 相位错开</div>
+            <div class="v">−83.4 ns</div>
+            <p>基线 warmup 9697.8 ns + 测量段 26192.1 ns = 35889.8 ns。暖机阶段启用 COC local-pipe 相位旋转、测量段恢复顺序发射后：warmup 10056.4 ns + 测量段 25750.0 ns = 35806.4 ns（+0.23%）。</p>
+          </div>
+          <div class="card insight">
+            <div class="k">bl04 · 只读流式合并</div>
+            <div class="v">+45.05%</div>
+            <p>64B 连续读请求触发 <code>merge=512</code>，并叠加 <code>priv=32 / pool=384 / wwin=0</code> 的每链路读窗口，使 225 MB 只读流量完成时间从 15.4 µs 降至 8.46 µs。</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="table-wrap" style="margin-top:18px" id="results-table">
+      <table class="wide">
+        <caption class="sr-only">17 个用例的 makespan、带宽和延迟对比</caption>
+        <thead><tr><th scope="col">用例</th><th scope="col">负载 / kernel</th><th scope="col" class="num">makespan (ns)</th><th scope="col" class="num">基线 (ns)</th><th scope="col" class="num">收益</th><th scope="col" class="num">读带宽 GB/s<br>新 / 基线</th><th scope="col" class="num">写带宽 GB/s<br>新 / 基线</th><th scope="col" class="num">读延迟 ns</th><th scope="col" class="num">写延迟 ns</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">af01</th><td class="muted">nz · 混合读写</td><td class="num">14780.7</td><td class="num">14962.0</td><td class="num gain">+1.21%</td><td class="num">7332.5 <span class="base-val">/ 7243.7</span></td><td class="num">7332.5 <span class="base-val">/ 7243.7</span></td><td class="num">589.8</td><td class="num">119.9</td></tr><tr><th scope="row">af02</th><td class="muted">nz · 混合读写</td><td class="num">16524.9</td><td class="num">16559.3</td><td class="num gain">+0.21%</td><td class="num">6454.5 <span class="base-val">/ 6441.1</span></td><td class="num">6454.5 <span class="base-val">/ 6441.1</span></td><td class="num">426.9</td><td class="num">179.9</td></tr><tr><th scope="row">af03</th><td class="muted">nz · 混合读写</td><td class="num">18294.1</td><td class="num">18360.4</td><td class="num gain">+0.36%</td><td class="num">5830.3 <span class="base-val">/ 5809.2</span></td><td class="num">5830.3 <span class="base-val">/ 5809.2</span></td><td class="num">588.0</td><td class="num">436.3</td></tr><tr><th scope="row">g01</th><td class="muted">nz · 混合读写</td><td class="num">31878.0</td><td class="num">32217.0</td><td class="num gain">+1.05%</td><td class="num">7771.1 <span class="base-val">/ 7689.3</span></td><td class="num">7771.1 <span class="base-val">/ 7689.3</span></td><td class="num">399.1</td><td class="num">114.0</td></tr><tr><th scope="row">g02</th><td class="muted">nz · 混合读写</td><td class="num">35806.4</td><td class="num">35889.8</td><td class="num gain">+0.23%</td><td class="num">6808.7 <span class="base-val">/ 6792.8</span></td><td class="num">6808.7 <span class="base-val">/ 6792.8</span></td><td class="num">347.5</td><td class="num">183.0</td></tr><tr><th scope="row">bl00</th><td class="muted">aic_access · 只读</td><td class="num">7176.4</td><td class="num">8298.0</td><td class="num gain">+13.52%</td><td class="num">32875.8 <span class="base-val">/ 28432.2</span></td><td class="num">— <span class="base-val">/ —</span></td><td class="num">48.5</td><td class="num">—</td></tr><tr><th scope="row">bl01</th><td class="muted">aic_access · 只读</td><td class="num">6712.8</td><td class="num">7266.0</td><td class="num gain">+7.61%</td><td class="num">35146.2 <span class="base-val">/ 32470.4</span></td><td class="num">— <span class="base-val">/ —</span></td><td class="num">47.3</td><td class="num">—</td></tr><tr><th scope="row">bl04</th><td class="muted">aic_access · 只读</td><td class="num">8462.2</td><td class="num">15399.5</td><td class="num gain">+45.05%</td><td class="num">27880.4 <span class="base-val">/ 15320.6</span></td><td class="num">— <span class="base-val">/ —</span></td><td class="num">44.0</td><td class="num">—</td></tr><tr><th scope="row">b02</th><td class="muted">aic_access · 只读</td><td class="num">16341.5</td><td class="num">16610.8</td><td class="num gain">+1.62%</td><td class="num">14437.5 <span class="base-val">/ 14203.4</span></td><td class="num">— <span class="base-val">/ —</span></td><td class="num">188.1</td><td class="num">—</td></tr><tr><th scope="row">b03</th><td class="muted">aic_access · 只读</td><td class="num">18300.1</td><td class="num">18629.0</td><td class="num gain">+1.77%</td><td class="num">12892.3 <span class="base-val">/ 12664.7</span></td><td class="num">— <span class="base-val">/ —</span></td><td class="num">237.4</td><td class="num">—</td></tr><tr><th scope="row">o05</th><td class="muted">ndnz_v3 · 只读</td><td class="num">26523.2</td><td class="num">26688.0</td><td class="num gain">+0.62%</td><td class="num">14232.3 <span class="base-val">/ 14144.5</span></td><td class="num">— <span class="base-val">/ —</span></td><td class="num">221.5</td><td class="num">—</td></tr><tr><th scope="row">m11</th><td class="muted">nz_v2 · 只读</td><td class="num">17029.2</td><td class="num">19735.5</td><td class="num gain">+13.71%</td><td class="num">14778.0 <span class="base-val">/ 12751.6</span></td><td class="num">— <span class="base-val">/ —</span></td><td class="num">256.3</td><td class="num">—</td></tr><tr><th scope="row">ll17</th><td class="muted">nz_v2 · 只读</td><td class="num">16273.0</td><td class="num">17793.2</td><td class="num gain">+8.54%</td><td class="num">13531.7 <span class="base-val">/ 12375.6</span></td><td class="num">— <span class="base-val">/ —</span></td><td class="num">300.7</td><td class="num">—</td></tr><tr><th scope="row">d07</th><td class="muted">aic_access · 只写</td><td class="num">14450.4</td><td class="num">15602.8</td><td class="num gain">+7.39%</td><td class="num">— <span class="base-val">/ —</span></td><td class="num">13061.5 <span class="base-val">/ 12096.8</span></td><td class="num">—</td><td class="num">18.5</td></tr><tr><th scope="row">d08</th><td class="muted">aic_access · 只写</td><td class="num">15128.2</td><td class="num">15184.0</td><td class="num gain">+0.37%</td><td class="num">— <span class="base-val">/ —</span></td><td class="num">12476.3 <span class="base-val">/ 12430.4</span></td><td class="num">—</td><td class="num">23.4</td></tr><tr><th scope="row">e06</th><td class="muted">aic_access · 只写</td><td class="num">10740.5</td><td class="num">10859.6</td><td class="num gain">+1.10%</td><td class="num">— <span class="base-val">/ —</span></td><td class="num">11715.4 <span class="base-val">/ 11586.9</span></td><td class="num">—</td><td class="num">21.4</td></tr><tr><th scope="row">e07</th><td class="muted">aic_access · 只写</td><td class="num">5092.8</td><td class="num">5301.2</td><td class="num gain">+3.93%</td><td class="num">— <span class="base-val">/ —</span></td><td class="num">12353.6 <span class="base-val">/ 11867.9</span></td><td class="num">—</td><td class="num">68.8</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="note">读/写带宽按整芯片合计字节数 / makespan 计算；粗体 never 使用系列颜色，数值保持正文文本色。完整原始统计保存在 <code>experiments/dv200_microbench/srcfc_study/</code> 运行目录中。</div>
+  </section>
+
+  <section id="scheme">
+    <div class="eyebrow">02 · Final scheme</div>
+    <h2>最终方案：自适应源端流控</h2>
+    <p>方案把源端约束分成三层：<strong>窗口 / 信用准入</strong>（保护 3DIO 与 COC 锁表）、<strong>请求排序与合并</strong>（减少请求数、展平链路 / lane 热点）、<strong>响应反馈</strong>（把链路 owed-beat 与 COC lock-table 水位带回源端）。<code>dfw.auto=1</code> 在任务表加载后根据最近测量任务的特征选择预设。</p>
+
+    <div class="card" style="margin-top:16px">
+      <div class="card-head"><div><h3>按 workload 特征选择预设的规则</h3><p>来自 <code>CoreProtocol.cpp</code> 的 <code>dfw.auto</code> 解码；实际硬件可由任务描述符寄存器解码或全局模式寄存器广播。</p></div></div>
+      <div class="table-wrap" style="border:0">
+      <table class="field-table">
+        <thead><tr><th>负载族 / 特征</th><th>用例</th><th>源端机制</th><th>关键参数（默认值仅列出相关项）</th><th class="num">代表收益</th></tr></thead>
+        <tbody>
+          <tr><td><strong>只读流式</strong><br><span class="small">warmup · 非 b02</span></td><td>bl00, bl01, bl04, b03, o05, m11, ll17</td><td>连续读合并 + L1.5 分类读窗口 + 每链路私有窗口 / 共享池；关闭写窗口</td><td><code>merge=256</code>（req≤64B 用 512）<code>, priv=32, pool=384, wwin=0</code>；L1.5 <code>lwin=32, lpool=36</code></td><td class="num">+0.62% ～ +45.05%</td></tr>
+          <tr><td><strong>只读流式</strong><br><span class="small">b02 · 大 stride</span></td><td>b02</td><td>每链路读窗口 + 队列前瞻链路负载均衡</td><td><code>priv=64, pool=0, balance=256, wwin=0</code></td><td class="num">+1.62%</td></tr>
+          <tr><td><strong>只写流式</strong><br><span class="small">无 warmup</span></td><td>d07, d08</td><td>连续写合并；等待队列凑批后发射</td><td><code>wmerge=512, wmw=512, wmt=20000, wwin=0</code></td><td class="num">+0.37% ～ +7.39%</td></tr>
+          <tr><td><strong>只写流式</strong><br><span class="small">warmup · e06</span></td><td>e06</td><td>读窗口打开、保留默认写窗口限制</td><td><code>lwin=0, lpool=0, priv=8192, pool=0</code>，写窗口保留默认 <code>wwin=32</code></td><td class="num">+1.10%</td></tr>
+          <tr><td><strong>只写流式</strong><br><span class="small">warmup · e07</span></td><td>e07</td><td>COC 锁表水位感知写门控 + 写请求信用</td><td><code>locksensor=1, wcnt=128, wlow=16, wgate=2, wwin=0</code></td><td class="num">+3.93%</td></tr>
+          <tr><td><strong>混合读写</strong><br><span class="small">无 warmup</span></td><td>af01, af02, af03</td><td>读 L2 streaming <code>noAlloc</code> 提示；af02 追加按 home 分组的写突发</td><td><code>noalloc=1</code>；af02 加 <code>wgroup=128, wgrmix=1, wgt=2000</code></td><td class="num">+0.21% ～ +1.21%</td></tr>
+          <tr><td><strong>混合读写</strong><br><span class="small">warmup · req≥256</span></td><td>g01</td><td>队列前瞻按链路负载均衡</td><td><code>lwin=0, lpool=0, priv=8192, pool=0, wwin=0, balance=64</code></td><td class="num">+1.05%</td></tr>
+          <tr><td><strong>混合读写</strong><br><span class="small">warmup · req=128</span></td><td>g02</td><td>暖机阶段按 COC local-pipe lane 相位错开读队列；测量段恢复顺序 FIFO</td><td><code>rdrot=4, rdsh=15, balance=256, warmonly=1, wwin=0</code></td><td class="num">+0.23%</td></tr>
+        </tbody>
+      </table>
+      </div>
+    </div>
+
+    <div class="algo-grid">
+      <div class="card algo">
+        <h3>读准入与窗口</h3>
+        <ul>
+          <li><strong>L1.5 / 3DIO 分类：</strong>响应带 <code>dfwSrc</code> 标记；<code>mark[link]</code> 与 <code>confirmed[link]</code> 确认 L1.5 命中，退化时由 <code>ltmo_cycles</code> 定时器回退。</li>
+          <li><strong>两类窗口：</strong>读请求按 <code>private window = priv</code>（每 link）与 <code>shared pool = pool</code>（每 core）加权准入；L1.5 命中使用 <code>lwin/lpool/lfloor/lsize</code>。</li>
+          <li><strong>锁信用：</strong><code>rdc[link]</code> 统计在飞读请求数，超过 <code>lcred</code> 后只有在锁水位低于 <code>lgate</code> 时借用 <code>lborrow</code>。</li>
+          <li><strong>顺序保持：</strong>默认按队列顺序发射；启用 <code>balance=K</code> 时仅在前 K 项中比较 <code>rd_inflight(link)+l15_inflight(link)</code>，选最轻链路，等负载时按 coreId 旋转 tie-break。</li>
+          <li><strong>合并：</strong>队首 / 队尾连续地址且合并后不超过 <code>merge_max</code> 时合成一个请求，完成后逐个通知子操作。</li>
+        </ul>
+      </div>
+      <div class="card algo">
+        <h3>写准入与排序</h3>
+        <ul>
+          <li><strong>私有写窗口：</strong><code>wr[link] &lt; wwin</code> 直接放行；超过窗口后需满足 <code>wtot</code> 共享总上限，且在纯写核上受 <code>wq &gt; wbusy</code> 数据积压限制。</li>
+          <li><strong>锁水位门控：</strong><code>lock_lv[link] &lt; wgate</code> 允许继续写；水位较高时仅保留 <code>wlow</code> 的低速通量，否则等待或由 <code>wgate_tmo</code> 防饥饿超时释放。</li>
+          <li><strong>写请求信用：</strong><code>wrc[link] &lt; wcnt</code> 发出的写 REQ 数量上限（e07 使用）。</li>
+          <li><strong>写合并与分组：</strong><code>wmerge</code> 合并连续写；<code>wgroup</code> 攒够一批写后按 home HA 分组并做 coreId 混合置换，<code>wgrmix</code> 允许混合读写核使用写分组突发。</li>
+        </ul>
+      </div>
+      <div class="card algo">
+        <h3>g02 的 lane 相位错开</h3>
+        <p>在 DV200 DAW 中，COC 的 local pipe lane 由地址位 15、16 等哈希决定。g02 的 128B / stride 512B 请求在连续 64 笔内落在同一 lane，10 个同 die 核同步推进时会在同一 COC lane 的 96 项锁表上形成突发。</p>
+        <ul>
+          <li>相位：<code>phase = (addr &gt;&gt; 15) &amp; 3</code>；核心选择相位 <code>cur = (coreId + rdRotSeq) &amp; 3</code>，不同 core 在四个相位上均匀错开。</li>
+          <li><code>rdrot=4, rdsh=15, balance=256</code>：在队列前 256 项内选当前相位请求。</li>
+          <li><code>warmonly=1</code>：只在 warmup 期间启用；warmup reset 后关闭相位旋转并恢复 FIFO，既保留暖机后有利的缓存状态，又避免测量段重排开销。</li>
+        </ul>
+      </div>
+      <div class="card algo">
+        <h3>反馈与自适应</h3>
+        <ul>
+          <li><strong>3DIO owed-beat 反馈：</strong>每链接 monitor 统计已接收读请求但未返回的数据 beat；阈值 <code>t1/t2/t3</code> 编码为 2-bit level 写在读 DAT 上，源端用 <code>gate/hold/hold_div</code> 控制窗口借用。</li>
+          <li><strong>COC lock-table 反馈：</strong>COC 计算 <code>lockUsed/lockCapacity</code> 百分比，按 <code>lk1/lk2/lk3</code>（50/75/90%）编码 0–3 级，附在上行响应 <code>lockLevel</code> 字段。</li>
+          <li><strong>L2 streaming 提示：</strong>源端在读请求上附 1 bit <code>noAlloc</code>，经 COC 合并后只有全部子请求都请求 noAlloc 才保留；HHA 在 read miss 分配 L2 时检查该 hint。</li>
+          <li><strong>自动解码：</strong>根据 task descriptor 的 read/write 字节、warmup、reqSize 与 stride 选择预设，无 per-case 运行时调参。</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section id="microarch">
+    <div class="eyebrow">03 · Microarchitecture</div>
+    <h2>微架构描述</h2>
+    <p>下图给出源端流控在 AI Core BIU、3DIO 链路与 COC 之间的数据/反馈关系。强调“源端状态机 + 链路 / COC 反馈侧带”的分层结构：源端不修改数据路径宽度，只增加轻量控制元数据与 sideband。</p>
+
+    <div class="arch-scroll card" style="padding:12px">
+      <svg class="arch" viewBox="0 0 1120 590" role="img" aria-labelledby="archTitle archDesc">
+        <title id="archTitle">DV200 源端流控微架构框图</title>
+        <desc id="archDesc">AI Core BIU 内包含请求入队与合并、自适应调度、DfwCore 窗口信用、Txn scoreboard、发射仲裁和响应回填；3DIO 链路 monitor 与 COC 锁表水位传感器通过 sideband 与源端通信。</desc>
+        <defs>
+          <marker id="arr" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker>
+          <marker id="arrA" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--series)"/></marker>
+        </defs>
+
+        <!-- per core lane -->
+        <rect class="lane" x="20" y="30" width="440" height="505" rx="14"/>
+        <text class="tag" x="40" y="55">PER CORE · BIU / DFW ENGINE ×120</text>
+
+        <rect class="blk blk-accent" x="40" y="75" width="195" height="104" rx="10"/>
+        <text class="t" x="56" y="100">请求入队 + 合并</text>
+        <text class="s" x="56" y="122">readQ / writeQ</text>
+        <text class="s" x="56" y="139">link / lane / home 元数据</text>
+        <text class="s" x="56" y="156">连续地址 merge / wmerge</text>
+
+        <rect class="blk blk-accent" x="40" y="205" width="195" height="120" rx="10"/>
+        <text class="t" x="56" y="230">自适应模式 &amp; 调度</text>
+        <text class="s" x="56" y="252">auto preset decode</text>
+        <text class="s" x="56" y="269">FIFO · balance · phase</text>
+        <text class="s" x="56" y="286">home-grouped write burst</text>
+        <text class="s" x="56" y="303">noAlloc / warmonly gate</text>
+
+        <rect class="blk" x="40" y="355" width="195" height="145" rx="10"/>
+        <text class="t" x="56" y="380">DfwCore 窗口 / 信用</text>
+        <text class="s" x="56" y="402">rd[8] / l15[8] / wr[8]</text>
+        <text class="s" x="56" y="419">rd_pool / l15_pool / wsum</text>
+        <text class="s" x="56" y="436">private window + shared pool</text>
+        <text class="s" x="56" y="453">lcred / lborrow / lock gate</text>
+        <text class="s" x="56" y="470">wcnt / wlow / wgate / wwin</text>
+        <text class="s" x="56" y="487">L1.5 mark / confirmed / timer</text>
+
+        <rect class="blk" x="270" y="75" width="170" height="118" rx="10"/>
+        <text class="t" x="285" y="100">Txn scoreboard</text>
+        <text class="s" x="285" y="122">tag → link / kind</text>
+        <text class="s" x="285" y="139">beats / left / cell</text>
+        <text class="s" x="285" y="156">完成释放窗口与信用</text>
+        <text class="s" x="285" y="173">residual invariant 统计</text>
+
+        <rect class="blk blk-accent" x="270" y="220" width="170" height="118" rx="10"/>
+        <text class="t" x="285" y="245">发射仲裁</text>
+        <text class="s" x="285" y="267">CHI ReadNoSnp / Write REQ</text>
+        <text class="s" x="285" y="284">noAlloc 1b sideband</text>
+        <text class="s" x="285" y="301">mask / lookahead / phase</text>
+        <text class="s" x="285" y="318">port / sub-channel 选择</text>
+
+        <rect class="blk" x="270" y="365" width="170" height="135" rx="10"/>
+        <text class="t" x="285" y="390">响应回填</text>
+        <text class="s" x="285" y="412">dfwLevel 2b</text>
+        <text class="s" x="265" y="429"> </text>
+        <text class="s" x="285" y="446">dfwSrc (L1.5) + lockLevel 2b</text>
+        <text class="s" x="285" y="463">mark / confirmed 更新</text>
+        <text class="s" x="285" y="480">on_read_done / on_write_done</text>
+
+        <!-- internal arrows -->
+        <path class="flow-accent" d="M235 127 H270"/>
+        <path class="flow" d="M235 145 C250 145 250 250 270 250"/>
+        <path class="flow" d="M235 265 H270"/>
+        <path class="flow" d="M235 270 C250 270 250 460 270 430"/>
+        <path class="flow" d="M355 193 V220"/>
+        <path class="flow" d="M355 338 V365"/>
+        <path class="flow" d="M440 250 H490"/>
+
+        <!-- 3DIO link monitor -->
+        <rect class="lane" x="500" y="30" width="270" height="220" rx="14"/>
+        <text class="tag" x="520" y="55">3DIO LINK SIDE · ×96 (8 / TOP DIE)</text>
+        <rect class="blk blk-accent" x="520" y="75" width="230" height="150" rx="10"/>
+        <text class="t" x="536" y="100">DioMonitor</text>
+        <text class="s" x="536" y="122">owed beat counter (12b)</text>
+        <text class="s" x="536" y="139">+ on_read_req(beats)</text>
+        <text class="s" x="536" y="156">− on_read_dat() per beat</text>
+        <text class="s" x="536" y="173">threshold t1 / t2 / t3 → level 0..3</text>
+        <text class="s" x="536" y="190">2-bit dfwLevel on read DAT</text>
+        <text class="s" x="536" y="207">hold / hold_div / gate</text>
+
+        <!-- COC -->
+        <rect class="lane" x="500" y="285" width="270" height="250" rx="14"/>
+        <text class="tag" x="520" y="310">COC · ×96 (8 / TOP DIE)</text>
+        <rect class="blk blk-accent" x="520" y="330" width="230" height="180" rx="10"/>
+        <text class="t" x="536" y="355">CoalesceBuffer / LockTable</text>
+        <text class="s" x="536" y="377">lockUsed = lock_.size()</text>
+        <text class="s" x="536" y="394">lockCapacity = 96 × 4 = 384</text>
+        <text class="s" x="536" y="411">pct → lockLevel 0..3</text>
+        <text class="s" x="536" y="428">watermarks: 50 / 75 / 90%</text>
+        <text class="s" x="536" y="445">upstream response: lockLevel</text>
+        <text class="s" x="536" y="462">coalesce: noAlloc AND merge</text>
+        <text class="s" x="536" y="479">L1.5 hit → dfwSrc marker</text>
+
+        <!-- fabric / HHA -->
+        <rect class="lane" x="810" y="70" width="280" height="465" rx="14"/>
+        <text class="tag" x="830" y="95">FABRIC · RING / 3DIO / HHA / L2</text>
+        <rect class="blk" x="830" y="115" width="240" height="130" rx="10"/>
+        <text class="t" x="846" y="140">3DIO / Ring / Bridge</text>
+        <text class="s" x="846" y="162">CHI REQ / DAT / RSP</text>
+        <text class="s" x="846" y="179">carry sideband fields:</text>
+        <text class="s" x="846" y="196">noAlloc 1b · dfwLevel 2b</text>
+        <text class="s" x="846" y="213">dfwSrc · lockLevel 2b</text>
+        <text class="s" x="846" y="230">per hop registered metadata</text>
+
+        <rect class="blk blk-accent" x="830" y="285" width="240" height="145" rx="10"/>
+        <text class="t" x="846" y="310">HHA + L2Buffer</text>
+        <text class="s" x="846" y="332">read miss allocate:</text>
+        <text class="s" x="846" y="349">if noAlloc → skip L2 fill</text>
+        <text class="s" x="846" y="366">read hit / miss → response</text>
+        <text class="s" x="846" y="383">dirty writeback / L2 banks</text>
+        <text class="s" x="846" y="400">COC coalescing downstream</text>
+
+        <!-- external arrows -->
+        <path class="flow-accent" d="M440 278 H500 V150"/>
+        <path class="flow" d="M500 190 H520"/>
+        <path class="flow" d="M630 225 V330"/>
+        <path class="flow" d="M750 420 H810"/>
+        <path class="fb" d="M810 365 C780 300 760 120 630 120"/>
+        <path class="fb" d="M810 200 C700 200 600 240 500 250 V430 H440"/>
+        <text class="xs" x="512" y="105">REQ</text>
+        <text class="xs" x="508" y="240">DAT + dfwLevel</text>
+        <text class="xs" x="730" y="305">DAT / RSP</text>
+
+        <!-- auto decode band -->
+        <rect class="lane" x="20" y="545" width="1070" height="32" rx="9"/>
+        <text class="s" x="36" y="566">Auto decode：TaskDesc { kernel, reqSize, reqStride, rd/wr bytes, warmup } → 模式预设 ROM → 全局配置广播到 120 核 / 96 链路 / 96 COC；可选共享实验机制不进入最终方案面积。</text>
+
+        <!-- legend -->
+        <path class="flow-accent" d="M40 527 H76"/><text class="xs" x="84" y="531">请求 / 控制主路径</text>
+        <path class="fb" d="M210 527 H246"/><text class="xs" x="254" y="531">响应 / 反馈 sideband</text>
+      </svg>
+    </div>
+
+    <div class="pipeline-steps" style="margin-top:16px">
+      <div class="step"><div class="step-n">01 · ENQUEUE</div><h4>地址映射与合并</h4><p>BIU 用 DAW 结果得到 <code>link=cobSuperPipeId</code> 与 <code>lane=cobLocalPipeId</code>，在 readQ/writeQ 中维护队列顺序、home key 与子请求列表；连续地址在 head/tail 做 merge。</p></div>
+      <div class="step"><div class="step-n">02 · ADMIT</div><h4>窗口与锁信用检查</h4><p>每周期检查 L1.5/3DIO 窗口、共享池借用、读锁信用 <code>lcred/lborrow/lgate</code> 或写窗口 <code>wwin/wtot/wcnt</code> 与锁水位 <code>wgate/wlow</code>。</p></div>
+      <div class="step"><div class="step-n">03 · SCHEDULE</div><h4>队列顺序与热点均衡</h4><p>FIFO 为默认；<code>balance</code> 按队列前 K 项的链路在飞量选择最轻链路；g02 在 warmup 使用 4 相 <code>(addr&gt;&gt;15)&amp;3</code> 旋转。</p></div>
+      <div class="step"><div class="step-n">04 · ISSUE</div><h4>发射并登记事务</h4><p>通过 CHI port 发出 ReadNoSnp / Write REQ，读请求携带 1-bit <code>noAlloc</code>；<code>TxnTable</code> 记录 tag、link、窗口类型、beats、剩余 beat 与 cell key。</p></div>
+      <div class="step"><div class="step-n">05 · FEEDBACK</div><h4>链路监控与 COC 水位</h4><p>DioMonitor 在请求接收时加 owed beat、读 DAT 返回时递减并给 DAT 标记 2-bit <code>dfwLevel</code>；COC 在响应上附加 2-bit <code>lockLevel</code> 与 <code>dfwSrc</code>。</p></div>
+      <div class="step"><div class="step-n">06 · COMPLETE</div><h4>回填与释放</h4><p>读到最后一个 DAT beat / 写到 Comp 后释放窗口和信用；按预测与实际 L1.5 结果更新 mark/confirmed、统计 mispredict 与 residual 不变量。</p></div>
+    </div>
+
+    <div class="card" style="margin-top:16px">
+      <div class="card-head"><div><h3>新增 sideband 与关键状态</h3><p>源端流控不增加 read/write 数据位宽；只在请求 / 响应控制路径增加少量字段。</p></div></div>
+      <div class="table-wrap" style="border:0">
+      <table class="field-table">
+        <thead><tr><th>位置</th><th>新增 / 使用字段</th><th>位宽</th><th>作用</th></tr></thead>
+        <tbody>
+          <tr><td>读请求 REQ</td><td><code>noAlloc</code></td><td>1 bit</td><td>HHA read miss 时不分配 L2，供 af01/02/03 streaming 提示</td></tr>
+          <tr><td>读 DAT 响应</td><td><code>dfwLevel</code>, <code>dfwSrc</code></td><td>2 + 1 bit</td><td>3DIO owed-beat 水位与 COC L1.5 命中标记</td></tr>
+          <tr><td>上行响应 RSP/DAT</td><td><code>lockLevel</code></td><td>2 bit</td><td>COC 锁表占用 0..3 级，驱动读锁借用与写门控</td></tr>
+          <tr><td>每 core DFW</td><td><code>rd[8]/l15[8]/wr[8]/rdc[8]/wrc[8]</code> 等</td><td>约 1.44 kbit</td><td>窗口、共享池、锁信用、mark/timer、写门控与预设影子寄存器</td></tr>
+          <tr><td>每 core scoreboard</td><td><code>tag → {link,kind,beats,left,cell}</code></td><td>14 bit × N<sub>txn</sub></td><td>完成时按发射时的窗口类型释放；N<sub>txn</sub>=1024 参考</td></tr>
+          <tr><td>每 core 排序队列</td><td><code>link/lane/home/merge</code> 元数据</td><td>8 / 12 bit per entry</td><td>readQ=256、writeQ=256 参考；route key 与 batch 信息</td></tr>
+        </tbody>
+      </table>
+      </div>
+    </div>
+  </section>
+
+  <section id="area">
+    <div class="eyebrow">04 · Area evaluation</div>
+    <h2>面积评估</h2>
+    <p>下面给出的是<strong>基于状态位宽与逻辑规模的解析面积估算</strong>，不是综合 / P&amp;R 结果；用于量级比较、架构取舍和后续 RTL 实现预算。评估范围是源端流控增量（DFW 状态机、scoreboard/队列元数据、sideband 与 COC lock sensor），<strong>不包含</strong>现有 BIU 数据缓冲、数据 payload 位宽、NoC crossbar / ring、L2 / HBM 存储阵列。</p>
+
+    <div class="callout"><strong>基准假设：</strong>120 个 AIC、96 个 COC（8 个 / top die）、96 个 3DIO link；参考综合工艺 7nm，1 GE ≈ 0.05 µm²，触发器具保守估计按 7 GE/bit；参考每核 <code>N_txn=1024</code>（读+写在飞）、<code>N_rq=N_wq=256</code>（排序队列）。仿真中 <code>--max-inject</code> 的 ROB/STB 深度用于压测，不作为硬件面积尺寸依据（量产配置 <code>dv200_12top_aicore.cfg</code> 为 720/512）。</div>
+
+    <div class="grid-2" style="margin-top:16px">
+      <div class="card chart-card">
+        <div class="card-head"><div><h3>每核面积构成（参考独立寄存器实现）</h3><p>kGE / core · 合计约 169.7 kGE / core</p></div></div>
+        <div class="bar-chart" role="list" aria-label="每核面积构成" style="--tick-count:4">
+          <div class="bar-row area-row" tabindex="0" role="listitem" data-tip="Txn scoreboard 元数据 · 100.4 kGE / 核（参考独立寄存器实现）" aria-label="Txn scoreboard 元数据 · 100.4 kGE / 核（参考独立寄存器实现）">
+  <div class="bar-label area-label">Txn scoreboard 元数据</div>
+  <div class="bar-track" aria-hidden="true"><div class="bar-fill" style="--w:91.27%"></div><span class="bar-val">100.4 kGE</span></div>
+</div><div class="bar-row area-row" tabindex="0" role="listitem" data-tip="BIU read/write 队列元数据 · 35.8 kGE / 核（参考独立寄存器实现）" aria-label="BIU read/write 队列元数据 · 35.8 kGE / 核（参考独立寄存器实现）">
+  <div class="bar-label area-label">BIU read/write 队列元数据</div>
+  <div class="bar-track" aria-hidden="true"><div class="bar-fill" style="--w:32.55%"></div><span class="bar-val">35.8 kGE</span></div>
+</div><div class="bar-row area-row" tabindex="0" role="listitem" data-tip="调度 / 合并 / 相位 / 仲裁逻辑 · 15.0 kGE / 核（参考独立寄存器实现）" aria-label="调度 / 合并 / 相位 / 仲裁逻辑 · 15.0 kGE / 核（参考独立寄存器实现）">
+  <div class="bar-label area-label">调度 / 合并 / 相位 / 仲裁逻辑</div>
+  <div class="bar-track" aria-hidden="true"><div class="bar-fill" style="--w:13.64%"></div><span class="bar-val">15.0 kGE</span></div>
+</div><div class="bar-row area-row" tabindex="0" role="listitem" data-tip="DfwCore 状态寄存器 · 10.1 kGE / 核（参考独立寄存器实现）" aria-label="DfwCore 状态寄存器 · 10.1 kGE / 核（参考独立寄存器实现）">
+  <div class="bar-label area-label">DfwCore 状态寄存器</div>
+  <div class="bar-track" aria-hidden="true"><div class="bar-fill" style="--w:9.18%"></div><span class="bar-val">10.1 kGE</span></div>
+</div><div class="bar-row area-row" tabindex="0" role="listitem" data-tip="DfwCore 窗口 / 信用组合逻辑 · 8.0 kGE / 核（参考独立寄存器实现）" aria-label="DfwCore 窗口 / 信用组合逻辑 · 8.0 kGE / 核（参考独立寄存器实现）">
+  <div class="bar-label area-label">DfwCore 窗口 / 信用组合逻辑</div>
+  <div class="bar-track" aria-hidden="true"><div class="bar-fill" style="--w:7.27%"></div><span class="bar-val">8.0 kGE</span></div>
+</div><div class="bar-row area-row" tabindex="0" role="listitem" data-tip="Monitor / COC / sideband / auto 分摊 · 0.4 kGE / 核（参考独立寄存器实现）" aria-label="Monitor / COC / sideband / auto 分摊 · 0.4 kGE / 核（参考独立寄存器实现）">
+  <div class="bar-label area-label">Monitor / COC / sideband / auto 分摊</div>
+  <div class="bar-track" aria-hidden="true"><div class="bar-fill" style="--w:0.36%"></div><span class="bar-val">0.4 kGE</span></div>
+</div>
+        </div>
+        <div class="chart-axis area-axis" aria-hidden="true"><div></div><div class="axis-ticks"><span>0 kGE</span><span>25</span><span>50</span><span>75</span><span>100 kGE</span></div></div>
+        <div class="chart-caption">存储/元数据占绝对主导；组合逻辑只在 <code>balance</code> 参数量大时才会显著增加。若采用朴素 256 项并行比较器实现前瞻，需额外预留约 45–80 kGE / core，因此微架构建议使用按 link / lane 分桶的队列或迭代式 lookahead 仲裁。</div>
+      </div>
+
+      <div class="stack">
+        <div class="card">
+          <div class="card-head"><div><h3>三种实现场景</h3><p>同一功能的不同物理实现粒度</p></div></div>
+          <div class="area-matrix" style="grid-template-columns:1fr;margin:0">
+            <div class="scenario hi"><div class="k">场景 A · 独立寄存器实现（保守上限）</div><div class="v">1.02 → 1.33 mm²</div><div class="d">20.40 MGE，触发器实现元数据（1.02 mm² 逻辑；含约 30% 布局布线开销约 1.33 mm²）</div></div>
+            <div class="scenario"><div class="k">场景 B · 与现有 BIU/ROB/STB 共享字段</div><div class="v">0.71 → 0.92 mm²</div><div class="d">14.16 MGE；scoreboard 14→9 bit、队列元数据 8/12→5/8 bit；复用已有 tag/地址存储</div></div>
+            <div class="scenario"><div class="k">场景 C · 大表映射到编译寄存器堆 / SRAM 宏</div><div class="v">0.37 → 0.48 mm²</div><div class="d">7.36 MGE；元数据按约 1.8 GE/bit 估算（不含宏外围与测试开销）</div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:16px">
+      <div class="card-head"><div><h3>场景 A 明细与缩放公式</h3><p>独立寄存器实现，单核 169.7 kGE；全芯片约 20.40 MGE</p></div></div>
+      <div class="table-wrap" style="border:0">
+      <table class="field-table">
+        <thead><tr><th>组成</th><th>状态 / 逻辑规模</th><th class="num">每核 GE</th><th class="num">全芯片 GE</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td>DfwCore 状态寄存器</td><td>1,441 bit × 7 GE</td><td class="num">10.1 k</td><td class="num">1.21 M</td><td>窗口、池、信用、mark/timer、锁水位与预设影子</td></tr>
+          <tr><td>DfwCore 窗口 / 信用组合逻辑</td><td>8 link 加法 / 比较 / 分类</td><td class="num">8.0 k</td><td class="num">0.96 M</td><td>每 link 读路径、写路径、credit 与 L1.5 分类</td></tr>
+          <tr><td>Txn scoreboard 元数据</td><td>1,024 × 14 bit × 7 GE</td><td class="num">100.4 k</td><td class="num">12.05 M</td><td>tag→link/kind/beats/left/cell；完成释放窗口</td></tr>
+          <tr><td>BIU read / write 队列元数据</td><td>256×8 + 256×12 bit × 7 GE</td><td class="num">35.8 k</td><td class="num">4.30 M</td><td>link/lane/home/merge 元数据；不含数据 payload</td></tr>
+          <tr><td>调度 / 合并 / 相位 / 仲裁逻辑</td><td>桶化仲裁 + merge detector</td><td class="num">15.0 k</td><td class="num">1.80 M</td><td>避免 256 项全并行比较器；含 lookahead 评分与相位选择</td></tr>
+          <tr><td>每核分摊的全局模块</td><td>3DIO monitor / COC sensor / sideband / auto decode</td><td class="num">0.4 k</td><td class="num">43.2 k</td><td>全局估算：monitor 17.3 k + COC 14.4 k + sideband 10.0 k + auto 1.5 kGE</td></tr>
+          <tr class="ref-row"><td><strong>合计（参考）</strong></td><td>—</td><td class="num"><strong>169.7 k</strong></td><td class="num"><strong>20.40 M</strong></td><td><strong>≈1.02 mm² 逻辑面积 @7nm；含 P&amp;R 约 1.33 mm²</strong></td></tr>
+        </tbody>
+      </table>
+      </div>
+      <pre class="formula"><code>GE_total ≈ 120 × [ (1,441 + 14·N_txn + 8·N_rq + 12·N_wq) × 7 GE/bit + 23.3 kGE_logic ] + 43.2 kGE_global
+参考：N_txn = 1024, N_rq = N_wq = 256  →  20.40 MGE  ≈ 1.02 mm²（7nm 逻辑） / 约 1.33 mm²（含 30% P&amp;R 开销）</code></pre>
+      <div class="small">说明：<code>N_txn</code> 为读+写在飞事务表深度；<code>N_rq / N_wq</code> 为源端未发射队列深度。若硬件复用现有 BIU ROB/STB/tag 表，可把 <code>14 bit</code> 缩到约 <code>9 bit</code>、队列元数据缩到 <code>5/8 bit</code>，得到场景 B；大表若使用编译寄存器堆 / SRAM 宏，得到场景 C。</div>
+    </div>
+
+    <div class="grid-2" style="margin-top:16px">
+      <div class="card">
+        <div class="card-head"><div><h3>随事务表深度的线性缩放</h3><p>固定 N<sub>rq</sub>=N<sub>wq</sub>=256；参考独立寄存器实现</p></div></div>
+        <div class="table-wrap" style="border:0">
+        <table class="field-table">
+          <thead><tr><th>N<sub>txn</sub></th><th class="num">每核 kGE</th><th class="num">全芯片 MGE</th><th class="num">逻辑 mm² @7nm</th><th class="num">含 P&amp;R mm²</th></tr></thead>
+          <tbody><tr><th scope="row">256</th><td class="num">94.4</td><td class="num">11.37 MGE</td><td class="num">0.57 mm²</td><td class="num">0.74 mm²</td></tr><tr><th scope="row">512</th><td class="num">119.5</td><td class="num">14.38 MGE</td><td class="num">0.72 mm²</td><td class="num">0.93 mm²</td></tr><tr class="ref-row"><th scope="row">1024</th><td class="num">169.7</td><td class="num">20.40 MGE</td><td class="num">1.02 mm²</td><td class="num">1.33 mm²</td></tr><tr><th scope="row">2048</th><td class="num">270.0</td><td class="num">32.44 MGE</td><td class="num">1.62 mm²</td><td class="num">2.11 mm²</td></tr></tbody>
+        </table>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head"><div><h3>面积边界与工程结论</h3></div></div>
+        <ul class="clean">
+          <li><strong>主要面积来自元数据而非计算：</strong>scoreboard + 队列元数据约占场景 A 的 80%（136.2 / 169.7 kGE）；控制逻辑本身很小，适合与既有 BIU 队列合并实现。</li>
+          <li><strong>可选实验机制不计入最终面积：</strong>Global fairness progress、cell-credit 4096 个计数器、全局写屏障等只用于探索，不在 <code>dfw.auto</code> 最终预设中使用；若启用需额外共享寄存器/原子更新逻辑。</li>
+          <li><strong>面积与仿真并发深度解耦：</strong>压力测试的 <code>--max-inject</code> 深度不应直接实现为硬件；若按量产 ROB/STB 720/512 深度重新裁剪，area table 的 N_txn 敏感度显示可进一步下降。</li>
+          <li><strong>面积估算范围：</strong>±30%（受触发器库、SRAM 宏选型、布局布线、sideband 走线影响）；本报告不含功耗/时序分析。</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section id="validation">
+    <div class="eyebrow">05 · Validation &amp; reproduction</div>
+    <h2>验证与复现</h2>
+    <div class="grid-2 equal">
+      <div class="card">
+        <div class="card-head"><div><h3>验证结果</h3></div><span class="badge">通过</span></div>
+        <ul class="clean">
+          <li><strong>17 / 17 用例</strong> makespan 均低于基线；对应方向的读 / 写带宽均提升。</li>
+          <li><strong>fabric_tests：200 / 200 passed</strong>（包含 DFW 窗口、v3 分类、读写不变量、源端读合并与 write window 等测试）。</li>
+          <li>仿真确定性单次运行；所有用例均配置为 <code>--max-inject</code>，激励速率打满。</li>
+          <li>结果报告：<code>noc-simulator/experiments/dv200_microbench/srcfc_study/auto_maxinj_12top.md</code>；基线：<code>baseline_off_maxinj_12top.md</code>。</li>
+        </ul>
+      </div>
+      <div class="card">
+        <div class="card-head"><div><h3>复现命令</h3></div></div>
+        <pre><code># 17 用例自动源端流控验证
+python3 experiments/dv200_microbench/run_microbench.py   --simulator build_v23/simulator   --max-inject --jobs 5   --extra dfw=on dfw.auto=1   --out /tmp/final_auto_ref
+
+# 单元测试
+cmake -S . -B build_v24 -DCMAKE_BUILD_TYPE=Release -DBUILD_FABRIC_TESTS=ON
+cmake --build build_v24 --target fabric_tests -j 4
+./build_v24/fabric_tests</code></pre>
+        <div class="note" style="margin-top:8px">最终提交：<code>flowcontrol</code> 分支 <code>71971a9</code>；报告可与 <code>auto_maxinj_12top.md</code>、<code>baseline_off_maxinj_12top.md</code> 一起使用。</div>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <span>DV200 源端流控仿真与微架构报告 · 数据来自 17 个 microbench 自动配置复核结果</span>
+    <span>面积数字为满足假设的解析估算（非综合 / P&amp;R），仅用于架构量级评估</span>
+  </footer>
+</main>
+<div id="tooltip" role="tooltip" hidden></div>
+<script>
+(function(){
+  const btn = document.getElementById('themeBtn');
+  const root = document.documentElement;
+  try { const saved = localStorage.getItem('dv200-report-theme'); if(saved) root.dataset.theme = saved; } catch(e){}
+  function label(){ btn.textContent = (root.dataset.theme === 'dark') ? '☀ 浅色' : '◐ 深色'; }
+  label();
+  btn.addEventListener('click', function(){
+    const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
+    root.dataset.theme = next;
+    try { localStorage.setItem('dv200-report-theme', next); } catch(e){}
+    label();
+  });
+
+  const tip = document.getElementById('tooltip');
+  let active = null;
+  function show(el, x, y){
+    const t = el.getAttribute('data-tip');
+    if(!t) return;
+    tip.textContent = t;
+    tip.hidden = false;
+    tip.classList.add('show');
+    move(x, y);
+  }
+  function move(x, y){
+    if (!tip.classList.contains('show')) return;
+    const pad = 12, w = tip.offsetWidth, h = tip.offsetHeight;
+    let left = x + 14, top = y - h - 12;
+    if (left + w > window.innerWidth - pad) left = x - w - 14;
+    if (top < pad) top = y + 16;
+    if (left < pad) left = pad;
+    tip.style.left = left + 'px';
+    tip.style.top = top + 'px';
+  }
+  function hide(){ tip.classList.remove('show'); tip.hidden = true; active = null; }
+  document.querySelectorAll('[data-tip]').forEach(function(el){
+    el.addEventListener('pointerenter', function(e){ active = el; show(el, e.clientX, e.clientY); });
+    el.addEventListener('pointermove', function(e){ if(active === el) move(e.clientX, e.clientY); });
+    el.addEventListener('pointerleave', hide);
+    el.addEventListener('focus', function(){ active = el; const r = el.getBoundingClientRect(); show(el, r.left + Math.min(r.width*.5, 240), r.top + 16); });
+    el.addEventListener('blur', hide);
+    el.addEventListener('keydown', function(e){ if(e.key === 'Escape') hide(); });
+  });
+})();
+</script>
+</body>
+</html>
