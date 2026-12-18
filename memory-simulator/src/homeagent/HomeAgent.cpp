@@ -39,16 +39,20 @@ int log2Of(std::uint32_t v) {
 
 HomeAgent::HomeAgent(std::string name, const HaConfig &cfg, std::uint32_t id, std::shared_ptr<const Interleaver> intlv)
     : TlmEndpoint(std::move(name)), intlv_(std::move(intlv)), cfg_(withInterleave(cfg, intlv_.get())), id_(id),
-      period_(fabric::periodFromGHz(cfg.ghz)), pq_(cfg.protocolQueuePerPipeCount(), cfg.pipelines),
-      d2dPq_(cfg.protocolQueuePerPipeCount(), cfg.pipelines),
-      lock_(static_cast<std::size_t>(cfg.pipelines), ha::LockTable(cfg.lockTablePerPipeCount())),
-      proxyLock_(static_cast<std::size_t>(cfg.pipelines), ha::LockTable(cfg.lockTablePerPipeCount())),
-      merge_(static_cast<std::size_t>(cfg.pipelines), ha::MergeBuffer(cfg.mergeBuffer)),
+      period_(fabric::periodFromGHz(cfg.ghz)), pq_(cfg.protocolQueuePoolCount(), cfg.pipelines, cfg.sharedPools),
+      d2dPq_(cfg.protocolQueuePoolCount(), cfg.pipelines, cfg.sharedPools),
+      lock_(static_cast<std::size_t>(cfg.lockPoolsShared() ? 1 : cfg.pipelines),
+            ha::LockTable(cfg.lockTablePoolCount())),
+      proxyLock_(static_cast<std::size_t>(cfg.lockPoolsShared() ? 1 : cfg.pipelines),
+                 ha::LockTable(cfg.lockTablePoolCount())),
+      merge_(static_cast<std::size_t>(cfg.sharedPools ? 1 : cfg.pipelines), ha::MergeBuffer(cfg.mergeBuffer)),
       tags_(cfg.l2Count, cfg.dirSets, cfg.tagWays, cfg.sectors, intlv_ ? intlv_->hhaNum() : 0,
             intlv_ ? intlv_->intlvLog() : 9, log2Of(cfg.cachelineBytes), cfg.dirGlobalSets, intlv_.get()),
-      mergeWait_(static_cast<std::size_t>(cfg.pipelines)), pipeFree_(static_cast<std::size_t>(cfg.pipelines), 0),
-      datBuf_(static_cast<std::size_t>(cfg.pipelines)), missInFlight_(static_cast<std::size_t>(cfg.pipelines), 0),
-      proxyMissInFlight_(static_cast<std::size_t>(cfg.pipelines), 0),
+      mergeWait_(static_cast<std::size_t>(cfg.sharedPools ? 1 : cfg.pipelines)),
+      pipeFree_(static_cast<std::size_t>(cfg.pipelines), 0),
+      datBuf_(static_cast<std::size_t>(cfg.pipelines)),
+      missInFlight_(static_cast<std::size_t>(cfg.missPoolsShared() ? 1 : cfg.pipelines), 0),
+      proxyMissInFlight_(static_cast<std::size_t>(cfg.missPoolsShared() ? 1 : cfg.pipelines), 0),
       localInFlight_(static_cast<std::size_t>(cfg.pipelines), 0),
       d2dInFlight_(static_cast<std::size_t>(cfg.pipelines), 0),
       localActive_(static_cast<std::size_t>(cfg.pipelines), 0),
@@ -454,9 +458,9 @@ void HomeAgent::pump(Cycle c) {
         Req &r = reqs_.at(id);
         const bool useProxyLock = r.remoteHome.valid();
         const auto pu = static_cast<std::size_t>(p);
-        int &missCnt = useProxyLock ? proxyMissInFlight_[pu] : missInFlight_[pu];
-        ha::LockTable &lt = useProxyLock ? proxyLock_[pu] : lock_[pu];
-        const int missCap = cfg_.missBufPerPipeCount();
+        int &missCnt = useProxyLock ? proxyMissInFlight_[missIdx(pu)] : missInFlight_[missIdx(pu)];
+        ha::LockTable &lt = useProxyLock ? proxyLock_[lockIdx(pu)] : lock_[lockIdx(pu)];
+        const int missCap = cfg_.missBufPoolCount();
         if (missCap > 0 && r.kind == Kind::Read && missCnt >= missCap) {
             return false;
         }
@@ -484,7 +488,7 @@ void HomeAgent::pump(Cycle c) {
         q.pop_front();
         qObj.release(p);
         lt.lock(id, r.lineB, r.lineE);
-        ctr_.lockPeak = std::max<std::int64_t>(ctr_.lockPeak, std::max(lock_[pu].peak(), proxyLock_[pu].peak()));
+        ctr_.lockPeak = std::max<std::int64_t>(ctr_.lockPeak, lt.peak());
         pipeFree_[pu] = c + 1;
         dispatch(r, c);
         again = again || !pq_.fifo(p).empty() || !d2dPq_.fifo(p).empty();
@@ -547,11 +551,12 @@ void HomeAgent::dispatch(Req &r, Cycle c) {
     }
     // Writes and atomics need a merge buffer entry before DBIDResp.
     const auto pu = static_cast<std::size_t>(r.pipe);
-    if (mergeWait_[pu].empty() && !merge_[pu].full()) {
+    const auto mi = mergeIdx(pu);
+    if (mergeWait_[mi].empty() && !merge_[mi].full()) {
         grantMerge(r, (c + pipeLat) * period_);
     } else {
         ctr_.mergeFull++;
-        mergeWait_[pu].push_back(r.id);
+        mergeWait_[mi].push_back(r.id);
     }
 }
 
@@ -592,7 +597,7 @@ void HomeAgent::proxyDispatchRead(Req &r, Cycle c) {
     }
     if (!r.holdsMissBuf) {
         r.holdsMissBuf = true;
-        proxyMissInFlight_[static_cast<std::size_t>(r.pipe)]++;
+        proxyMissInFlight_[missIdx(static_cast<std::size_t>(r.pipe))]++;
     }
     const std::uint64_t ptag = (1ULL << 24) + (++nextId_);
     proxyReqs_.emplace(ptag, ProxyReq{r.remoteHome, r.src, r.tag, r.kind, id});
@@ -641,8 +646,9 @@ void HomeAgent::proxyDispatchWrite(Req &r, Cycle c) {
 
 void HomeAgent::grantMerge(Req &r, Tick when) {
     const auto pu = static_cast<std::size_t>(r.pipe);
-    merge_[pu].alloc();
-    ctr_.mergePeak = std::max<std::int64_t>(ctr_.mergePeak, merge_[pu].peak());
+    const auto mi = mergeIdx(pu);
+    merge_[mi].alloc();
+    for (const auto &m : merge_) ctr_.mergePeak = std::max<std::int64_t>(ctr_.mergePeak, m.peak());
     const auto key = std::make_pair(r.dataPeer, r.dataTag);
     if (r.remoteHome.valid() && r.kind == Kind::Write) {
         const Opcode op = cfg_.strictOrderEn ? endpoints::CompDBIDResp : endpoints::DBIDResp;
@@ -747,7 +753,7 @@ void HomeAgent::fetch(std::uint64_t id, Tick when, bool fill, bool readHits, Nex
     }
     if (anyMiss && !r.holdsMissBuf) {
         r.holdsMissBuf = true;
-        missInFlight_[static_cast<std::size_t>(r.pipe)]++;
+        missInFlight_[missIdx(static_cast<std::size_t>(r.pipe))]++;
     }
     if (readHits && hitBytes) {
         r.pending++;
@@ -834,7 +840,10 @@ void HomeAgent::readReady(std::uint64_t id) {
     // pipeline slot are released here; only the data buffer itself may stall the pipeline.
     Req &r = reqs_.at(id);
     const auto pu = static_cast<std::size_t>(r.pipe);
-    if (cfg_.datBufSize > 0 && static_cast<int>(datBuf_[pu].size()) >= cfg_.datBufSize) {
+    const bool datFull = cfg_.sharedPools
+                             ? (cfg_.datBufSize > 0 && static_cast<int>(datBufUsed()) >= cfg_.datBufSize)
+                             : (cfg_.datBufSize > 0 && static_cast<int>(datBuf_[pu].size()) >= cfg_.datBufSize);
+    if (datFull) {
         ctr_.datBufFull++;
         txDatWait_.push_back(id);
         kick(kernel_->now());
@@ -892,11 +901,12 @@ void HomeAgent::writeL2(std::uint64_t id) {
 void HomeAgent::writeDone(std::uint64_t id) {
     Req &r = reqs_.at(id);
     const auto pu = static_cast<std::size_t>(r.pipe);
-    merge_[pu].free();
+    const auto mi = mergeIdx(pu);
+    merge_[mi].free();
     // A merge entry is free: grant the oldest waiting write before possibly parking on D2D Comp.
-    if (!mergeWait_[pu].empty()) {
-        const std::uint64_t w = mergeWait_[pu].front();
-        mergeWait_[pu].pop_front();
+    if (!mergeWait_[mi].empty()) {
+        const std::uint64_t w = mergeWait_[mi].front();
+        mergeWait_[mi].pop_front();
         grantMerge(reqs_.at(w), edge(kernel_->now()));
     }
     if (r.remoteHome.valid() && r.kind == Kind::Write) {
@@ -957,10 +967,12 @@ void HomeAgent::releasePipelineResources(std::uint64_t id) {
     (wasD2d ? d2dInFlight_[pu] : localInFlight_[pu])--;
     (wasD2d ? d2dActive_[pu] : localActive_[pu])--;
     if (r.holdsMissBuf) {
-        (wasProxy ? proxyMissInFlight_[pu] : missInFlight_[pu])--;
+        const auto mi = missIdx(pu);
+        (wasProxy ? proxyMissInFlight_[mi] : missInFlight_[mi])--;
         r.holdsMissBuf = false;
     }
-    std::vector<std::uint64_t> waiters = (wasProxy ? proxyLock_[pu] : lock_[pu]).release(id);
+    const auto li = lockIdx(pu);
+    std::vector<std::uint64_t> waiters = (wasProxy ? proxyLock_[li] : lock_[li]).release(id);
     // Parked requests re-enter the head of their pipeline in arrival order.
     for (auto wit = waiters.rbegin(); wit != waiters.rend(); ++wit) {
         Req &wr = reqs_.at(*wit);

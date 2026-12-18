@@ -34,6 +34,7 @@ const std::set<std::string> kKeys = {
     "p_lock_table_capacity",
     "p_lock_table_per_pipe",
     "p_merge_buffer_capacity",
+    "p_ha_shared_pools",
     "p_dmc_cnt_per_pipe",
     "p_txdat_limit_en",
     "p_txdat_limit_byte_per_cycle",
@@ -167,6 +168,7 @@ HaConfig HaConfig::from(const MemParams &p) {
     c.lockTable = positiveInt(p, "p_lock_table_capacity", c.lockTable);
     c.lockTablePerPipe = nonNegativeInt(p, "p_lock_table_per_pipe", c.lockTablePerPipe);
     c.mergeBuffer = positiveInt(p, "p_merge_buffer_capacity", c.mergeBuffer);
+    c.sharedPools = p.flag("p_ha_shared_pools", c.sharedPools);
     c.dmcPerPipe = positive(p, "p_dmc_cnt_per_pipe", c.dmcPerPipe);
     c.txDatLimit = p.flag("p_txdat_limit_en", c.txDatLimit);
     c.txDatLimitBytesPerCycle = positive(p, "p_txdat_limit_byte_per_cycle", c.txDatLimitBytesPerCycle);

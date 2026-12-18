@@ -38,10 +38,14 @@ struct HaConfig {
     int dirSets = 512;                 // p_dirSetCntPerL2
     int dirWays = 10;                  // p_l2CacheDirWayCnt (informational: no snoopers in CHI-lite)
     int tagWays = 10;                  // p_l2CacheTagWayCnt
-    int protocolQueue = 88;            // p_protocol_que_depth (per HHA, split across pipelines)
-    int lockTable = 192;               // p_lock_table_capacity (per HHA, split across pipelines)
+    int protocolQueue = 88;            // p_protocol_que_depth (per HHA, shared by pipelines)
+    int lockTable = 192;               // p_lock_table_capacity (per HHA, shared by pipelines)
     int lockTablePerPipe = 0;          // p_lock_table_per_pipe: direct per-pipeline override (0 = lockTable)
-    int mergeBuffer = 62;              // p_merge_buffer_capacity
+    int mergeBuffer = 62;              // p_merge_buffer_capacity (per HHA, shared by pipelines)
+    // Round 20: the hha.conf capacities are per HHA and shared by all pipelines
+    // (06_hha_l2buf.md 3.3, Round 12 semantics). Set p_ha_shared_pools=0 for the
+    // Round 19 split capacity behaviour (useful for A/B ablations).
+    bool sharedPools = true;           // p_ha_shared_pools
     double dmcPerPipe = 1.0;           // p_dmc_cnt_per_pipe
     bool txDatLimit = true;            // p_txdat_limit_en
     double txDatLimitBytesPerCycle = 44; // p_txdat_limit_byte_per_cycle (per DAT flit period)
@@ -93,28 +97,38 @@ struct HaConfig {
     bool txDatDispatchGate = false;     // p_tx_dat_dispatch_gate
 
     std::uint32_t sectorBytes() const { return cachelineBytes / static_cast<std::uint32_t>(sectors); }
-    // Protocol-queue slots one pipeline owns. Round 18 ll17 ablation showed the hha.conf
-    // capacities are per HHA (shared by the two pipelines): splitting 88 -> 44 per pipe
-    // together with the other per-HHA caps gave the best result (ll17 21607 ns vs 26280).
+    // Protocol-queue slots one pipeline owns in split mode (Round 19). Round 20 uses
+    // one shared per-HHA pool (protocolQueue slots) by default.
     int protocolQueuePerPipeCount() const {
         const int p = std::max(1, pipelines);
         return std::max(1, (protocolQueue + p - 1) / p);
     }
-    // Miss-buffer credits one pipeline owns. Round 18 ablation: p_miss_buf_capacity=88 is
-    // per HHA, so 44 credits per pipeline (was 88 * l2_cnt = 264 in Round 15-17, which
-    // multiplied HBM row conflicts 381 -> 7735).
+    // Miss-buffer credits one pipeline owns in split mode.
     int missBufPerPipeCount() const {
         if (missBufPerPipe > 0) return missBufPerPipe;
         if (missBufCapacity <= 0) return 0;
         const int p = std::max(1, pipelines);
         return std::max(1, (missBufCapacity + p - 1) / p);
     }
-    // Line-lock entries one pipeline owns. Round 18 ablation: p_lock_table_capacity=192 is
-    // per HHA, so 96 per pipeline; p_lock_table_per_pipe overrides it.
+    // Line-lock entries one pipeline owns in split mode.
     int lockTablePerPipeCount() const {
         if (lockTablePerPipe > 0) return lockTablePerPipe;
         const int p = std::max(1, pipelines);
         return std::max(1, (lockTable + p - 1) / p);
+    }
+    // Effective pool capacities after Round 20 shared-pool selection. A direct
+    // p_*_per_pipe override keeps that resource split per pipeline so existing
+    // per-pipeline A/B knobs and tests stay meaningful.
+    bool lockPoolsShared() const { return sharedPools && lockTablePerPipe <= 0; }
+    bool missPoolsShared() const { return sharedPools && missBufPerPipe <= 0; }
+    int protocolQueuePoolCount() const {
+        return sharedPools ? std::max(1, protocolQueue) : protocolQueuePerPipeCount();
+    }
+    int lockTablePoolCount() const {
+        return lockPoolsShared() ? std::max(1, lockTable) : lockTablePerPipeCount();
+    }
+    int missBufPoolCount() const {
+        return missPoolsShared() ? missBufCapacity : missBufPerPipeCount();
     }
     std::uint32_t dmcBytesPerCycle() const { return dmcBusBits / 8; }
     // Total DMCs of the HA (pipelines * p_dmc_cnt_per_pipe, at least 1).

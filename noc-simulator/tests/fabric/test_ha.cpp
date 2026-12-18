@@ -299,7 +299,7 @@ TEST(ha_capacity_back_pressure_and_drain) {
     CHECK(r.run(1e6));
     CHECK_EQ(r.received(), std::size_t(320));
     const HaCounters c = r.total();
-    CHECK_EQ(c.pqPeak, 44); // p_protocol_que_depth=88 per HHA split across 2 pipelines
+    CHECK_EQ(c.pqPeak, 88); // p_protocol_que_depth=88 per HHA shared by both pipelines (Round 20)
     CHECK(c.rxFull > 0);
     CHECK(c.lockConflicts > 0);
     CHECK_EQ(c.lockPeak, 1);
@@ -881,7 +881,7 @@ TEST(ha_per_pipeline_buffer_capacities) {
     // (2) is set directly through p_miss_buf_per_pipe.
     const std::string cfg =
         "dmc_model=stub dmc_latency_ns=120 l2_model=stub l2_latency=5 "
-        "p_pipelineCnt=2 p_miss_buf_per_pipe=2 p_protocol_que_depth=4 "
+        "p_ha_shared_pools=0 p_pipelineCnt=2 p_miss_buf_per_pipe=2 p_protocol_que_depth=4 "
         "p_merge_buffer_capacity=2 p_datbuf_size=8";
 
     auto runReads = [&](const std::vector<std::uint64_t> &addrs) {
@@ -971,6 +971,83 @@ TEST(ha_miss_buf_per_pipe_derivation) {
     CHECK_EQ(f.protocolQueuePerPipeCount(), 44);
     CHECK_EQ(HaConfig::from(MemParams::parse("p_pipelineCnt=1 p_protocol_que_depth=8")).protocolQueuePerPipeCount(), 8);
     CHECK_EQ(HaConfig{}.txDatBufDepth, 0);
+}
+
+TEST(ha_shared_pool_derivation) {
+    // Round 20: hha.conf capacities are per HHA and shared by both pipelines by default.
+    const HaConfig f = HaConfig::from(MemParams::load(std::string(MEMSIM_DATA_DIR) + "/dv200_12top_hha.cfg"));
+    CHECK(f.sharedPools);
+    CHECK_EQ(f.protocolQueuePoolCount(), 88);
+    CHECK_EQ(f.lockTablePoolCount(), 192);
+    CHECK_EQ(f.missBufPoolCount(), 88);
+    const HaConfig split = HaConfig::from(MemParams::parse(
+        "p_ha_shared_pools=0 p_protocol_que_depth=88 p_lock_table_capacity=192 p_miss_buf_capacity=88"));
+    CHECK(!split.sharedPools);
+    CHECK_EQ(split.protocolQueuePoolCount(), 44);
+    CHECK_EQ(split.lockTablePoolCount(), 96);
+    CHECK_EQ(split.missBufPoolCount(), 44);
+    const HaConfig per = HaConfig::from(MemParams::parse("p_lock_table_per_pipe=64 p_miss_buf_per_pipe=5"));
+    CHECK(!per.lockPoolsShared());
+    CHECK_EQ(per.lockTablePoolCount(), 64);
+    CHECK(!per.missPoolsShared());
+    CHECK_EQ(per.missBufPoolCount(), 5);
+}
+
+TEST(ha_shared_pool_capacities_across_pipes) {
+    // Find one line hashing to each of the two standalone HomeAgent pipelines.
+    std::vector<std::uint64_t> p0Addrs, p1Addrs;
+    for (std::uint64_t line = 0; line < 256 && (p0Addrs.size() < 2 || p1Addrs.size() < 2); ++line) {
+        const std::uint64_t h = (line * 0x9E3779B97F4A7C15ULL) >> 32;
+        if ((h % 2) == 0 && p0Addrs.size() < 2) p0Addrs.push_back(line * 256ULL);
+        else if ((h % 2) == 1 && p1Addrs.size() < 2) p1Addrs.push_back(line * 256ULL);
+    }
+    CHECK_EQ(p0Addrs.size(), std::size_t(2));
+    CHECK_EQ(p1Addrs.size(), std::size_t(2));
+    const std::string base = "dmc_model=stub dmc_latency_ns=120 l2_model=stub l2_latency=5 p_pipelineCnt=2 ";
+
+    auto runReads = [&](const std::string &cfg, const std::vector<std::uint64_t> &addrs) {
+        Rig r(1, true, cfg);
+        const GlobalPortId h = r.mems[0];
+        for (std::size_t i = 0; i < addrs.size(); ++i)
+            r.reqs[0]->send(endpoints::ReadNoSnp, h, static_cast<std::uint64_t>(i + 1), addrs[i], 256, 0);
+        CHECK(r.run(1e6));
+        CHECK_EQ(r.received(), addrs.size());
+        Tick lastDone = 0;
+        for (const auto &t : r.reqs[0]->got) lastDone = std::max(lastDone, t->delivered);
+        return std::make_pair(ticksToNs(lastDone), r.total());
+    };
+
+    // Total miss credits = 2 shared by both pipes: 4 mixes take 2 waves, while split 2/pipe
+    // (p_miss_buf_capacity=4 / 2) runs all 4 concurrently in 1 wave.
+    const auto sharedMiss = runReads(base + "p_miss_buf_capacity=2", {p0Addrs[0], p0Addrs[1], p1Addrs[0], p1Addrs[1]});
+    const auto splitMiss =
+        runReads(base + "p_ha_shared_pools=0 p_miss_buf_capacity=4", {p0Addrs[0], p0Addrs[1], p1Addrs[0], p1Addrs[1]});
+    std::cout << "   shared miss=2: " << sharedMiss.first << " ns, split 2/pipe: " << splitMiss.first << " ns" << std::endl;
+    CHECK(sharedMiss.first > splitMiss.first + 80.0);
+
+    // Total lock entries = 1 shared by both pipes: two lines on different pipes serialise.
+    const auto sharedLock = runReads(base + "p_lock_table_capacity=1", {p0Addrs[0], p1Addrs[0]});
+    const auto splitLock = runReads(base + "p_ha_shared_pools=0 p_lock_table_capacity=2", {p0Addrs[0], p1Addrs[0]});
+    std::cout << "   shared lock=1: " << sharedLock.first << " ns, split 1/pipe: " << splitLock.first << " ns" << std::endl;
+    CHECK(sharedLock.first > splitLock.first + 80.0);
+
+    // Total merge entries = 1 shared by both pipes: both writes complete with shared peak 1.
+    auto runWrites = [&](const std::string &cfg) {
+        Rig r(1, true, cfg);
+        const GlobalPortId h = r.mems[0];
+        r.reqs[0]->send(endpoints::WriteNoSnp, h, 1, p0Addrs[0], 256, 0);
+        r.reqs[0]->send(endpoints::WriteNoSnp, h, 2, p1Addrs[0], 256, 0);
+        CHECK(r.run(1e6));
+        CHECK_EQ(r.received(), std::size_t(2));
+        return r.total();
+    };
+    const HaCounters sharedMerge = runWrites(base + "p_merge_buffer_capacity=1");
+    const HaCounters splitMerge = runWrites(base + "p_ha_shared_pools=0 p_merge_buffer_capacity=2");
+    CHECK_EQ(sharedMerge.writesIn, 2);
+    CHECK_EQ(sharedMerge.mergePeak, 1);
+    CHECK(sharedMerge.mergeFull > 0);
+    CHECK_EQ(splitMerge.writesIn, 2);
+    CHECK(splitMerge.mergePeak <= 2);
 }
 
 TEST(ha_data_buffer_absorbs_responses_before_tx) {

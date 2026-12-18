@@ -1,4 +1,4 @@
-你是内部环境中的校准执行助手（Round 19 · Phase 3 Iter 12：把 Round 18 消融最优组合落为默认（`p_tx_dat_buffer_depth` 默认 0；`p_protocol_que_depth`/`p_lock_table_capacity`/`p_miss_buf_capacity` 按每 HHA 均分到 2 条 pipeline，实际每 pipeline 为 44/96/44），用新默认重跑 `ll17 d07 af01` 三个用例（全部复用已缓存 ESL 产物）并生成完整配对报告；同一轮追加 ll17 配置扫描：`miss66`=`ha.p_miss_buf_capacity=132`、`miss88`=`ha.p_miss_buf_capacity=176`、`miss132`=`ha.p_miss_buf_capacity=264`、`pq88`=`ha.p_protocol_que_depth=176`、`miss88_pq88`=两者同时、`tx8`=`ha.p_tx_dat_buffer_depth=8`），只负责严格按以下步骤执行已同步的代码和工具脚本、生成脱敏校准报告并做合规自检。禁止自由发挥、禁止改写工具逻辑、禁止猜测缺失信息。
+你是内部环境中的校准执行助手（Round 20 · Phase 3 Iter 13：恢复 per-HHA 共享资源池默认（`p_ha_shared_pools` 默认开启，`p_protocol_que_depth=88`/`p_lock_table_capacity=192`/`p_miss_buf_capacity=88`/`p_merge_buffer_capacity=62`/`p_datbuf_size=256` 为每 HHA 总容量，由两条 pipeline 共享；`p_tx_dat_buffer_depth` 仍默认 0；保留 `ha.p_ha_shared_pools=0` 回退到 Round 19 per-pipe 拆分语义），用新默认重跑 `ll17 d07 af01` 三个用例（全部复用已缓存 ESL 产物）并生成完整配对报告；同一轮追加多用例配置扫描：`ll17` 的 `split`、`miss74`、`miss104`、`pq112`、`ingress2`，`af01` 的 `split`、`lock128`、`lock256`、`merge96`，`d07` 的 `split`、`merge32`，并导出新增 HBM 效率/队列统计），只负责严格按以下步骤执行已同步的代码和工具脚本、生成脱敏校准报告并做合规自检。禁止自由发挥、禁止改写工具逻辑、禁止猜测缺失信息。
 
 【绝对红线（违反任意一条立即停止）】
 1. 严禁读取、复制、总结、引用或输出任何内部 ESL 源码（包括但不限于 .cpp/.cc/.h/.hpp/.py 代码片段、函数名、类名、变量逻辑、注释）。
@@ -13,11 +13,11 @@
 - ESL_DIR=~/NPU_model/esl/TOP/top_Davinci/export_dv200_12top_2bot
 - OUT_DIR="$MOONSIM_ROOT/out_calib_phase3"
 - CASES="${CASES:-ll17 d07 af01}"
-- VARIANTS="miss66 miss88 miss132 pq88 miss88_pq88 tx8"
+- VARIANTS="split miss74 miss104 pq112 ingress2 lock128 lock256 merge96 merge32"
 
 【执行步骤（按顺序逐条执行，不要跳步）】
 
-Step 1：检查 Round 19 同步代码并**强制重编** MoonSim simulator，确认 ESL 环境与缓存就绪
+Step 1：检查 Round 20 同步代码并**强制重编** MoonSim simulator，确认 ESL 环境与缓存就绪
 要求：以下检查**逐条在同一 shell 中直接执行**，不要包进函数/子 shell（否则 `exit 1` 只退出那一层）；任一检查非 0 立即停止。
 执行：
   MOONSIM_ROOT="${MOONSIM_ROOT:-$HOME/TuringSim}"
@@ -37,15 +37,23 @@ Step 1：检查 Round 19 同步代码并**强制重编** MoonSim simulator，确
   grep -q 'releasePipelineResources' memory-simulator/src/homeagent/HomeAgent.cpp
   grep -q 'drainDatBuf' memory-simulator/src/homeagent/HomeAgent.cpp
   grep -q 'protocolQueuePerPipeCount' memory-simulator/include/memsim/homeagent/HaConfig.h
-  grep -q 'protocolQueuePerPipeCount' memory-simulator/src/homeagent/HomeAgent.cpp
-  grep -q 'missBufPerPipeCount' memory-simulator/src/homeagent/HomeAgent.cpp
-  grep -q 'lockTablePerPipeCount' memory-simulator/src/homeagent/HomeAgent.cpp
+  grep -q 'protocolQueuePoolCount' memory-simulator/include/memsim/homeagent/HaConfig.h
+  grep -q 'protocolQueuePoolCount' memory-simulator/src/homeagent/HomeAgent.cpp
+  grep -q 'p_ha_shared_pools' memory-simulator/src/homeagent/HaConfig.cpp
+  grep -q 'sharedPools' memory-simulator/include/memsim/homeagent/HaConfig.h
+  grep -q 'missBufPoolCount' memory-simulator/src/homeagent/HomeAgent.cpp
+  grep -q 'lockPoolsShared' memory-simulator/src/homeagent/HomeAgent.cpp
+  grep -q 'mergeIdx' memory-simulator/src/homeagent/HomeAgent.cpp
   grep -q 'p_lock_table_per_pipe' memory-simulator/src/homeagent/HaConfig.cpp
   grep -q 'p_miss_buf_per_pipe' memory-simulator/src/homeagent/HaConfig.cpp
   grep -q 'p_datbuf_size' memory-simulator/src/homeagent/HaConfig.cpp
   grep -q 'p_miss_buf_capacity' memory-simulator/src/homeagent/HaConfig.cpp
   grep -q 'haDatBufFull' noc-simulator/tools/soc_calib_diff.py
   grep -q 'haTxDatFull' noc-simulator/tools/soc_calib_diff.py
+  grep -q 'haHbmEfficiency' noc-simulator/tools/soc_calib_diff.py
+  grep -q 'haHbmDataCycles' noc-simulator/tools/soc_calib_diff.py
+  grep -q 'haHbmTdmWakeups' noc-simulator/tools/soc_calib_diff.py
+  grep -q 'haPqPeak' noc-simulator/tools/soc_calib_diff.py
   grep -q 'top_eject_fail_rings' noc-simulator/tools/soc_calib_diff.py
   grep -q 'setOnSend' noc-simulator/include/fabric/Endpoint.h
   grep -q 'onSend_' noc-simulator/src/fabric/Endpoint.cpp
@@ -173,45 +181,55 @@ Step 3：生成 Phase 3 跨用例脱敏总览表
     --out-dir "$OUT_DIR"
 要求：退出码为 0，生成 `$OUT_DIR/SUMMARY_phase3.md`。
 
-Step 4：在 ll17 上追加 6 个配置扫描变体（新默认 + 覆盖）
+Step 4：在 ll17/d07/af01 上追加 11 个配置扫描变体（新默认 + 覆盖）
 执行：
   MOONSIM_ROOT="${MOONSIM_ROOT:-$HOME/TuringSim}"
   cd "$MOONSIM_ROOT"
   OUT_DIR="${OUT_DIR:-$MOONSIM_ROOT/out_calib_phase3}"
-  ESL_CSV="$OUT_DIR/esl_AicReqStimulus_ll17.csv"
-  ESL_LOGS="$OUT_DIR/esl_ll17_logs"
-  ESL_META="$OUT_DIR/esl_ll17_meta.txt"
-  BASE_CFG="$OUT_DIR/config_ll17.txt"
-  test -s "$ESL_CSV"
-  test -d "$ESL_LOGS"
-  test -s "$BASE_CFG"
-  EXIT_CYC="$(grep -m1 '^exit_cycle=' "$ESL_META" | cut -d= -f2)"
-  EXIT_CYC="${EXIT_CYC:-0}"
-  for name in miss66 miss88 miss132 pq88 miss88_pq88 tx8; do
-    ov=""
-    case "$name" in
-      miss66)      ov="ha.p_miss_buf_capacity=132" ;;
-      miss88)      ov="ha.p_miss_buf_capacity=176" ;;
-      miss132)     ov="ha.p_miss_buf_capacity=264" ;;
-      pq88)        ov="ha.p_protocol_que_depth=176" ;;
-      miss88_pq88) ov="ha.p_miss_buf_capacity=176 ha.p_protocol_que_depth=176" ;;
-      tx8)         ov="ha.p_tx_dat_buffer_depth=8" ;;
-    esac
-    sed "s|maxNs=60000|$ov maxNs=60000|" "$BASE_CFG" > "$OUT_DIR/ablate_config_ll17_${name}.txt"
-    VD="$OUT_DIR/ablate_ll17_${name}"
+  for spec in \
+    "ll17:split:ha.p_ha_shared_pools=0" \
+    "d07:split:ha.p_ha_shared_pools=0" \
+    "af01:split:ha.p_ha_shared_pools=0" \
+    "ll17:miss74:ha.p_miss_buf_capacity=74" \
+    "ll17:miss104:ha.p_miss_buf_capacity=104" \
+    "ll17:pq112:ha.p_protocol_que_depth=112" \
+    "ll17:ingress2:ha.p_ingress_queue_num=2" \
+    "af01:lock128:ha.p_lock_table_capacity=128" \
+    "af01:lock256:ha.p_lock_table_capacity=256" \
+    "af01:merge96:ha.p_merge_buffer_capacity=96" \
+    "d07:merge32:ha.p_merge_buffer_capacity=32"; do
+    c="${spec%%:*}"
+    rest="${spec#*:}"
+    name="${rest%%:*}"
+    ov="${rest#*:}"
+    BASE_CFG="$OUT_DIR/config_${c}.txt"
+    ESL_CSV="$OUT_DIR/esl_AicReqStimulus_${c}.csv"
+    ESL_LOGS="$OUT_DIR/esl_${c}_logs"
+    ESL_META="$OUT_DIR/esl_${c}_meta.txt"
+    if [ ! -s "$BASE_CFG" ] || [ ! -s "$ESL_CSV" ] || [ ! -d "$ESL_LOGS" ]; then
+      echo "ABL_STATUS case=$c variant=$name moon_rc=SKIP diff_rc=SKIP"
+      continue
+    fi
+    EXIT_CYC=0
+    if [ -s "$ESL_META" ]; then
+      EXIT_CYC="$(grep -m1 '^exit_cycle=' "$ESL_META" | cut -d= -f2)"
+      EXIT_CYC="${EXIT_CYC:-0}"
+    fi
+    sed "s|maxNs=60000|$ov maxNs=60000|" "$BASE_CFG" > "$OUT_DIR/ablate_config_${c}_${name}.txt"
+    VD="$OUT_DIR/ablate_${c}_${name}"
     rm -rf "$VD" && mkdir -p "$VD/moon"
     ( cd noc-simulator/experiments/calibration_stim_bl00 && \
       timeout 3600 "$MOONSIM_ROOT/noc-simulator/build/simulator" \
-        --config "$OUT_DIR/ablate_config_ll17_${name}.txt" \
+        --config "$OUT_DIR/ablate_config_${c}_${name}.txt" \
         --data "$MOONSIM_ROOT/noc-simulator/experiments/calibration_stim_bl00" \
         --results-dir "$VD/moon" )
     MOON_RC=$?
     if [ "$MOON_RC" -ne 0 ]; then
-      echo "ABL_STATUS variant=$name moon_rc=$MOON_RC diff_rc=SKIP"
+      echo "ABL_STATUS case=$c variant=$name moon_rc=$MOON_RC diff_rc=SKIP"
       continue
     fi
     python3 noc-simulator/tools/soc_calib_diff.py \
-      --case ll17 \
+      --case "$c" \
       --skip-ring-debug \
       --skip-ha-debug \
       --esl-exit-cycle "$EXIT_CYC" \
@@ -220,11 +238,11 @@ Step 4：在 ll17 上追加 6 个配置扫描变体（新默认 + 覆盖）
       --esl-logs "$ESL_LOGS" \
       --out-dir "$VD"
     DIFF_RC=$?
-    echo "ABL_STATUS variant=$name moon_rc=$MOON_RC diff_rc=$DIFF_RC"
+    echo "ABL_STATUS case=$c variant=$name moon_rc=$MOON_RC diff_rc=$DIFF_RC"
   done
 要求：每个变体独立完成 `moon -> diff`，单个变体失败不中断后续变体；记录全部 `ABL_STATUS` 行（禁止输出 CSV 原始行或任何绝对路径）。
 
-Step 5：生成 ll17 配置扫描脱敏对比表 `$OUT_DIR/ABLATION_ll17_r19.md`
+Step 5：生成多用例配置扫描脱敏对比表 `$OUT_DIR/ABLATION_r20.md`
 执行：
   cd "$MOONSIM_ROOT"
   OUT_DIR="${OUT_DIR:-$MOONSIM_ROOT/out_calib_phase3}" python3 - <<'PY'
@@ -253,54 +271,75 @@ def parse(path):
                 d["stages"][cells[0]] = {"count": cells[1], "min": cells[2], "p50": cells[3],
                                          "mean": cells[4], "p95": cells[5], "p99": cells[6], "max": cells[7]}
     return d
-variants = ["baseline", "miss66", "miss88", "miss132", "pq88", "miss88_pq88", "tx8"]
-rows = {}
-for v in variants:
-    p = (out / "REPORT_ll17.md") if v == "baseline" else (out / f"ablate_ll17_{v}" / "REPORT_ll17.md")
-    rows[v] = parse(p)
+groups = {
+    "ll17": ["baseline", "split", "miss74", "miss104", "pq112", "ingress2"],
+    "af01": ["baseline", "split", "lock128", "lock256", "merge96"],
+    "d07": ["baseline", "split", "merge32"],
+}
 def c(row, k):
     return row["counters"].get(k, "n/a") if row else "n/a"
 def s(row, name, f):
     return row["stages"].get(name, {}).get(f, "n/a") if row else "n/a"
 lines = []
-lines.append("# Round 19 ll17 Config Sweep (baseline = new Round 19 defaults)")
+lines.append("# Round 20 Phase 3 Config Sweep (baseline = new Round 20 shared-pool defaults)")
 lines.append("")
-lines.append("Variants: `miss66`=ha.p_miss_buf_capacity=132, `miss88`=ha.p_miss_buf_capacity=176, `miss132`=ha.p_miss_buf_capacity=264, `pq88`=ha.p_protocol_que_depth=176, `miss88_pq88`=both, `tx8`=ha.p_tx_dat_buffer_depth=8")
+lines.append("Variant overrides: `split`=ha.p_ha_shared_pools=0, `miss74`=ha.p_miss_buf_capacity=74, `miss104`=ha.p_miss_buf_capacity=104, `pq112`=ha.p_protocol_que_depth=112, `ingress2`=ha.p_ingress_queue_num=2, `lock128`=ha.p_lock_table_capacity=128, `lock256`=ha.p_lock_table_capacity=256, `merge96`=ha.p_merge_buffer_capacity=96, `merge32`=ha.p_merge_buffer_capacity=32")
 lines.append("")
-lines.append("## Timing & Latency (ns)")
-lines.append("")
-lines.append("| Variant | Moon ns | ESL ns | E2E P50/Mean/P95/Max | s5 HA P50/Mean/P95/Max | s6a Bot Mean/P95 | haAvgReadLat | haHbmAvgReadLat | RowConflict | Pre |")
-lines.append("| --- | ---: | ---: | --- | --- | --- | ---: | ---: | ---: | ---: |")
-for v in variants:
-    r = rows[v]
-    e2e = "/".join(s(r, "e2e_ns", x) for x in ("p50", "mean", "p95", "max"))
-    s5 = "/".join(s(r, "s5_ha_mem_ns", x) for x in ("p50", "mean", "p95", "max"))
-    s6a = "/".join(s(r, "s6a_bot_ret_ns", x) for x in ("mean", "p95"))
-    lines.append(f"| {v} | {r['moon_ns'] if r else 'n/a'} | {r['esl_ns'] if r else 'n/a'} | {e2e} | {s5} | {s6a} | "
-                 f"{c(r,'haAvgReadLatencyNs')} | {c(r,'haHbmAvgReadLatencyNs')} | {c(r,'haHbmRowConflict')} | {c(r,'haHbmPre')} |")
-lines.append("")
-lines.append("## Queue / Bottleneck Counters")
-lines.append("")
-lines.append("| Variant | Drained/InFlight/Leaked | haRxFull | haPqFull | haLockFull | haLockConflicts | haTxDatFull | haDatBufFull | botEjectFail | botL1Swap | botL2Swap | sllcTxBlocked | sllcRSP | cocReadResidNs |")
-lines.append("| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
-for v in variants:
-    r = rows[v]
-    dr = f"{c(r,'drained')}/{c(r,'inFlightAtEnd')}/{c(r,'leakedFlits')}"
-    lines.append(f"| {v} | {dr} | {c(r,'haRxFull')} | {c(r,'haPqFull')} | {c(r,'haLockFull')} | {c(r,'haLockConflicts')} | "
-                 f"{c(r,'haTxDatFull')} | {c(r,'haDatBufFull')} | {c(r,'botEjectFailures')} | {c(r,'botL1SwapEntries')} | "
-                 f"{c(r,'botL2SwapEntries')} | {c(r,'sllcTxBlockedCycles')} | {c(r,'sllcFlitsIn_RSP')} | {c(r,'cocAvgReadResidencyNs')} |")
-lines.append("")
-(out / "ABLATION_ll17_r19.md").write_text("\n".join(lines))
+for case, variants in groups.items():
+    rows = {}
+    for v in variants:
+        p = (out / f"REPORT_{case}.md") if v == "baseline" else (out / f"ablate_{case}_{v}" / f"REPORT_{case}.md")
+        rows[v] = parse(p)
+    lines.append(f"## Case {case}")
+    lines.append("")
+    lines.append("### Timing & Latency (ns)")
+    lines.append("")
+    lines.append("| Variant | Moon ns | ESL ns | E2E P50/Mean/P95/Max | s5 HA P50/Mean/P95/Max | s6a Bot Mean/P95 | haAvgReadLat | haAvgWriteLat | haHbmAvgReadLat | haHbmAvgWriteLat | haHbmEff | haHbmDataCyc | haHbmActiveCyc |")
+    lines.append("| --- | ---: | ---: | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
+    for v in variants:
+        r = rows[v]
+        e2e = "/".join(s(r, "e2e_ns", x) for x in ("p50", "mean", "p95", "max"))
+        s5 = "/".join(s(r, "s5_ha_mem_ns", x) for x in ("p50", "mean", "p95", "max"))
+        s6a = "/".join(s(r, "s6a_bot_ret_ns", x) for x in ("mean", "p95"))
+        lines.append(f"| {v} | {r['moon_ns'] if r else 'n/a'} | {r['esl_ns'] if r else 'n/a'} | {e2e} | {s5} | {s6a} | "
+                     f"{c(r,'haAvgReadLatencyNs')} | {c(r,'haAvgWriteLatencyNs')} | {c(r,'haHbmAvgReadLatencyNs')} | "
+                     f"{c(r,'haHbmAvgWriteLatencyNs')} | {c(r,'haHbmEfficiency')} | {c(r,'haHbmDataCycles')} | {c(r,'haHbmActiveCycles')} |")
+    lines.append("")
+    lines.append("### HBM & HA Pool Counters")
+    lines.append("")
+    lines.append("| Variant | RowConflict | RowHit | RowMiss | Act | Pre | Ref | RdReq | WrReq | RdQPeak | WrQPeak | AxiStall | TdmWakeups | TdmWakeStall | haRxFull | haPqFull | haLockFull | haMergeFull | haPqPeak | haLockPeak | haMergePeak |")
+    lines.append("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
+    for v in variants:
+        r = rows[v]
+        keys = ["haHbmRowConflict", "haHbmRowHit", "haHbmRowMiss", "haHbmAct", "haHbmPre", "haHbmRef",
+                "haHbmRdReqs", "haHbmWrReqs", "haHbmRdQueuePeak", "haHbmWrQueuePeak", "haHbmAxiStallCycles",
+                "haHbmTdmWakeups", "haHbmTdmWakeStallCycles", "haRxFull", "haPqFull", "haLockFull",
+                "haMergeFull", "haPqPeak", "haLockPeak", "haMergePeak"]
+        lines.append("| " + v + " | " + " | ".join(c(r, k) for k in keys) + " |")
+    lines.append("")
+    lines.append("### Ring / COC / Drain Counters")
+    lines.append("")
+    lines.append("| Variant | Drained/InFlight/Leaked | botEjectFail | botL1Swap | botL2Swap | sllcTxBlocked | dio3dTxBlocked | sllcRSP | cocReadResidNs | cocReschedules | cocLockTableFull | cocSchdBufFull |")
+    lines.append("| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
+    for v in variants:
+        r = rows[v]
+        dr = f"{c(r,'drained')}/{c(r,'inFlightAtEnd')}/{c(r,'leakedFlits')}"
+        keys = ["botEjectFailures", "botL1SwapEntries", "botL2SwapEntries", "sllcTxBlockedCycles",
+                "dio3dTxBlockedCycles", "sllcFlitsIn_RSP", "cocAvgReadResidencyNs", "cocReschedules",
+                "cocLockTableFull", "cocSchdBufFull"]
+        lines.append(f"| {v} | {dr} | " + " | ".join(c(r, k) for k in keys) + " |")
+    lines.append("")
+(out / "ABLATION_r20.md").write_text("\n".join(lines))
 print("\n".join(lines))
 PY
-要求：退出码为 0，生成 `$OUT_DIR/ABLATION_ll17_r19.md` 并打印其正文；缺失的变体行显示 `n/a`，不得报错中断。
+要求：退出码为 0，生成 `$OUT_DIR/ABLATION_r20.md` 并打印其正文；缺失的变体行显示 `n/a`，不得报错中断；生成文本中禁止出现分号。
 
 Step 6：打包带出目录并通过脱敏门禁
 执行：
   MOONSIM_ROOT="${MOONSIM_ROOT:-$HOME/TuringSim}"
   cd "$MOONSIM_ROOT"
   OUT_DIR="${OUT_DIR:-$MOONSIM_ROOT/out_calib_phase3}"
-  EXPORT_DIR="$OUT_DIR/export_ready_round19"
+  EXPORT_DIR="$OUT_DIR/export_ready_round20"
   rm -rf "$EXPORT_DIR" && mkdir -p "$EXPORT_DIR"
   [ -f "$OUT_DIR/SUMMARY_phase3.md" ] && cp "$OUT_DIR/SUMMARY_phase3.md" "$EXPORT_DIR/SUMMARY_phase3.md"
   for c in ll17 d07 af01; do
@@ -308,10 +347,12 @@ Step 6：打包带出目录并通过脱敏门禁
       [ -f "$OUT_DIR/$f" ] && cp "$OUT_DIR/$f" "$EXPORT_DIR/$f"
     done
   done
-  [ -f "$OUT_DIR/ABLATION_ll17_r19.md" ] && cp "$OUT_DIR/ABLATION_ll17_r19.md" "$EXPORT_DIR/ABLATION_ll17_r19.md"
-  for n in miss66 miss88 miss132 pq88 miss88_pq88 tx8; do
-    f="$OUT_DIR/ablate_ll17_${n}/REPORT_ll17.md"
-    [ -f "$f" ] && cp "$f" "$EXPORT_DIR/REPORT_ll17_${n}.md"
+  [ -f "$OUT_DIR/ABLATION_r20.md" ] && cp "$OUT_DIR/ABLATION_r20.md" "$EXPORT_DIR/ABLATION_r20.md"
+  for pair in ll17:split d07:split af01:split ll17:miss74 ll17:miss104 ll17:pq112 ll17:ingress2 af01:lock128 af01:lock256 af01:merge96 d07:merge32; do
+    c="${pair%%:*}"
+    n="${pair##*:}"
+    f="$OUT_DIR/ablate_${c}_${n}/REPORT_${c}.md"
+    [ -f "$f" ] && cp "$f" "$EXPORT_DIR/REPORT_${c}_${n}.md"
   done
   for f in "$EXPORT_DIR"/*; do
     [ -f "$f" ] || continue
@@ -324,8 +365,8 @@ Step 6：打包带出目录并通过脱敏门禁
   du -sb "$EXPORT_DIR"/*
   echo "=== SUMMARY_phase3.md ==="
   cat "$EXPORT_DIR/SUMMARY_phase3.md"
-  echo "=== ABLATION_ll17_r19.md ==="
-  cat "$EXPORT_DIR/ABLATION_ll17_r19.md"
+  echo "=== ABLATION_r20.md ==="
+  cat "$EXPORT_DIR/ABLATION_r20.md"
   for c in ll17 d07 af01; do
     if [ -f "$EXPORT_DIR/REPORT_${c}.md" ]; then
       echo "=== REPORT_${c}.md (key sections) ==="
@@ -344,6 +385,6 @@ Step 6：打包带出目录并通过脱敏门禁
 1. 执行状态：Step 1 ~ Step 6 各自退出码（含 `df` Avail 数值与各用例 `found=yes|no`）
 2. 全部 `CASE_STATUS ...` 与 `ABL_STATUS ...` 行（直接贴 Step 2、Step 4 打印的所有行）
 3. `SUMMARY_phase3.md` 完整内容（直接原样粘贴 Step 6 打印的正文）
-4. `ABLATION_ll17_r19.md` 完整内容（直接原样粘贴 Step 6 打印的正文）
+4. `ABLATION_r20.md` 完整内容（直接原样粘贴 Step 6 打印的正文）
 5. 各用例关键摘要正文（直接原样粘贴 Step 6 打印的每个 `=== REPORT_<case>.md (key sections) ===` 正文）
 6. 待带出文件清单：文件名、字节数、`sanitize_check.py` 校验结果
