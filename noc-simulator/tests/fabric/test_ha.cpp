@@ -145,8 +145,8 @@ TEST(ha_config_defaults_and_shipped_file) {
     CHECK_EQ(f.dirSets, 512);
     CHECK_EQ(f.tagWays, 10);
     CHECK_EQ(f.l2Count, 3);
-    CHECK(!f.dirGlobalSets);
-    CHECK_EQ(HaConfig::from(MemParams::parse("p_dir_global_set_en=1")).dirGlobalSets, true);
+    CHECK(f.dirGlobalSets);
+    CHECK_EQ(HaConfig::from(MemParams::parse("p_dir_global_set_en=0")).dirGlobalSets, false);
     CHECK_EQ(f.lockCapacity, 128);
     CHECK_EQ(f.lockTablePoolCount(), 128);
     CHECK_EQ(f.txDatLimitBytesPerCycle, 44.0);
@@ -488,6 +488,35 @@ TEST(ha_tagdir_slice_capacity_and_global_set_override) {
     memsim::ha::TagDir global(3, 1, 1, 4, 1, 9, 8, true);
     CHECK(!global.fill(0, 0xf, false).valid);
     CHECK(global.fill(1, 0xf, false).valid);
+}
+
+TEST(ha_tagdir_global_set_hash_bits) {
+    // Global set index: localSet bits 0..3 XOR p[b], p[b+8], p[b+16];
+    // bits 4..7 XOR only p[b], p[b+8] (p[20..23] must not affect the set).
+    const std::uint64_t line20 = 1ULL << 20;
+    const std::uint64_t line16 = 1ULL << 16;
+    const std::uint64_t line12 = 1ULL << 12;
+
+    memsim::ha::TagDir t20(1, 512, 1, 4, 1, 9, 8, true);
+    CHECK(!t20.fill(0, 0xf, false).valid);
+    const auto v20 = t20.fill(line20, 0xf, false); // same set 0 in fixed hash
+    CHECK(v20.valid);
+    CHECK_EQ(v20.line, std::uint64_t(0));
+
+    memsim::ha::TagDir t16(1, 512, 1, 4, 1, 9, 8, true);
+    CHECK(!t16.fill(0, 0xf, false).valid);
+    CHECK(!t16.fill(line16, 0xf, false).valid); // p[16] hits localSet bit 0
+    CHECK(t16.contains(0));
+
+    memsim::ha::TagDir t12(1, 512, 1, 4, 1, 9, 8, true);
+    CHECK(!t12.fill(0, 0xf, false).valid);
+    CHECK(!t12.fill(line12, 0xf, false).valid); // p[12] hits localSet bit 4
+    CHECK(t12.contains(0));
+
+    memsim::ha::TagDir tPipe(1, 512, 1, 4, 1, 9, 8, true);
+    CHECK(!tPipe.fill(0, 0xf, false).valid);
+    CHECK(!tPipe.fill(2, 0xf, false).valid); // pipeBit selects set 1
+    CHECK(tPipe.contains(0));
 }
 
 TEST(ha_tagdir_invalidate) {

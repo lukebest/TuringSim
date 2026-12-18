@@ -30,7 +30,8 @@ std::size_t TagDir::setBase(std::uint64_t line) const {
         const std::uint64_t p = lin >> lineLog_;
         std::uint64_t localSet = 0;
         for (int b = 0; b < 8; ++b) {
-            const std::uint64_t bit = ((p >> b) ^ (p >> (b + 8)) ^ (p >> (b + 16))) & 1ULL;
+            std::uint64_t bit = ((p >> b) ^ (p >> (b + 8))) & 1ULL;
+            if (b < 4) bit ^= (p >> (b + 16)) & 1ULL;
             localSet |= (bit << b);
         }
         int pipeBit = static_cast<int>((p >> 1) & 1ULL);
