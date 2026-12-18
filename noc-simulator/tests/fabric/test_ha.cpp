@@ -145,6 +145,10 @@ TEST(ha_config_defaults_and_shipped_file) {
     CHECK_EQ(f.dirSets, 512);
     CHECK_EQ(f.tagWays, 10);
     CHECK_EQ(f.l2Count, 3);
+    CHECK(!f.dirGlobalSets);
+    CHECK_EQ(HaConfig::from(MemParams::parse("p_dir_global_set_en=1")).dirGlobalSets, true);
+    CHECK_EQ(f.lockCapacity, 128);
+    CHECK_EQ(f.lockTablePoolCount(), 128);
     CHECK_EQ(f.txDatLimitBytesPerCycle, 44.0);
     CHECK_EQ(f.txDatLimitThreshold, 1024.0);
     CHECK_EQ(f.dmcGhz, 1.6);
@@ -469,6 +473,23 @@ TEST(ha_12top_spec_calibration) {
     CHECK_EQ(capped.received(), std::size_t(16));
 }
 
+TEST(ha_tagdir_slice_capacity_and_global_set_override) {
+    // deintlvWays=1 leaves the line index unchanged, so lines 0/1/2 hit three
+    // different L2 slices when globalSets=false (3 slices x 1 set x 1 way).
+    memsim::ha::TagDir sliced(3, 1, 1, 4, 1, 9, 8, false);
+    CHECK(!sliced.fill(0, 0xf, false).valid);
+    CHECK(!sliced.fill(1, 0xf, false).valid);
+    CHECK(!sliced.fill(2, 0xf, false).valid);
+    CHECK(sliced.contains(0));
+    CHECK(sliced.contains(1));
+    CHECK(sliced.contains(2));
+    CHECK(sliced.fill(3, 0xf, true).valid); // reuses slice 0
+    // globalSets=true collapses all slices onto one set of one way.
+    memsim::ha::TagDir global(3, 1, 1, 4, 1, 9, 8, true);
+    CHECK(!global.fill(0, 0xf, false).valid);
+    CHECK(global.fill(1, 0xf, false).valid);
+}
+
 TEST(ha_tagdir_invalidate) {
     memsim::ha::TagDir t(1, 1, 2, 4);
     CHECK(!t.fill(10, 0xf, true).valid);
@@ -603,7 +624,7 @@ TEST(ha_proxy_remote_dirty_eviction_writeback_over_sllc) {
 
     const std::string specStr = "stim=" + tmpStim.string() + " stimBypassBiu=on trace=off corecfg=" + core +
                                 "/dv200_12top_aicore.cfg cores=0 mem=ha haExclude=0x254,0x255 haProxy=auto "
-                                "ha.p_dirSetCntPerL2=1 ha.p_l2CacheTagWayCnt=2 hacfg=" +
+                                "ha.p_dirSetCntPerL2=1 ha.p_l2CacheTagWayCnt=2 ha.p_dir_global_set_en=1 hacfg=" +
                                 mem + "/dv200_12top_hha.cfg l2cfg=" + mem + "/dv200_12top_l2buffer.cfg hbmcfg=" + mem +
                                 "/dv200_12top_hbm.cfg coc=on coccfg=" + mem + "/dv200_12top_coc.cfg intlv=daw dawcfg=" +
                                 mem + "/dv200_12top_daw.cfg maxNs=50000";
@@ -978,8 +999,11 @@ TEST(ha_shared_pool_derivation) {
     const HaConfig f = HaConfig::from(MemParams::load(std::string(MEMSIM_DATA_DIR) + "/dv200_12top_hha.cfg"));
     CHECK(f.sharedPools);
     CHECK_EQ(f.protocolQueuePoolCount(), 88);
-    CHECK_EQ(f.lockTablePoolCount(), 192);
+    CHECK_EQ(f.lockTablePoolCount(), 128);
     CHECK_EQ(f.missBufPoolCount(), 88);
+    CHECK_EQ(HaConfig::from(MemParams::parse("p_ha_lock_capacity=192")).lockTablePoolCount(), 192);
+    CHECK_EQ(HaConfig::from(MemParams::parse("p_ha_lock_capacity=0")).lockTablePoolCount(), 192);
+    CHECK_EQ(HaConfig::from(MemParams::parse("p_ha_lock_capacity=256")).lockTablePoolCount(), 256);
     const HaConfig split = HaConfig::from(MemParams::parse(
         "p_ha_shared_pools=0 p_protocol_que_depth=88 p_lock_table_capacity=192 p_miss_buf_capacity=88"));
     CHECK(!split.sharedPools);
@@ -1026,7 +1050,8 @@ TEST(ha_shared_pool_capacities_across_pipes) {
     CHECK(sharedMiss.first > splitMiss.first + 80.0);
 
     // Total lock entries = 1 shared by both pipes: two lines on different pipes serialise.
-    const auto sharedLock = runReads(base + "p_lock_table_capacity=1", {p0Addrs[0], p1Addrs[0]});
+    // p_ha_lock_capacity=0 falls back to p_lock_table_capacity for this A/B knob.
+    const auto sharedLock = runReads(base + "p_lock_table_capacity=1 p_ha_lock_capacity=0", {p0Addrs[0], p1Addrs[0]});
     const auto splitLock = runReads(base + "p_ha_shared_pools=0 p_lock_table_capacity=2", {p0Addrs[0], p1Addrs[0]});
     std::cout << "   shared lock=1: " << sharedLock.first << " ns, split 1/pipe: " << splitLock.first << " ns" << std::endl;
     CHECK(sharedLock.first > splitLock.first + 80.0);

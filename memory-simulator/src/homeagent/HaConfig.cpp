@@ -32,6 +32,7 @@ const std::set<std::string> kKeys = {
     "p_l2CacheTagWayCnt",
     "p_protocol_que_depth",
     "p_lock_table_capacity",
+    "p_ha_lock_capacity",
     "p_lock_table_per_pipe",
     "p_merge_buffer_capacity",
     "p_ha_shared_pools",
@@ -166,6 +167,7 @@ HaConfig HaConfig::from(const MemParams &p) {
     c.tagWays = positiveInt(p, "p_l2CacheTagWayCnt", c.tagWays);
     c.protocolQueue = positiveInt(p, "p_protocol_que_depth", c.protocolQueue);
     c.lockTable = positiveInt(p, "p_lock_table_capacity", c.lockTable);
+    c.lockCapacity = nonNegativeInt(p, "p_ha_lock_capacity", c.lockCapacity);
     c.lockTablePerPipe = nonNegativeInt(p, "p_lock_table_per_pipe", c.lockTablePerPipe);
     c.mergeBuffer = positiveInt(p, "p_merge_buffer_capacity", c.mergeBuffer);
     c.sharedPools = p.flag("p_ha_shared_pools", c.sharedPools);
