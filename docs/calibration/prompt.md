@@ -1,4 +1,4 @@
-你是内部环境中的校准执行助手（Round 22 · Phase 3 Iter 15：L2 tag/dir 默认改回全局 512 set（`p_dir_global_set_en` 默认开启，修正全局 set 哈希 `s4..s7` 不再错误 XOR `p[16..23]`；可用 `ha.p_dir_global_set_en=0` 切回 3-slice 对照），共享锁表容量默认保持 128（`p_ha_lock_capacity`，设为 0 时回退到 `p_lock_table_capacity=192`；静态 cfg 文件保持不变）；`p_ha_shared_pools` 仍默认开启，`p_tx_dat_buffer_depth` 仍默认 0。用新默认重跑 `ll17 d07 af01` 三个用例（全部复用已缓存 ESL 产物）并生成完整配对报告；同一轮追加多用例配置扫描：三用例 `slice` 与 `proxy_off` 对照，`af01` 的 `merge24`、`merge32`、`merge40`、`merge48`、`merge32_lock96`、`merge32_lock192`，`d07` 的 `merge24`、`merge48`、`merge96`、`merge48_lock192`、`merge96_lock192`、`merge96_lock96`，共 18 个变体；Step 4 拆成 4A/4B/4C 三批**前台串行**执行并等待每批全部 `ABL_STATUS` 打印完成），只负责严格按以下步骤执行已同步的代码和工具脚本、生成脱敏校准报告并做合规自检。禁止自由发挥、禁止改写工具逻辑、禁止猜测缺失信息。
+你是内部环境中的校准执行助手（Round 23 · Phase 3 Iter 16：默认配置保持 Round 22 行为不变；新增实验性 TagDir set 映射参数 `ha.p_dir_set_mode`（0..5，默认 0）与 `ha.p_dir_set_msb_bit`（0..63，默认 37，用于 mode 5），用于验证全局 512-set 的不同 set 映射/pipe bit 处理假设；共享锁表容量默认保持 128（`p_ha_lock_capacity`，设为 0 时回退到 `p_lock_table_capacity=192`；静态 cfg 文件保持不变）；`p_ha_shared_pools` 仍默认开启，`p_tx_dat_buffer_depth` 仍默认 0。用默认配置重跑 `ll17 d07 af01` 三个用例（全部复用已缓存 ESL 产物）并生成完整配对报告；同一轮追加 24 个变体配置扫描：三用例 `mode1`、`mode2`、`mode3`、`mode4`、`mode5`，`d07`/`af01` 的 `mode5_msb21`，`ll17` 的 `split`、`lock96`、`lock192`、`merge32`、`merge96`、`merge32_lock96`、`merge96_lock192`；Step 4 拆成 4A/4B/4C/4D 四批**前台串行**执行并等待每批全部 `ABL_STATUS` 打印完成），只负责严格按以下步骤执行已同步的代码和工具脚本、生成脱敏校准报告并做合规自检。禁止自由发挥、禁止改写工具逻辑、禁止猜测缺失信息。
 
 【绝对红线（违反任意一条立即停止）】
 1. 严禁读取、复制、总结、引用或输出任何内部 ESL 源码（包括但不限于 .cpp/.cc/.h/.hpp/.py 代码片段、函数名、类名、变量逻辑、注释）。
@@ -17,7 +17,7 @@
 
 【执行步骤（按顺序逐条执行，不要跳步）】
 
-Step 1：检查 Round 22 同步代码并**强制重编** MoonSim simulator，确认 ESL 环境与缓存就绪
+Step 1：检查 Round 23 同步代码并**强制重编** MoonSim simulator，确认 ESL 环境与缓存就绪
 要求：以下检查**逐条在同一 shell 中直接执行**，不要包进函数/子 shell（否则 `exit 1` 只退出那一层）；任一检查非 0 立即停止。
 执行：
   MOONSIM_ROOT="${MOONSIM_ROOT:-$HOME/TuringSim}"
@@ -30,6 +30,13 @@ Step 1：检查 Round 22 同步代码并**强制重编** MoonSim simulator，确
   grep -q 'p_dir_global_set_en' memory-simulator/src/homeagent/HaConfig.cpp
   grep -q 'bool dirGlobalSets = true' memory-simulator/include/memsim/homeagent/HaConfig.h
   grep -q 'if (b < 4)' memory-simulator/src/homeagent/ha/TagDir.cpp
+  grep -q 'p_dir_set_mode' memory-simulator/src/homeagent/HaConfig.cpp
+  grep -q 'p_dir_set_msb_bit' memory-simulator/src/homeagent/HaConfig.cpp
+  grep -q 'dirSetMode = 0' memory-simulator/include/memsim/homeagent/HaConfig.h
+  grep -q 'dirSetMsbBit = 37' memory-simulator/include/memsim/homeagent/HaConfig.h
+  grep -q 'setMode_' memory-simulator/src/homeagent/ha/TagDir.cpp
+  grep -q 'setMsbBit_' memory-simulator/src/homeagent/ha/TagDir.cpp
+  grep -q 'cfg.dirSetMode' memory-simulator/src/homeagent/HomeAgent.cpp
   grep -q 'p_ha_lock_capacity' memory-simulator/src/homeagent/HaConfig.cpp
   grep -q 'int lockCapacity = 128' memory-simulator/include/memsim/homeagent/HaConfig.h
   grep -q 'lockCapacity > 0 ? lockCapacity : lockTable' memory-simulator/include/memsim/homeagent/HaConfig.h
@@ -186,19 +193,19 @@ Step 3：生成 Phase 3 跨用例脱敏总览表
     --out-dir "$OUT_DIR"
 要求：退出码为 0，生成 `$OUT_DIR/SUMMARY_phase3.md`。
 
-Step 4A：配置扫描第一批（6 个变体：三用例 `slice` 对照 + 三用例 `proxy_off` 对照）
+Step 4A：配置扫描第一批（6 个变体：`d07`/`af01` TagDir 模式 1-3）
 要求：本步必须**前台串行**执行，等待循环打印完 6 行 `ABL_STATUS` 后再进入 Step 4B；严禁后台化、严禁提前结束本轮、单个变体失败不中断后续变体。
 执行：
   MOONSIM_ROOT="${MOONSIM_ROOT:-$HOME/TuringSim}"
   cd "$MOONSIM_ROOT"
   OUT_DIR="${OUT_DIR:-$MOONSIM_ROOT/out_calib_phase3}"
   for spec in \
-    "ll17:slice:ha.p_dir_global_set_en=0" \
-    "d07:slice:ha.p_dir_global_set_en=0" \
-    "af01:slice:ha.p_dir_global_set_en=0" \
-    "ll17:proxy_off:ha.p_proxy_l2_cache_en=0" \
-    "af01:proxy_off:ha.p_proxy_l2_cache_en=0" \
-    "d07:proxy_off:ha.p_proxy_l2_cache_en=0"; do
+    "d07:mode1:ha.p_dir_set_mode=1" \
+    "d07:mode2:ha.p_dir_set_mode=2" \
+    "d07:mode3:ha.p_dir_set_mode=3" \
+    "af01:mode1:ha.p_dir_set_mode=1" \
+    "af01:mode2:ha.p_dir_set_mode=2" \
+    "af01:mode3:ha.p_dir_set_mode=3"; do
     c="${spec%%:*}"
     rest="${spec#*:}"
     name="${rest%%:*}"
@@ -242,19 +249,19 @@ Step 4A：配置扫描第一批（6 个变体：三用例 `slice` 对照 + 三�
     echo "ABL_STATUS case=$c variant=$name moon_rc=$MOON_RC diff_rc=$DIFF_RC"
   done
 
-Step 4B：配置扫描第二批（6 个变体：af01 merge 容量与 lock 组合扫描）
+Step 4B：配置扫描第二批（6 个变体：`d07`/`af01` TagDir 模式 4-5 与 MSB 对照）
 要求：本步必须**前台串行**执行，等待循环打印完 6 行 `ABL_STATUS` 后再进入 Step 4C；严禁后台化、严禁提前结束本轮、单个变体失败不中断后续变体。
 执行：
   MOONSIM_ROOT="${MOONSIM_ROOT:-$HOME/TuringSim}"
   cd "$MOONSIM_ROOT"
   OUT_DIR="${OUT_DIR:-$MOONSIM_ROOT/out_calib_phase3}"
   for spec in \
-    "af01:merge24:ha.p_merge_buffer_capacity=24" \
-    "af01:merge32:ha.p_merge_buffer_capacity=32" \
-    "af01:merge40:ha.p_merge_buffer_capacity=40" \
-    "af01:merge48:ha.p_merge_buffer_capacity=48" \
-    "af01:merge32_lock96:ha.p_merge_buffer_capacity=32 ha.p_ha_lock_capacity=96" \
-    "af01:merge32_lock192:ha.p_merge_buffer_capacity=32 ha.p_ha_lock_capacity=192"; do
+    "d07:mode4:ha.p_dir_set_mode=4" \
+    "d07:mode5:ha.p_dir_set_mode=5" \
+    "d07:mode5_msb21:ha.p_dir_set_mode=5 ha.p_dir_set_msb_bit=21" \
+    "af01:mode4:ha.p_dir_set_mode=4" \
+    "af01:mode5:ha.p_dir_set_mode=5" \
+    "af01:mode5_msb21:ha.p_dir_set_mode=5 ha.p_dir_set_msb_bit=21"; do
     c="${spec%%:*}"
     rest="${spec#*:}"
     name="${rest%%:*}"
@@ -298,19 +305,75 @@ Step 4B：配置扫描第二批（6 个变体：af01 merge 容量与 lock 组合
     echo "ABL_STATUS case=$c variant=$name moon_rc=$MOON_RC diff_rc=$DIFF_RC"
   done
 
-Step 4C：配置扫描第三批（6 个变体：d07 merge 容量与 lock 组合扫描）
+Step 4C：配置扫描第三批（6 个变体：`ll17` TagDir 模式 1-5 + split 对照）
+要求：本步必须**前台串行**执行，等待循环打印完 6 行 `ABL_STATUS` 后再进入 Step 4D；严禁后台化、严禁提前结束本轮、单个变体失败不中断后续变体。
+执行：
+  MOONSIM_ROOT="${MOONSIM_ROOT:-$HOME/TuringSim}"
+  cd "$MOONSIM_ROOT"
+  OUT_DIR="${OUT_DIR:-$MOONSIM_ROOT/out_calib_phase3}"
+  for spec in \
+    "ll17:mode1:ha.p_dir_set_mode=1" \
+    "ll17:mode2:ha.p_dir_set_mode=2" \
+    "ll17:mode3:ha.p_dir_set_mode=3" \
+    "ll17:mode4:ha.p_dir_set_mode=4" \
+    "ll17:mode5:ha.p_dir_set_mode=5" \
+    "ll17:split:ha.p_ha_shared_pools=0"; do
+    c="${spec%%:*}"
+    rest="${spec#*:}"
+    name="${rest%%:*}"
+    ov="${rest#*:}"
+    BASE_CFG="$OUT_DIR/config_${c}.txt"
+    ESL_CSV="$OUT_DIR/esl_AicReqStimulus_${c}.csv"
+    ESL_LOGS="$OUT_DIR/esl_${c}_logs"
+    ESL_META="$OUT_DIR/esl_${c}_meta.txt"
+    if [ ! -s "$BASE_CFG" ] || [ ! -s "$ESL_CSV" ] || [ ! -d "$ESL_LOGS" ]; then
+      echo "ABL_STATUS case=$c variant=$name moon_rc=SKIP diff_rc=SKIP"
+      continue
+    fi
+    EXIT_CYC=0
+    if [ -s "$ESL_META" ]; then
+      EXIT_CYC="$(grep -m1 '^exit_cycle=' "$ESL_META" | cut -d= -f2)"
+      EXIT_CYC="${EXIT_CYC:-0}"
+    fi
+    sed "s|maxNs=60000|$ov maxNs=60000|" "$BASE_CFG" > "$OUT_DIR/ablate_config_${c}_${name}.txt"
+    VD="$OUT_DIR/ablate_${c}_${name}"
+    rm -rf "$VD" && mkdir -p "$VD/moon"
+    ( cd noc-simulator/experiments/calibration_stim_bl00 && \
+      timeout 3600 "$MOONSIM_ROOT/noc-simulator/build/simulator" \
+        --config "$OUT_DIR/ablate_config_${c}_${name}.txt" \
+        --data "$MOONSIM_ROOT/noc-simulator/experiments/calibration_stim_bl00" \
+        --results-dir "$VD/moon" )
+    MOON_RC=$?
+    if [ "$MOON_RC" -ne 0 ]; then
+      echo "ABL_STATUS case=$c variant=$name moon_rc=$MOON_RC diff_rc=SKIP"
+      continue
+    fi
+    python3 noc-simulator/tools/soc_calib_diff.py \
+      --case "$c" \
+      --skip-ring-debug \
+      --skip-ha-debug \
+      --esl-exit-cycle "$EXIT_CYC" \
+      --stim-csv "$ESL_CSV" \
+      --moon "$VD/moon" \
+      --esl-logs "$ESL_LOGS" \
+      --out-dir "$VD"
+    DIFF_RC=$?
+    echo "ABL_STATUS case=$c variant=$name moon_rc=$MOON_RC diff_rc=$DIFF_RC"
+  done
+
+Step 4D：配置扫描第四批（6 个变体：`ll17` 既有池容量与切分扫描）
 要求：本步必须**前台串行**执行，等待循环打印完 6 行 `ABL_STATUS` 后再进入 Step 5；严禁后台化、严禁提前结束本轮、单个变体失败不中断后续变体。
 执行：
   MOONSIM_ROOT="${MOONSIM_ROOT:-$HOME/TuringSim}"
   cd "$MOONSIM_ROOT"
   OUT_DIR="${OUT_DIR:-$MOONSIM_ROOT/out_calib_phase3}"
   for spec in \
-    "d07:merge24:ha.p_merge_buffer_capacity=24" \
-    "d07:merge48:ha.p_merge_buffer_capacity=48" \
-    "d07:merge96:ha.p_merge_buffer_capacity=96" \
-    "d07:merge48_lock192:ha.p_merge_buffer_capacity=48 ha.p_ha_lock_capacity=192" \
-    "d07:merge96_lock192:ha.p_merge_buffer_capacity=96 ha.p_ha_lock_capacity=192" \
-    "d07:merge96_lock96:ha.p_merge_buffer_capacity=96 ha.p_ha_lock_capacity=96"; do
+    "ll17:lock96:ha.p_ha_lock_capacity=96" \
+    "ll17:lock192:ha.p_ha_lock_capacity=192" \
+    "ll17:merge32:ha.p_merge_buffer_capacity=32" \
+    "ll17:merge96:ha.p_merge_buffer_capacity=96" \
+    "ll17:merge32_lock96:ha.p_merge_buffer_capacity=32 ha.p_ha_lock_capacity=96" \
+    "ll17:merge96_lock192:ha.p_merge_buffer_capacity=96 ha.p_ha_lock_capacity=192"; do
     c="${spec%%:*}"
     rest="${spec#*:}"
     name="${rest%%:*}"
@@ -353,9 +416,9 @@ Step 4C：配置扫描第三批（6 个变体：d07 merge 容量与 lock 组合�
     DIFF_RC=$?
     echo "ABL_STATUS case=$c variant=$name moon_rc=$MOON_RC diff_rc=$DIFF_RC"
   done
-要求：每个变体独立完成 `moon -> diff`，单个变体失败不中断后续变体；记录全部 18 行 `ABL_STATUS`（禁止输出 CSV 原始行或任何绝对路径）。
+要求：每个变体独立完成 `moon -> diff`，单个变体失败不中断后续变体；记录全部 24 行 `ABL_STATUS`（禁止输出 CSV 原始行或任何绝对路径）。
 
-Step 5：生成多用例配置扫描脱敏对比表 `$OUT_DIR/ABLATION_r22.md`
+Step 5：生成多用例配置扫描脱敏对比表 `$OUT_DIR/ABLATION_r23.md`
 执行：
   cd "$MOONSIM_ROOT"
   OUT_DIR="${OUT_DIR:-$MOONSIM_ROOT/out_calib_phase3}" python3 - <<'PY'
@@ -385,18 +448,18 @@ def parse(path):
                                          "mean": cells[4], "p95": cells[5], "p99": cells[6], "max": cells[7]}
     return d
 groups = {
-    "ll17": ["baseline", "slice", "proxy_off"],
-    "af01": ["baseline", "slice", "proxy_off", "merge24", "merge32", "merge40", "merge48", "merge32_lock96", "merge32_lock192"],
-    "d07": ["baseline", "slice", "proxy_off", "merge24", "merge48", "merge96", "merge48_lock192", "merge96_lock192", "merge96_lock96"],
+    "ll17": ["baseline", "mode1", "mode2", "mode3", "mode4", "mode5", "split", "lock96", "lock192", "merge32", "merge96", "merge32_lock96", "merge96_lock192"],
+    "af01": ["baseline", "mode1", "mode2", "mode3", "mode4", "mode5", "mode5_msb21"],
+    "d07": ["baseline", "mode1", "mode2", "mode3", "mode4", "mode5", "mode5_msb21"],
 }
 def c(row, k):
     return row["counters"].get(k, "n/a") if row else "n/a"
 def s(row, name, f):
     return row["stages"].get(name, {}).get(f, "n/a") if row else "n/a"
 lines = []
-lines.append("# Round 22 Phase 3 Config Sweep (baseline = Round 22 global 512-set TagDir hash-fix + shared lock cap 128 defaults)")
+lines.append("# Round 23 Phase 3 Config Sweep (baseline = Round 22 default global 512-set TagDir + shared lock cap 128, p_dir_set_mode=0)")
 lines.append("")
-lines.append("Variant overrides: `slice`=ha.p_dir_global_set_en=0, `proxy_off`=ha.p_proxy_l2_cache_en=0, `merge24`=ha.p_merge_buffer_capacity=24, `merge32`=ha.p_merge_buffer_capacity=32, `merge40`=ha.p_merge_buffer_capacity=40, `merge48`=ha.p_merge_buffer_capacity=48, `merge96`=ha.p_merge_buffer_capacity=96, `merge32_lock96`=ha.p_merge_buffer_capacity=32 ha.p_ha_lock_capacity=96, `merge32_lock192`=ha.p_merge_buffer_capacity=32 ha.p_ha_lock_capacity=192, `merge48_lock192`=ha.p_merge_buffer_capacity=48 ha.p_ha_lock_capacity=192, `merge96_lock192`=ha.p_merge_buffer_capacity=96 ha.p_ha_lock_capacity=192, `merge96_lock96`=ha.p_merge_buffer_capacity=96 ha.p_ha_lock_capacity=96")
+lines.append("Variant overrides: `mode1`=ha.p_dir_set_mode=1, `mode2`=ha.p_dir_set_mode=2, `mode3`=ha.p_dir_set_mode=3, `mode4`=ha.p_dir_set_mode=4, `mode5`=ha.p_dir_set_mode=5, `mode5_msb21`=ha.p_dir_set_mode=5 ha.p_dir_set_msb_bit=21, `split`=ha.p_ha_shared_pools=0, `lock96`=ha.p_ha_lock_capacity=96, `lock192`=ha.p_ha_lock_capacity=192, `merge32`=ha.p_merge_buffer_capacity=32, `merge96`=ha.p_merge_buffer_capacity=96, `merge32_lock96`=ha.p_merge_buffer_capacity=32 ha.p_ha_lock_capacity=96, `merge96_lock192`=ha.p_merge_buffer_capacity=96 ha.p_ha_lock_capacity=192")
 lines.append("")
 for case, variants in groups.items():
     rows = {}
@@ -442,17 +505,17 @@ for case, variants in groups.items():
                 "cocLockTableFull", "cocSchdBufFull"]
         lines.append(f"| {v} | {dr} | " + " | ".join(c(r, k) for k in keys) + " |")
     lines.append("")
-(out / "ABLATION_r22.md").write_text("\n".join(lines))
+(out / "ABLATION_r23.md").write_text("\n".join(lines))
 print("\n".join(lines))
 PY
-要求：退出码为 0，生成 `$OUT_DIR/ABLATION_r22.md` 并打印其正文；缺失的变体行显示 `n/a`，不得报错中断；生成文本中禁止出现分号。
+要求：退出码为 0，生成 `$OUT_DIR/ABLATION_r23.md` 并打印其正文；缺失的变体行显示 `n/a`，不得报错中断；生成文本中禁止出现分号。
 
 Step 6：打包带出目录并通过脱敏门禁
 执行：
   MOONSIM_ROOT="${MOONSIM_ROOT:-$HOME/TuringSim}"
   cd "$MOONSIM_ROOT"
   OUT_DIR="${OUT_DIR:-$MOONSIM_ROOT/out_calib_phase3}"
-  EXPORT_DIR="$OUT_DIR/export_ready_round22"
+  EXPORT_DIR="$OUT_DIR/export_ready_round23"
   rm -rf "$EXPORT_DIR" && mkdir -p "$EXPORT_DIR"
   [ -f "$OUT_DIR/SUMMARY_phase3.md" ] && cp "$OUT_DIR/SUMMARY_phase3.md" "$EXPORT_DIR/SUMMARY_phase3.md"
   for c in ll17 d07 af01; do
@@ -460,8 +523,8 @@ Step 6：打包带出目录并通过脱敏门禁
       [ -f "$OUT_DIR/$f" ] && cp "$OUT_DIR/$f" "$EXPORT_DIR/$f"
     done
   done
-  [ -f "$OUT_DIR/ABLATION_r22.md" ] && cp "$OUT_DIR/ABLATION_r22.md" "$EXPORT_DIR/ABLATION_r22.md"
-  for pair in ll17:slice d07:slice af01:slice ll17:proxy_off af01:proxy_off d07:proxy_off af01:merge24 af01:merge32 af01:merge40 af01:merge48 af01:merge32_lock96 af01:merge32_lock192 d07:merge24 d07:merge48 d07:merge96 d07:merge48_lock192 d07:merge96_lock192 d07:merge96_lock96; do
+  [ -f "$OUT_DIR/ABLATION_r23.md" ] && cp "$OUT_DIR/ABLATION_r23.md" "$EXPORT_DIR/ABLATION_r23.md"
+  for pair in ll17:mode1 ll17:mode2 ll17:mode3 ll17:mode4 ll17:mode5 ll17:split ll17:lock96 ll17:lock192 ll17:merge32 ll17:merge96 ll17:merge32_lock96 ll17:merge96_lock192 af01:mode1 af01:mode2 af01:mode3 af01:mode4 af01:mode5 af01:mode5_msb21 d07:mode1 d07:mode2 d07:mode3 d07:mode4 d07:mode5 d07:mode5_msb21; do
     c="${pair%%:*}"
     n="${pair##*:}"
     f="$OUT_DIR/ablate_${c}_${n}/REPORT_${c}.md"
@@ -478,8 +541,8 @@ Step 6：打包带出目录并通过脱敏门禁
   du -sb "$EXPORT_DIR"/*
   echo "=== SUMMARY_phase3.md ==="
   cat "$EXPORT_DIR/SUMMARY_phase3.md"
-  echo "=== ABLATION_r22.md ==="
-  cat "$EXPORT_DIR/ABLATION_r22.md"
+  echo "=== ABLATION_r23.md ==="
+  cat "$EXPORT_DIR/ABLATION_r23.md"
   for c in ll17 d07 af01; do
     if [ -f "$EXPORT_DIR/REPORT_${c}.md" ]; then
       echo "=== REPORT_${c}.md (key sections) ==="
@@ -495,9 +558,9 @@ Step 6：打包带出目录并通过脱敏门禁
 - 必须看到 `[SAFE TO EXPORT]` 且所有待带出文件总大小严格小于 900 KB。
 
 【最终汇报模板（严格按以下结构输出；确认已通过 sanitize_check.py 后再贴出第 3~5 节正文）】
-1. 执行状态：Step 1、Step 2、Step 3、Step 4A、Step 4B、Step 4C、Step 5、Step 6 各自退出码（含 `df` Avail 数值与各用例 `found=yes|no`）
-2. 全部 `CASE_STATUS ...` 与 `ABL_STATUS ...` 行（直接贴 Step 2、Step 4A、Step 4B、Step 4C 打印的所有行）
+1. 执行状态：Step 1、Step 2、Step 3、Step 4A、Step 4B、Step 4C、Step 4D、Step 5、Step 6 各自退出码（含 `df` Avail 数值与各用例 `found=yes|no`）
+2. 全部 `CASE_STATUS ...` 与 `ABL_STATUS ...` 行（直接贴 Step 2、Step 4A、Step 4B、Step 4C、Step 4D 打印的所有行）
 3. `SUMMARY_phase3.md` 完整内容（直接原样粘贴 Step 6 打印的正文）
-4. `ABLATION_r22.md` 完整内容（直接原样粘贴 Step 6 打印的正文）
+4. `ABLATION_r23.md` 完整内容（直接原样粘贴 Step 6 打印的正文）
 5. 各用例关键摘要正文（直接原样粘贴 Step 6 打印的每个 `=== REPORT_<case>.md (key sections) ===` 正文）
 6. 待带出文件清单：文件名、字节数、`sanitize_check.py` 校验结果

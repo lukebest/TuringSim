@@ -1,5 +1,6 @@
 #include "memsim/homeagent/ha/TagDir.h"
 #include "memsim/api/Interleave.h"
+#include <stdexcept>
 
 namespace memsim {
 namespace ha {
@@ -16,18 +17,37 @@ std::uint64_t mix(std::uint64_t x) {
 } // namespace
 
 TagDir::TagDir(int l2Count, int sets, int ways, int, int deintlvWays, int intlvLog, int lineLog,
-               bool globalSets, const Interleaver *intlv)
+               bool globalSets, const Interleaver *intlv, int setMode, int setMsbBit, int dmcCount)
     : l2Count_(l2Count), sets_(sets), ways_(ways), deintlv_(deintlvWays), intlvLog_(intlvLog), lineLog_(lineLog),
-      globalSets_(globalSets), intlv_(intlv),
+      globalSets_(globalSets), intlv_(intlv), setMode_(setMode), setMsbBit_(setMsbBit), dmcCount_(dmcCount),
       w_(static_cast<std::size_t>(globalSets ? 1 : l2Count) * static_cast<std::size_t>(sets) *
-         static_cast<std::size_t>(ways)) {}
+         static_cast<std::size_t>(ways)) {
+    if (setMode_ < 0 || setMode_ > 5)
+        throw std::invalid_argument("TagDir set mode must be in 0..5");
+    if (setMsbBit_ < 0 || setMsbBit_ > 63)
+        throw std::invalid_argument("TagDir set MSB bit must be in 0..63");
+    if ((setMode_ == 2 || setMode_ == 3) && (intlv_ == nullptr || deintlv_ <= 0))
+        throw std::invalid_argument("TagDir modes 2/3 require an interleaver and positive deinterleave ways");
+    if (dmcCount_ < 1) throw std::invalid_argument("TagDir DMC count must be positive");
+}
 
 std::size_t TagDir::setBase(std::uint64_t line) const {
     if (globalSets_) {
         if (sets_ <= 1) return 0;
         const std::uint64_t pa = line << lineLog_;
         const std::uint64_t lin = intlv_ ? intlv_->linearize(pa) : pa;
-        const std::uint64_t p = lin >> lineLog_;
+        std::uint64_t x = lin;
+        if (setMode_ == 2) {
+            x = deinterleaveAddr(lin, static_cast<std::uint64_t>(deintlv_), intlvLog_);
+        } else if (setMode_ == 3) {
+            x = deinterleaveAddr(lin, static_cast<std::uint64_t>(deintlv_) * static_cast<std::uint64_t>(dmcCount_),
+                                 intlvLog_);
+        } else if (setMode_ == 4) {
+            x = (lin & 0x1ffULL) | ((lin >> 10) << 9);
+        } else if (setMode_ == 5) {
+            x = (lin & ~(1ULL << 9)) | (((lin >> setMsbBit_) & 1ULL) << 9);
+        }
+        const std::uint64_t p = x >> lineLog_;
         std::uint64_t localSet = 0;
         for (int b = 0; b < 8; ++b) {
             std::uint64_t bit = ((p >> b) ^ (p >> (b + 8))) & 1ULL;
@@ -35,7 +55,7 @@ std::size_t TagDir::setBase(std::uint64_t line) const {
             localSet |= (bit << b);
         }
         int pipeBit = static_cast<int>((p >> 1) & 1ULL);
-        if (intlv_) {
+        if (intlv_ && setMode_ != 1) {
             try {
                 pipeBit = intlv_->daw(pa).haPipId & 1;
             } catch (const std::exception &) {

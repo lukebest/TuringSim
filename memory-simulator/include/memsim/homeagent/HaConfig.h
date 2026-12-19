@@ -78,6 +78,9 @@ struct HaConfig {
     bool d2dUseSnpChannel = true;      // p_d2d_use_snp_channel
     bool proxyL2Cache = true;          // p_proxy_l2_cache_en
     bool dirGlobalSets = true;         // p_dir_global_set_en (true = global sets 0..dirSets-1; false = dirSets per L2 slice, 3 slices total)
+    // Round 23 experimental TagDir set mapping (0 = Round 22 behavior).
+    int dirSetMode = 0;                // p_dir_set_mode (0..5)
+    int dirSetMsbBit = 37;             // p_dir_set_msb_bit (0..63, used by mode 5)
     // The remote HA drops the CompAck a proxy HA would send back on RespSepData, so by
     // default it is not emitted at all (it would only burn SLLC RSP bandwidth).
     bool d2dRespCompAck = false;       // p_d2d_resp_comp_ack

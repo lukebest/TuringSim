@@ -519,6 +519,94 @@ TEST(ha_tagdir_global_set_hash_bits) {
     CHECK(tPipe.contains(0));
 }
 
+namespace {
+std::uint64_t expectedTagDirBucket(int mode, int msbBit, int dmcCount, std::uint64_t line,
+                                   const memsim::Interleaver *intlv) {
+    constexpr int lineLog = 8;
+    constexpr int intlvLog = 9;
+    const std::uint64_t pa = line << lineLog;
+    const std::uint64_t lin = intlv ? intlv->linearize(pa) : pa;
+    std::uint64_t x = lin;
+    if (mode == 2) {
+        x = memsim::deinterleaveAddr(lin, static_cast<std::uint64_t>(intlv->hhaNum()), intlvLog);
+    } else if (mode == 3) {
+        x = memsim::deinterleaveAddr(lin, static_cast<std::uint64_t>(intlv->hhaNum()) * dmcCount, intlvLog);
+    } else if (mode == 4) {
+        x = (lin & 0x1ffULL) | ((lin >> 10) << 9);
+    } else if (mode == 5) {
+        x = (lin & ~(1ULL << 9)) | (((lin >> msbBit) & 1ULL) << 9);
+    }
+    const std::uint64_t p = x >> lineLog;
+    std::uint64_t localSet = 0;
+    for (int b = 0; b < 8; ++b) {
+        std::uint64_t bit = ((p >> b) ^ (p >> (b + 8))) & 1ULL;
+        if (b < 4) bit ^= (p >> (b + 16)) & 1ULL;
+        localSet |= (bit << b);
+    }
+    int pipeBit = static_cast<int>((p >> 1) & 1ULL);
+    if (intlv && mode != 1) {
+        try {
+            pipeBit = intlv->daw(pa).haPipId & 1;
+        } catch (const std::exception &) {
+        }
+    }
+    return ((localSet << 1) | static_cast<std::uint64_t>(pipeBit)) % 512ULL;
+}
+} // namespace
+
+TEST(ha_tagdir_set_modes) {
+    memsim::MemParams daw = memsim::MemParams::load(std::string(MEMSIM_DATA_DIR) + "/dv200_12top_daw.cfg");
+    memsim::Interleaver intlv(daw, 188);
+    auto verifyMode = [&](int mode, int msbBit, bool useIntlv) {
+        const memsim::Interleaver *ip = useIntlv ? &intlv : nullptr;
+        memsim::ha::TagDir t(1, 512, 1, 4, useIntlv ? 188 : 0, 9, 8, true, ip, mode, msbBit, 2);
+        const std::uint64_t b0 = expectedTagDirBucket(mode, msbBit, 2, 0, ip);
+        std::uint64_t same = 0, diff = 0;
+        for (std::uint64_t line = 1; line < 200000 && (!same || !diff); ++line) {
+            const std::uint64_t b = expectedTagDirBucket(mode, msbBit, 2, line, ip);
+            if (b == b0 && !same) same = line;
+            else if (b != b0 && !diff) diff = line;
+        }
+        CHECK(same != 0);
+        CHECK(diff != 0);
+        CHECK(!t.fill(0, 0xf, false).valid);
+        CHECK(!t.fill(diff, 0xf, false).valid);
+        CHECK(t.contains(0));
+        const auto v = t.fill(same, 0xf, false);
+        CHECK(v.valid);
+        CHECK_EQ(v.line, std::uint64_t(0));
+        CHECK(t.contains(same));
+    };
+    for (int mode = 0; mode <= 5; ++mode) verifyMode(mode, 37, true);
+    verifyMode(1, 37, false);
+    verifyMode(4, 37, false);
+    verifyMode(5, 21, false);
+    verifyMode(5, 37, false);
+    bool msbDiffers = false;
+    for (std::uint64_t line = 0; line < 200000 && !msbDiffers; ++line) {
+        msbDiffers = expectedTagDirBucket(5, 21, 2, line, &intlv) !=
+                     expectedTagDirBucket(5, 37, 2, line, &intlv);
+    }
+    CHECK(msbDiffers);
+    CHECK_THROWS(memsim::ha::TagDir(1, 512, 1, 4, 0, 9, 8, true, nullptr, 2, 37, 2));
+    CHECK_THROWS(memsim::ha::TagDir(1, 512, 1, 4, 0, 9, 8, true, nullptr, 3, 37, 2));
+    CHECK_THROWS(memsim::ha::TagDir(1, 512, 1, 4, 0, 9, 8, true, nullptr, 6, 37, 2));
+    CHECK_THROWS(memsim::ha::TagDir(1, 512, 1, 4, 0, 9, 8, true, nullptr, -1, 37, 2));
+    CHECK_THROWS(memsim::ha::TagDir(1, 512, 1, 4, 0, 9, 8, true, nullptr, 5, 64, 2));
+}
+
+TEST(ha_config_dir_set_mode_validation) {
+    const HaConfig d;
+    CHECK_EQ(d.dirSetMode, 0);
+    CHECK_EQ(d.dirSetMsbBit, 37);
+    const HaConfig m = HaConfig::from(MemParams::parse("p_dir_set_mode=5 p_dir_set_msb_bit=21"));
+    CHECK_EQ(m.dirSetMode, 5);
+    CHECK_EQ(m.dirSetMsbBit, 21);
+    CHECK_THROWS(HaConfig::from(MemParams::parse("p_dir_set_mode=6")));
+    CHECK_THROWS(HaConfig::from(MemParams::parse("p_dir_set_mode=-1")));
+    CHECK_THROWS(HaConfig::from(MemParams::parse("p_dir_set_msb_bit=64")));
+}
+
 TEST(ha_tagdir_invalidate) {
     memsim::ha::TagDir t(1, 1, 2, 4);
     CHECK(!t.fill(10, 0xf, true).valid);
