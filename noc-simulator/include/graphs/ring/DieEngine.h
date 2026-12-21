@@ -58,6 +58,7 @@ class DieEngine : public fabric::Clocked {
     const std::vector<std::unique_ptr<Bridge>> &bridges() const { return bridges_; }
     Bridge *bridge(std::uint32_t port) const;
     void addGateway(LinkGateway *g) { gateways_.push_back(g); }
+    void addXbarGroup(std::vector<Bridge *> bridges, std::vector<LinkGateway *> gateways);
 
     totem_v2_chi_ring::TMultiRing &eslRing();
     const totem_v2_chi_ring::TMultiRing &eslRing() const;
@@ -91,11 +92,19 @@ class DieEngine : public fabric::Clocked {
     std::int64_t cycles = 0;
 
   private:
+    struct XbarGroup {
+        std::vector<Bridge *> bridges;
+        std::vector<LinkGateway *> gateways;
+        std::array<std::array<std::size_t, fabric::TxStage::kMaxSub>, fabric::kChannelCount> brRr{};
+        std::array<std::array<std::size_t, fabric::TxStage::kMaxSub>, fabric::kChannelCount> gwRr{};
+    };
+    void forwardXbarGroups();
     struct EslState;
     std::unique_ptr<EslState> esl_;
     fabric::FlitTrace *flitTrace_ = nullptr;
     std::vector<std::unique_ptr<Bridge>> bridges_;
     std::vector<LinkGateway *> gateways_;
+    std::vector<XbarGroup> xbarGroups_;
     std::map<std::uint32_t, Bridge *> bridgeByPort_;
     std::vector<std::uint64_t> disabledD2dMask_;
     std::set<std::uint32_t> disabledD2dPorts_;

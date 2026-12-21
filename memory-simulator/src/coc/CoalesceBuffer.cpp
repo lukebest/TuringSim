@@ -139,6 +139,9 @@ void CoalesceBuffer::push(CocReqPtr req, Tick) {
         toBypass(req, ready);
         return;
     }
+    if (cfg_.dozeDirectBypass && cfg_.dozeBypass && schd_.full() && !bypass_.full() && !lockWaiters_.empty()) {
+        wakeLockWaiters(cycleOf(req->arrived));
+    }
     if (!schd_.full()) {
         schd_.add(req, ready);
         peak(ctr_.schdBufPeak, schd_.size());
@@ -325,16 +328,53 @@ void CoalesceBuffer::issue(Cycle c) {
 
 void CoalesceBuffer::wakeLockWaiters(Cycle c) {
     if (lockWaiters_.empty()) return;
-    const int freeSlots =
-        lock_.totalFreeSlots() + (cfg_.dozeBypass ? std::max(0, cfg_.bypassFifo - bypass_.size()) : 0);
-    const std::size_t toWake = std::min<std::size_t>(lockWaiters_.size(), static_cast<std::size_t>(std::max(1, freeSlots)));
-    for (std::size_t i = 0; i < toWake; ++i) {
-        const std::uint64_t id = lockWaiters_.front();
-        lockWaiters_.pop_front();
-        schd_.wake(id, c + 1);
-        ctr_.reschedules++;
+    if (!cfg_.dozeDirectBypass) {
+        const int freeSlots =
+            lock_.totalFreeSlots() + (cfg_.dozeBypass ? std::max(0, cfg_.bypassFifo - bypass_.size()) : 0);
+        const std::size_t toWake =
+            std::min<std::size_t>(lockWaiters_.size(), static_cast<std::size_t>(std::max(1, freeSlots)));
+        for (std::size_t i = 0; i < toWake; ++i) {
+            const std::uint64_t id = lockWaiters_.front();
+            lockWaiters_.pop_front();
+            schd_.wake(id, c + 1);
+            ctr_.reschedules++;
+        }
+        wake(c + 1);
+        return;
     }
-    wake(c + 1);
+    std::vector<int> laneFree(static_cast<std::size_t>(cfg_.pipeLanes), 0);
+    for (int l = 0; l < cfg_.pipeLanes; ++l) laneFree[static_cast<std::size_t>(l)] = lock_.freeSlots(l);
+    int bypassFree = cfg_.dozeBypass ? std::max(0, cfg_.bypassFifo - bypass_.size()) : 0;
+    bool wokeAny = false;
+    for (auto it = lockWaiters_.begin(); it != lockWaiters_.end();) {
+        const std::uint64_t id = *it;
+        const CocReqPtr r = schd_.at(id).req;
+        const int lane = lanes_.laneOf(r->addr);
+        if (laneFree[static_cast<std::size_t>(lane)] > 0) {
+            laneFree[static_cast<std::size_t>(lane)]--;
+            it = lockWaiters_.erase(it);
+            schd_.wake(id, c + 1);
+            ctr_.reschedules++;
+            wokeAny = true;
+        } else if (bypassFree > 0) {
+            const LockTable::Lookup lk = lock_.lookup(*r);
+            if (lk.hit == LockTable::Hit::Miss) {
+                bypassFree--;
+                it = lockWaiters_.erase(it);
+                schd_.erase(id);
+                ctr_.bypassLockFull++;
+                toBypass(r, c + 1);
+            } else {
+                it = lockWaiters_.erase(it);
+                schd_.wake(id, c + 1);
+                ctr_.reschedules++;
+                wokeAny = true;
+            }
+        } else {
+            ++it;
+        }
+    }
+    if (wokeAny) wake(c + 1);
 }
 
 void CoalesceBuffer::retire(std::uint64_t downId, Tick now) {

@@ -67,6 +67,7 @@ MultiRingFabric::MultiRingFabric(std::shared_ptr<const MultiDieTopology> topo, M
                 }
                 for (LinkGateway *gw : groupGws) gw->addMember(b);
             }
+            de->addXbarGroup(groupBridges, groupGws);
         }
         // Fallback: strip any D2D port that still has no SLLC gateway (e.g. an entire
         // V-ring group with zero SLLC links).

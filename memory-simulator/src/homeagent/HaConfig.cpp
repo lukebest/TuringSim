@@ -191,7 +191,7 @@ HaConfig HaConfig::from(const MemParams &p) {
     c.proxyL2Cache = p.flag("p_proxy_l2_cache_en", c.proxyL2Cache);
     c.dirGlobalSets = p.flag("p_dir_global_set_en", c.dirGlobalSets);
     c.dirSetMode = nonNegativeInt(p, "p_dir_set_mode", c.dirSetMode);
-    if (c.dirSetMode > 5) throw std::runtime_error("ha param 'p_dir_set_mode' must be in 0..5");
+    if (c.dirSetMode > 7) throw std::runtime_error("ha param 'p_dir_set_mode' must be in 0..7");
     c.dirSetMsbBit = nonNegativeInt(p, "p_dir_set_msb_bit", c.dirSetMsbBit);
     if (c.dirSetMsbBit > 63) throw std::runtime_error("ha param 'p_dir_set_msb_bit' must be in 0..63");
     c.d2dRespCompAck = p.flag("p_d2d_resp_comp_ack", c.d2dRespCompAck);

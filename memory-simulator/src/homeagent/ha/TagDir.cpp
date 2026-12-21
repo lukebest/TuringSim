@@ -1,5 +1,6 @@
 #include "memsim/homeagent/ha/TagDir.h"
 #include "memsim/api/Interleave.h"
+#include <algorithm>
 #include <stdexcept>
 
 namespace memsim {
@@ -22,12 +23,12 @@ TagDir::TagDir(int l2Count, int sets, int ways, int, int deintlvWays, int intlvL
       globalSets_(globalSets), intlv_(intlv), setMode_(setMode), setMsbBit_(setMsbBit), dmcCount_(dmcCount),
       w_(static_cast<std::size_t>(globalSets ? 1 : l2Count) * static_cast<std::size_t>(sets) *
          static_cast<std::size_t>(ways)) {
-    if (setMode_ < 0 || setMode_ > 5)
-        throw std::invalid_argument("TagDir set mode must be in 0..5");
+    if (setMode_ < 0 || setMode_ > 7)
+        throw std::invalid_argument("TagDir set mode must be in 0..7");
     if (setMsbBit_ < 0 || setMsbBit_ > 63)
         throw std::invalid_argument("TagDir set MSB bit must be in 0..63");
-    if ((setMode_ == 2 || setMode_ == 3) && (intlv_ == nullptr || deintlv_ <= 0))
-        throw std::invalid_argument("TagDir modes 2/3 require an interleaver and positive deinterleave ways");
+    if ((setMode_ == 2 || setMode_ == 3 || setMode_ == 6) && (intlv_ == nullptr || deintlv_ <= 0))
+        throw std::invalid_argument("TagDir modes 2/3/6 require an interleaver and positive deinterleave ways");
     if (dmcCount_ < 1) throw std::invalid_argument("TagDir DMC count must be positive");
 }
 
@@ -46,6 +47,15 @@ std::size_t TagDir::setBase(std::uint64_t line) const {
             x = (lin & 0x1ffULL) | ((lin >> 10) << 9);
         } else if (setMode_ == 5) {
             x = (lin & ~(1ULL << 9)) | (((lin >> setMsbBit_) & 1ULL) << 9);
+        } else if (setMode_ == 6) {
+            x = deinterleaveAddr(lin, std::max<std::uint64_t>(1, static_cast<std::uint64_t>(deintlv_) / 2),
+                                 intlvLog_);
+        } else if (setMode_ == 7) {
+            const int b0 = setMsbBit_;
+            const int b1 = (b0 + 1 < 64) ? (b0 + 1) : b0;
+            const std::uint64_t repl = (((lin >> b0) & 1ULL) << 9) | (((lin >> b1) & 1ULL) << 10);
+            const std::uint64_t t = (lin & ~(3ULL << 9)) | repl;
+            x = (t & 0x7ffULL) | ((t >> 12) << 11);
         }
         const std::uint64_t p = x >> lineLog_;
         std::uint64_t localSet = 0;

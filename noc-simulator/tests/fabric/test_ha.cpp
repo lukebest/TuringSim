@@ -535,6 +535,15 @@ std::uint64_t expectedTagDirBucket(int mode, int msbBit, int dmcCount, std::uint
         x = (lin & 0x1ffULL) | ((lin >> 10) << 9);
     } else if (mode == 5) {
         x = (lin & ~(1ULL << 9)) | (((lin >> msbBit) & 1ULL) << 9);
+    } else if (mode == 6) {
+        x = memsim::deinterleaveAddr(lin, std::max<std::uint64_t>(1, static_cast<std::uint64_t>(intlv->hhaNum()) / 2),
+                                     intlvLog);
+    } else if (mode == 7) {
+        const int b0 = msbBit;
+        const int b1 = (b0 + 1 < 64) ? (b0 + 1) : b0;
+        const std::uint64_t repl = (((lin >> b0) & 1ULL) << 9) | (((lin >> b1) & 1ULL) << 10);
+        const std::uint64_t t = (lin & ~(3ULL << 9)) | repl;
+        x = (t & 0x7ffULL) | ((t >> 12) << 11);
     }
     const std::uint64_t p = x >> lineLog;
     std::uint64_t localSet = 0;
@@ -577,11 +586,12 @@ TEST(ha_tagdir_set_modes) {
         CHECK_EQ(v.line, std::uint64_t(0));
         CHECK(t.contains(same));
     };
-    for (int mode = 0; mode <= 5; ++mode) verifyMode(mode, 37, true);
+    for (int mode = 0; mode <= 7; ++mode) verifyMode(mode, 37, true);
     verifyMode(1, 37, false);
     verifyMode(4, 37, false);
     verifyMode(5, 21, false);
     verifyMode(5, 37, false);
+    verifyMode(7, 37, false);
     bool msbDiffers = false;
     for (std::uint64_t line = 0; line < 200000 && !msbDiffers; ++line) {
         msbDiffers = expectedTagDirBucket(5, 21, 2, line, &intlv) !=
@@ -591,6 +601,7 @@ TEST(ha_tagdir_set_modes) {
     CHECK_THROWS(memsim::ha::TagDir(1, 512, 1, 4, 0, 9, 8, true, nullptr, 2, 37, 2));
     CHECK_THROWS(memsim::ha::TagDir(1, 512, 1, 4, 0, 9, 8, true, nullptr, 3, 37, 2));
     CHECK_THROWS(memsim::ha::TagDir(1, 512, 1, 4, 0, 9, 8, true, nullptr, 6, 37, 2));
+    CHECK_THROWS(memsim::ha::TagDir(1, 512, 1, 4, 0, 9, 8, true, nullptr, 8, 37, 2));
     CHECK_THROWS(memsim::ha::TagDir(1, 512, 1, 4, 0, 9, 8, true, nullptr, -1, 37, 2));
     CHECK_THROWS(memsim::ha::TagDir(1, 512, 1, 4, 0, 9, 8, true, nullptr, 5, 64, 2));
 }
@@ -602,9 +613,19 @@ TEST(ha_config_dir_set_mode_validation) {
     const HaConfig m = HaConfig::from(MemParams::parse("p_dir_set_mode=5 p_dir_set_msb_bit=21"));
     CHECK_EQ(m.dirSetMode, 5);
     CHECK_EQ(m.dirSetMsbBit, 21);
-    CHECK_THROWS(HaConfig::from(MemParams::parse("p_dir_set_mode=6")));
+    CHECK_EQ(HaConfig::from(MemParams::parse("p_dir_set_mode=6")).dirSetMode, 6);
+    CHECK_EQ(HaConfig::from(MemParams::parse("p_dir_set_mode=7")).dirSetMode, 7);
+    CHECK_THROWS(HaConfig::from(MemParams::parse("p_dir_set_mode=8")));
     CHECK_THROWS(HaConfig::from(MemParams::parse("p_dir_set_mode=-1")));
     CHECK_THROWS(HaConfig::from(MemParams::parse("p_dir_set_msb_bit=64")));
+}
+
+TEST(core_protocol_pg_vring_boost_parse) {
+    CHECK_EQ(CoreWorkloadSpec::parse("stim=a.csv pgVringBoost=0").str("pgVringBoost", ""), "0");
+    CHECK_EQ(CoreWorkloadSpec::parse("stim=a.csv pgVringBoost=1").str("pgVringBoost", ""), "1");
+    CHECK_EQ(CoreWorkloadSpec::parse("stim=a.csv pgVringBoost=false").str("pgVringBoost", ""), "false");
+    CHECK_EQ(CoreWorkloadSpec::parse("stim=a.csv pgVringBoost=true").str("pgVringBoost", ""), "true");
+    CHECK_THROWS(CoreWorkloadSpec::parse("stim=a.csv pgVringBoost=2"));
 }
 
 TEST(ha_tagdir_invalidate) {

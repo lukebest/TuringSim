@@ -27,7 +27,7 @@ namespace {
 const std::vector<std::string> kKeys = {"workload", "stim",     "corecfg", "cores",  "mem",     "memNs",  "maxNs",  "mechanisms",
                                         "gateway",  "detail",  "percore", "coc",    "coccfg", "percoc", "hacfg",
                                         "perha",    "l2cfg",   "hbmcfg",  "intlv",  "dawcfg", "dfw",    "bwSampleNs",
-                                        "haExclude", "haProxy", "trace",  "traceDir", "traceWindowNs", "waveStartNs",
+                                        "haExclude", "haProxy", "pgVringBoost", "trace",  "traceDir", "traceWindowNs", "waveStartNs",
                                         "stimBypassBiu", "stimIncludeSys", "calibTrace"};
 const std::string kCorePrefix = "core.";
 const std::string kCocPrefix = "coc.";
@@ -60,6 +60,11 @@ CoreWorkloadSpec CoreWorkloadSpec::parse(const std::string &text) {
     if (calTr != "on" && calTr != "off") throw std::runtime_error("CoreProtocol: calibTrace must be on or off");
     const std::string haProxy = s.str("haProxy", "auto");
     if (haProxy != "auto" && haProxy != "off") throw std::runtime_error("CoreProtocol: haProxy must be auto or off");
+    if (s.kv.count("pgVringBoost")) {
+        const std::string pb = s.str("pgVringBoost", "");
+        if (pb != "0" && pb != "1" && pb != "true" && pb != "false")
+            throw std::runtime_error("CoreProtocol: pgVringBoost must be 0, 1, true or false");
+    }
     const std::string dfw = s.str("dfw", "off");
     if (dfw != "on" && dfw != "off") throw std::runtime_error("CoreProtocol: dfw must be on or off");
     if (!s.dfwEnabled())
@@ -219,6 +224,7 @@ std::string CoreWorkloadSpec::tag() const {
     for (const auto &e : kv)
         if (e.first.compare(0, kDawPrefix.size(), kDawPrefix) == 0) os << "_daw-" << e.first.substr(kDawPrefix.size()) << e.second;
     if (kv.count("mechanisms")) os << "_mech-" << str("mechanisms", "");
+    if (kv.count("pgVringBoost")) os << "_pgboost" << str("pgVringBoost", "");
     for (const auto &e : kv)
         if (e.first.compare(0, kCorePrefix.size(), kCorePrefix) == 0)
             os << "_" << e.first.substr(kCorePrefix.size()) << e.second;
@@ -918,6 +924,10 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
 void runMultiRingCoreExperiment(const std::string &systemPath, const CoreWorkloadSpec &spec, int repeat,
                                 const std::string &resultsDir) {
     auto topo = ring::MultiDieTopology::load(systemPath);
+    if (spec.kv.count("pgVringBoost")) {
+        const std::string pb = spec.str("pgVringBoost", "");
+        topo->detour.pgVringBoost = (pb == "1" || pb == "true");
+    }
     ring::Mechanisms mech;
     mech.apply(topo->mechanisms);
     if (spec.kv.count("mechanisms")) mech.apply(spec.str("mechanisms", ""));

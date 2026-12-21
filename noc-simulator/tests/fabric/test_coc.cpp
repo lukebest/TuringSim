@@ -427,6 +427,55 @@ TEST(coc_buffer_lock_table_full) {
     CHECK(!n.host.issues[2].first->bypass);
 }
 
+TEST(coc_buffer_lock_waiters_no_starvation) {
+    CHECK(CocConfig{}.dozeDirectBypass);
+    CHECK(!CocConfig::from(MemParams::parse("p_doze_direct_bypass=0")).dozeDirectBypass);
+
+    CocConfig c;
+    c.lockTable = 2;
+    c.scheduleBuffer = 4;
+    c.bypassFifo = 2;
+    c.dozeBypass = true;
+    c.dozeDirectBypass = true;
+    c.rdReqLimit = false;
+    c.pipeLanes = 1;
+    Bench b(c);
+
+    // Fill the lock table with 2 unretired requests.
+    b.pushAt(0, CocKind::Read, 0x10000, 256);
+    b.pushAt(0, CocKind::Read, 0x11000, 256);
+    b.run(10);
+    CHECK_EQ(b.host.issues.size(), std::size_t(2));
+
+    // Close host issue so bypass fills and 4 subsequent requests park in lockWaiters_, filling schd_.
+    b.host.open = false;
+    b.pushAt(10, CocKind::Read, 0x12000, 256);
+    b.pushAt(10, CocKind::Read, 0x13000, 256);
+    const std::uint64_t parkedAddrs[] = {0x14000, 0x15000, 0x16000, 0x17000};
+    for (std::uint64_t addr : parkedAddrs) b.pushAt(10, CocKind::Read, addr, 256);
+    b.run(25);
+    CHECK_EQ(b.ctr.lockFullCancels, 4);
+
+    // Re-open host and stream 100 new requests (1/cycle) while keeping the lock entries unretired.
+    b.k.scheduleAt(25 * b.P, [&] { b.host.open = true; });
+    for (int i = 0; i < 100; ++i) b.pushAt(26 + i, CocKind::Read, 0x20000ULL + 0x1000ULL * i, 256);
+    b.run(250);
+
+    CHECK_EQ(b.host.issues.size(), std::size_t(106));
+    for (std::uint64_t addr : parkedAddrs) {
+        bool found = false;
+        for (const auto &is : b.host.issues) {
+            if (is.first->addr == addr) {
+                found = true;
+                CHECK(b.cycleOf(is.second) <= 45);
+                break;
+            }
+        }
+        CHECK(found);
+    }
+    CHECK(b.ctr.reschedules <= 8);
+}
+
 TEST(coc_buffer_per_pipe_lock_table) {
     CocConfig c;
     c.lockTable = 2; // 2 entries per local pipe x 4 pipes = 8 total
