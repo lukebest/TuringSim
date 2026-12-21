@@ -447,18 +447,20 @@ TEST(coc_buffer_lock_waiters_no_starvation) {
     b.run(10);
     CHECK_EQ(b.host.issues.size(), std::size_t(2));
 
-    // Close host issue so bypass fills and 4 subsequent requests park in lockWaiters_, filling schd_.
+    // Close host issue and fill bypassFifo=2 first (pipeLanes=1, rxReqLat=1, kStages=4 -> full at cycle 16).
     b.host.open = false;
     b.pushAt(10, CocKind::Read, 0x12000, 256);
     b.pushAt(10, CocKind::Read, 0x13000, 256);
+    b.run(16);
     const std::uint64_t parkedAddrs[] = {0x14000, 0x15000, 0x16000, 0x17000};
-    for (std::uint64_t addr : parkedAddrs) b.pushAt(10, CocKind::Read, addr, 256);
+    for (std::uint64_t addr : parkedAddrs) b.pushAt(16, CocKind::Read, addr, 256);
     b.run(25);
     CHECK_EQ(b.ctr.lockFullCancels, 4);
 
-    // Re-open host and stream 100 new requests (1/cycle) while keeping the lock entries unretired.
+    // Re-open host at cycle 25 and stream 100 new requests starting at cycle 27 (after bypass drains 1 slot)
+    // while keeping the lock entries unretired.
     b.k.scheduleAt(25 * b.P, [&] { b.host.open = true; });
-    for (int i = 0; i < 100; ++i) b.pushAt(26 + i, CocKind::Read, 0x20000ULL + 0x1000ULL * i, 256);
+    for (int i = 0; i < 100; ++i) b.pushAt(27 + i, CocKind::Read, 0x20000ULL + 0x1000ULL * i, 256);
     b.run(250);
 
     CHECK_EQ(b.host.issues.size(), std::size_t(106));
