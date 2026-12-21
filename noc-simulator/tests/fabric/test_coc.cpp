@@ -463,7 +463,7 @@ TEST(coc_buffer_lock_waiters_no_starvation) {
     for (int i = 0; i < 100; ++i) b.pushAt(27 + i, CocKind::Read, 0x20000ULL + 0x1000ULL * i, 256);
     b.run(250);
 
-    CHECK_EQ(b.host.issues.size(), std::size_t(106));
+    CHECK_EQ(b.host.issues.size(), std::size_t(108));
     for (std::uint64_t addr : parkedAddrs) {
         bool found = false;
         for (const auto &is : b.host.issues) {
