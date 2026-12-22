@@ -428,8 +428,9 @@ TEST(coc_buffer_lock_table_full) {
 }
 
 TEST(coc_buffer_lock_waiters_no_starvation) {
-    CHECK(CocConfig{}.dozeDirectBypass);
+    CHECK(!CocConfig{}.dozeDirectBypass);
     CHECK(!CocConfig::from(MemParams::parse("p_doze_direct_bypass=0")).dozeDirectBypass);
+    CHECK(CocConfig::from(MemParams::parse("p_doze_direct_bypass=1")).dozeDirectBypass);
 
     CocConfig c;
     c.lockTable = 2;

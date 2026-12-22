@@ -28,7 +28,7 @@ struct CocConfig {
     int datFlitsPerCycle = 2;          // p_dat_flit_throughput (per direction)
     int schdBufFullPolicy = 0;         // p_schdbuf_full_policy: 0 bypass, 1 back-pressure the ring
     bool dozeBypass = true;            // p_doze_req_bypass_en: lock table full -> bypass FIFO
-    bool dozeDirectBypass = true;      // p_doze_direct_bypass: promote lockWaiters_ directly into bypass FIFO on slot free
+    bool dozeDirectBypass = false;     // p_doze_direct_bypass: opt-in direct lockWaiters_ -> bypass promotion (default legacy wake)
     // Downstream read REQ limiter (accumulator decay, doc 4.3).
     bool rdReqLimit = true;            // p_coalesce_buffer_rd_txreq_limit_en
     double rdReqLimitBytesPerCycle = 62; // p_coalesce_buffer_rd_txreq_limit_bytes_per_cycle
