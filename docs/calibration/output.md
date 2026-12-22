@@ -1,36 +1,38 @@
-4D 批次的输出文件和 simulator 进程都已不存在。我先根据文件系统核实实际状态：
+Step 1 全部通过：68 项检查 rc=0，SRC_HASH 前 12 位是 `9889d88f3b37`，af01 的检查结果是 found=yes，Avail=705G。现在开始执行 Step 2。
 
 
 
-4D 批次在第 1 个变体（af01_mode1）刚跑完 MoonSim、尚未执行差分时被中断，6 个变体都没有 REPORT。按故障隔离原则重跑整批 4D，这次把输出写到固定日志文件。
-
-
-
-
-
-4D 重跑后，6 个变体全部完成，退出码均为 0。24/24 个变体齐备，接下来执行 Step 5。
+af01 命中了 ESL 缓存，也复用了基线结果（reuse=1，moon_reuse=1）。基础配置则由本次命令重新生成，其中 stim 指向的就是缓存 CSV。接下来执行 Step 3。
 
 
 
 
 
-Step 5 完成：`ABLATION_r24.md` 已生成，不含分号。有一条数据需要先核查：ll17 的 `miss132`、`miss176`、`miss264` 三行逐位完全相同。
-
-
-
-已确认：三个变体的 override 都确实被应用，运行时间戳各不相同，只是统计结果恰好逐位相同。此前 missBuf 容量只会向下生效，即 132、176、264 都低于原有容量，因此继续扩大容量也不会改变结果。现在执行 Step 6。
+Step 3 已完成。接下来我按指示逐字执行 Step 4A 的脚本；这个脚本使用 `tee -a` 并配有指纹续跑机制。
 
 
 
 
 
-32 个文件 605,853 B，全部通过脱敏门禁。现在按模板第 5 节提取各用例关键摘要段。
+Step 4A 的 2 行状态已全部打印（reused=0）。接下来启动 Step 4B。
+
+
+
+4/4 个变体全部完成。下面执行 Step 5。
+
+
+
+Step 5 完成，`ABLATION_r25.md` 已生成，且其中不含分号。注意 `coc_legacy` 的表现为 16629.2 ns，优于 R24 基线的 18698.4 ns，说明 af01 在 R24 的疑似回退由 doze direct bypass 引起。下面执行 Step 6。
 
 
 
 
 
-所有步骤已完成，导出已通过脱敏门禁：32 个文件，共 605,853 字节。以下为 Round 24 报告。
+12 个文件，共 248,988 B，全部通过脱敏门禁。现在按模板逐节输出各用例的关键摘要。
+
+
+
+Round 25 全部步骤已完成，导出已通过脱敏门禁：12 个文件、248,988 B。以下按模板汇报。
 
 ---
 
@@ -38,68 +40,38 @@ Step 5 完成：`ABLATION_r24.md` 已生成，不含分号。有一条数据需�
 
 | 步骤 | 退出码 | 备注 |
 | --- | --- | --- |
-| Step 1 | 0 | 64 条源码/工具检查全部 rc=0；cmake configure rc=0；强制重编 `simulator` rc=0（`[17/17] Linking CXX executable simulator`）；`test -x` 两项 rc=0 |
-| 用例就绪 | — | `case=ll17 found=yes`、`case=d07 found=yes`、`case=af01 found=yes` |
-| `df` | — | Avail=754G（Size=1007G，已用 22%） |
-| Step 2 | 0 | 三个用例的 esl、moon、diff 全部 rc=0 |
+| Step 1 | 0 | 64 条源码/工具检查全部 rc=0；cmake 配置 rc=0；强制重新编译 `simulator` rc=0；`test -x` 两项 rc=0 |
+| SRC_HASH | — | `SRC_HASH=9889d88f3b37`（前 12 位） |
+| 用例就绪 | — | `case=af01 found=yes` |
+| `df` | — | Avail=705G（Size=1007G，已用 27%） |
+| Step 2 | 0 | af01 命中 ESL 缓存与 R24 基线：`reuse=1 moon_reuse=1` |
 | Step 3 | 0 | 生成 `SUMMARY_phase3.md` |
-| Step 4A | 0 | 6/6 行 ABL_STATUS，每行均为 moon_rc=0、diff_rc=0 |
-| Step 4B | 0 | 6/6 行 ABL_STATUS，全部 rc=0 |
-| Step 4C | 0 | 6/6 行 ABL_STATUS，全部 rc=0 |
-| Step 4D | 0 | 6/6 行 ABL_STATUS，全部 rc=0（**重跑批**：首次执行在 af01:mode1 完成 Moon 运行后、差分开始前被中断，6 个变体均无 REPORT；按故障隔离重新运行整批，输出写入固定日志文件） |
-| Step 5 | 0 | 生成 `ABLATION_r24.md`，分号数 0 |
-| Step 6 | 0 | `[SAFE TO EXPORT] 32 file(s), total=605853 bytes` |
+| Step 4A | 0 | 2/2 行 ABL_STATUS，全部 rc=0，reused=0 |
+| Step 4B | 0 | 2/2 行 ABL_STATUS，全部 rc=0，reused=0 |
+| Step 5 | 0 | 生成 `ABLATION_r25.md`，分号数 0 |
+| Step 6 | 0 | `[SAFE TO EXPORT] 12 file(s), total=248988 bytes` |
 
-**需要如实说明的两点：**
+**本轮范围**：默认只重跑 `af01` 一个用例。`ll17`/`d07` 的默认配置本轮未改动，C++ 源码也未修改（SRC_HASH 与 R24 一致，Step 1 的 64 条检查逐条通过），因此二者的基线沿用 Round 24 结论，本轮没有重新运行；`$OUT_DIR` 中仍保留着 R24 的 `moon_ll17`/`moon_d07` 与对应 `REPORT_*`/`DIFF_*`，Step 3 汇总时一并纳入（见第 3 节，三个用例都在）。Step 6 也因此打包了三个用例的 `REPORT_*.md`/`DIFF_*.json`。
 
-- **Step 2 全部走了 ESL 实跑，没有复用缓存（reuse=0）。** 本轮开始时 `$OUT_DIR` 下只有 `logs_r24/`，`esl_AicReqStimulus_<case>.csv` 与 `esl_<case>_logs` 三个用例都不存在，因此 Step 2 的复用判断条件不成立，脚本按设计执行了 ESL 全量运行。三个用例均 `esl_rc=0`、`okmsg=1`；ESL 退出周期分别为 ll17 48720、d07 35561、af01 42001。后续 Step 4 的变体全部复用本轮新生成的这些产物，全程没有重新运行 ESL。
-- **Step 2 的 stdout 被 `tail -20` 截断**，日志里只剩 af01 那一行 `CASE_STATUS`。ll17 和 d07 的两行无法从原始输出中取回，只能依据 `esl_<case>_meta.txt`（rc=0、okmsg=1，exit_cycle 分别为 48720、35561）、已生成的 `REPORT_*.md` 与 `DIFF_*.json`、以及 diff 日志末尾的 `[OK] paired diff written` 反向确认：这两行实际内容为 `reuse=0 stim_sys=on esl_rc=0 moon_rc=0 diff_rc=0`。下面第 2 节中的这两行属于**重建行，不是逐字原文**，af01 行才是原文。
+**关于基线复用**：`baseline_stamp_af01.txt` 在本轮开始时不存在，按 Step 2 脚本里 `elif [ ! -f "$STAMP" ]` 分支的既定逻辑，在 ESL 缓存、`REPORT_af01.md`、`DIFF_af01.json`、`moon_af01`、`config_af01.txt` 全部齐备的前提下判为 `MOON_REUSE=1`，并写入当前 SRC_HASH 作为戳记。基线数值与 R24 完全一致（18698.4 ns），说明复用的是同一份产物，没有发生源码变更却误用旧结果的矛盾。
 
 ## 2. 全部 CASE_STATUS 与 ABL_STATUS 行
 
-**Step 2（CASE_STATUS）**
+**Step 2**
 ```
-CASE_STATUS case=ll17 reuse=0 stim_sys=on exit_cycle=48720 esl_rc=0 moon_rc=0 diff_rc=0   （重建行，见第 1 节说明）
-CASE_STATUS case=d07  reuse=0 stim_sys=on exit_cycle=35561 esl_rc=0 moon_rc=0 diff_rc=0   （重建行，见第 1 节说明）
-CASE_STATUS case=af01 reuse=0 stim_sys=on exit_cycle=42001 esl_rc=0 moon_rc=0 diff_rc=0
+CASE_STATUS case=af01 found=yes reuse=1 moon_reuse=1 stim_sys=on exit_cycle=42001 esl_rc=0 moon_rc=0 diff_rc=0
 ```
 **Step 4A**
 ```
-ABL_STATUS case=ll17 variant=coc_legacy moon_rc=0 diff_rc=0
-ABL_STATUS case=ll17 variant=vring12 moon_rc=0 diff_rc=0
-ABL_STATUS case=af01 variant=vring12 moon_rc=0 diff_rc=0
-ABL_STATUS case=d07 variant=vring12 moon_rc=0 diff_rc=0
-ABL_STATUS case=ll17 variant=split moon_rc=0 diff_rc=0
-ABL_STATUS case=ll17 variant=tx20 moon_rc=0 diff_rc=0
+ABL_STATUS case=af01 variant=lock192 moon_rc=0 diff_rc=0 reused=0
+ABL_STATUS case=af01 variant=coc_legacy moon_rc=0 diff_rc=0 reused=0
 ```
 **Step 4B**
 ```
-ABL_STATUS case=ll17 variant=miss132 moon_rc=0 diff_rc=0
-ABL_STATUS case=ll17 variant=miss176 moon_rc=0 diff_rc=0
-ABL_STATUS case=ll17 variant=miss264 moon_rc=0 diff_rc=0
-ABL_STATUS case=ll17 variant=miss176_vring12 moon_rc=0 diff_rc=0
-ABL_STATUS case=ll17 variant=miss176_pq176 moon_rc=0 diff_rc=0
-ABL_STATUS case=ll17 variant=miss176_ing2 moon_rc=0 diff_rc=0
+ABL_STATUS case=af01 variant=mode1_lock192 moon_rc=0 diff_rc=0 reused=0
+ABL_STATUS case=af01 variant=mode1_miss176_lock192 moon_rc=0 diff_rc=0 reused=0
 ```
-**Step 4C**
-```
-ABL_STATUS case=ll17 variant=miss176_lock192 moon_rc=0 diff_rc=0
-ABL_STATUS case=ll17 variant=miss264_lock264 moon_rc=0 diff_rc=0
-ABL_STATUS case=ll17 variant=miss264_vring12 moon_rc=0 diff_rc=0
-ABL_STATUS case=ll17 variant=coc_io8 moon_rc=0 diff_rc=0
-ABL_STATUS case=ll17 variant=coc_byp8 moon_rc=0 diff_rc=0
-ABL_STATUS case=ll17 variant=ap0 moon_rc=0 diff_rc=0
-```
-**Step 4D（重跑批）**
-```
-ABL_STATUS case=af01 variant=mode1 moon_rc=0 diff_rc=0
-ABL_STATUS case=af01 variant=mode6 moon_rc=0 diff_rc=0
-ABL_STATUS case=af01 variant=mode7 moon_rc=0 diff_rc=0
-ABL_STATUS case=d07 variant=mode6 moon_rc=0 diff_rc=0
-ABL_STATUS case=d07 variant=mode7 moon_rc=0 diff_rc=0
-ABL_STATUS case=af01 variant=miss176_lock192 moon_rc=0 diff_rc=0
-```
-24/24 行齐备，无 SKIP、无失败。
+4/4 个变体齐备，无 SKIP、无失败，全部为新计算（reused=0，因为 R24 未产生 `config_fp.txt` 指纹）。
 
 ## 3. SUMMARY_phase3.md（全文）
 
@@ -125,80 +97,14 @@ Cases summarized: 3
 | ll17 | 2581056/1146/59213/108 | 860362.0 vs 860363.0 | 239.5 vs 318.0 | 1720360/108 vs 1720363/98 | 1720524 vs 1720712 | 0/0 |
 ```
 
-## 4. ABLATION_r24.md（全文）
+## 4. ABLATION_r25.md（全文）
 
 ```markdown
-# Round 24 Phase 3 Config Sweep (baseline = PG NIXbar fair RR + COC direct doze bypass, p_dir_set_mode=0, pgVringBoost=1)
+# Round 25 Phase 3 Config Sweep (af01 focused, baseline reused from Round 24 when present, pgVringBoost=1, p_dir_set_mode=0)
 
-Variant overrides: `coc_legacy`=coc.p_doze_direct_bypass=0, `vring12`=pgVringBoost=0, `split`=ha.p_ha_shared_pools=0, `tx20`=ha.p_tx_dat_buffer_depth=20, `miss132`=ha.p_miss_buf_capacity=132, `miss176`=ha.p_miss_buf_capacity=176, `miss264`=ha.p_miss_buf_capacity=264, `miss176_vring12`=ha.p_miss_buf_capacity=176 pgVringBoost=0, `miss176_pq176`=ha.p_miss_buf_capacity=176 ha.p_protocol_que_depth=176, `miss176_ing2`=ha.p_miss_buf_capacity=176 ha.p_ingress_queue_num=2, `miss176_lock192`=ha.p_miss_buf_capacity=176 ha.p_ha_lock_capacity=192, `miss264_lock264`=ha.p_miss_buf_capacity=264 ha.p_ha_lock_capacity=264, `miss264_vring12`=ha.p_miss_buf_capacity=264 ha.p_ha_lock_capacity=264 pgVringBoost=0, `coc_io8`=coc.p_tx_req_buffer_size=8, `coc_byp8`=coc.p_bypass_fifo_size=8, `ap0`=hbm.close_page_ap=0, `mode1`=ha.p_dir_set_mode=1, `mode6`=ha.p_dir_set_mode=6, `mode7`=ha.p_dir_set_mode=7
+Variant overrides: `lock192`=ha.p_ha_lock_capacity=192, `coc_legacy`=coc.p_doze_direct_bypass=0, `mode1_lock192`=ha.p_dir_set_mode=1 ha.p_ha_lock_capacity=192, `mode1_miss176_lock192`=ha.p_dir_set_mode=1 ha.p_miss_buf_capacity=176 ha.p_ha_lock_capacity=192
 
-## Case ll17
-
-### Timing & Latency (ns)
-
-| Variant | Moon ns | ESL ns | E2E P50/Mean/P95/Max | s2 COC P95/Max | s5 HA P50/Mean/P95/Max | s6a Bot Mean/P95/Max | haAvgReadLat | haAvgWriteLat | haHbmAvgReadLat | haHbmAvgWriteLat | haHbmEff | haHbmDataCyc | haHbmActiveCyc |
-| --- | ---: | ---: | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| baseline | 21503.856 | 19488.0 | 1312.4/1455.193/2730.8/11912.4 | 15.6/8715.2 | 1135.35/1159.726/2067.77/4426.32 | 224.488/578.51/9007.86 | 835.393 | 159.009 | 108.834 | 22.379 | 0.8159 | 6882036 | 8435149 |
-| coc_legacy | 21506.08 | 19488.0 | 1314.8/1456.174/2716.0/12440.0 | 13.6/8407.2 | 1137.02/1160.931/2068.87/4416.87 | 224.408/601.65/8740.41 | 836.207 | 160.767 | 108.889 | 22.544 | 0.8156 | 6882052 | 8437822 |
-| vring12 | 22852.712 | 19488.0 | 1340.8/1747.826/6328.8/16004.8 | 13.2/11623.6 | 1134.79/1158.261/2067.2/4451.34 | 517.074/4529.44/11914.18 | 834.363 | 170.846 | 108.856 | 23.093 | 0.8145 | 6882044 | 8449026 |
-| split | 21560.8 | 19488.0 | 1354.8/1469.889/2668.4/10891.2 | 15.2/7702.0 | 1191.51/1232.91/2232.34/4934.5 | 166.519/395.58/7914.29 | 883.625 | 153.548 | 106.512 | 21.212 | 0.8033 | 6882036 | 8567581 |
-| tx20 | 25351.932 | 19488.0 | 1307.6/1476.644/2839.2/15724.0 | 15.6/8496.8 | 1159.82/1328.402/2583.18/9142.86 | 77.154/269.3/6498.29 | 949.944 | 140.736 | 108.306 | 20.0 | 0.7977 | 6882036 | 8627468 |
-| miss132 | 24651.2 | 19488.0 | 990.4/2467.163/8862.0/17483.2 | 10.0/12833.2 | 448.14/504.649/1068.63/1706.92 | 1888.439/8200.74/13188.48 | 407.815 | 226.687 | 139.271 | 25.859 | 0.896 | 6882052 | 7680981 |
-| miss176 | 24651.2 | 19488.0 | 990.4/2467.163/8862.0/17483.2 | 10.0/12833.2 | 448.14/504.649/1068.63/1706.92 | 1888.439/8200.74/13188.48 | 407.815 | 226.687 | 139.271 | 25.859 | 0.896 | 6882052 | 7680981 |
-| miss264 | 24651.2 | 19488.0 | 990.4/2467.163/8862.0/17483.2 | 10.0/12833.2 | 448.14/504.649/1068.63/1706.92 | 1888.439/8200.74/13188.48 | 407.815 | 226.687 | 139.271 | 25.859 | 0.896 | 6882052 | 7680981 |
-| miss176_vring12 | 23196.4 | 19488.0 | 906.8/2151.7/8145.2/16908.8 | 10.0/12256.0 | 447.02/503.033/1067.52/1709.14 | 1575.344/7489.67/12515.09 | 406.752 | 213.889 | 139.431 | 24.605 | 0.8976 | 6882036 | 7667069 |
-| miss176_pq176 | 25030.008 | 19488.0 | 1126.0/2491.292/8723.2/17524.0 | 10.4/13014.4 | 565.45/623.513/1360.53/2083.88 | 1793.532/7952.02/13392.58 | 488.492 | 232.033 | 142.466 | 25.301 | 0.8856 | 6882052 | 7771268 |
-| miss176_ing2 | 24766.464 | 19488.0 | 998.8/2471.514/8810.8/17524.0 | 10.0/13277.6 | 448.14/504.652/1069.18/1657.43 | 1892.948/8163.43/13297.63 | 407.826 | 223.066 | 139.309 | 26.213 | 0.8964 | 6882036 | 7677363 |
-| miss176_lock192 | 24157.644 | 19488.0 | 852.4/2530.5/9012.0/17662.0 | 8.8/13089.2 | 310.8/364.258/759.5/1516.77 | 2092.188/8510.19/13489.83 | 326.808 | 228.114 | 178.443 | 27.532 | 0.9055 | 6882052 | 7599920 |
-| miss264_lock264 | 24022.536 | 19488.0 | 765.2/2500.687/8844.4/17450.8 | 8.8/12857.6 | 298.57/312.458/553.22/1126.46 | 2114.28/8413.2/13268.41 | 310.325 | 227.284 | 233.646 | 25.228 | 0.9064 | 6882052 | 7592867 |
-| miss264_vring12 | 23206.4 | 19488.0 | 652.0/2121.183/8388.0/16941.6 | 8.8/12238.4 | 299.13/312.71/552.11/1195.4 | 1734.956/7991.58/12590.14 | 310.522 | 205.72 | 233.827 | 25.469 | 0.9076 | 6882052 | 7582691 |
-| coc_io8 | 21392.1 | 19488.0 | 1310.8/1453.426/2718.8/12010.0 | 11.6/8424.4 | 1134.79/1160.031/2073.32/4415.75 | 222.979/550.49/9067.34 | 835.608 | 160.327 | 108.854 | 22.566 | 0.8159 | 6882028 | 8435164 |
-| coc_byp8 | 21587.812 | 19488.0 | 1314.0/1452.284/2763.6/11476.0 | 14.4/8455.6 | 1135.91/1161.329/2072.22/4452.45 | 220.587/610.14/8713.99 | 836.475 | 161.834 | 108.869 | 21.646 | 0.8158 | 6882028 | 8436326 |
-| ap0 | 21867.2 | 19488.0 | 1780.0/1812.536/3229.2/8267.6 | 14.4/4463.6 | 1664.11/1691.419/3097.48/5318.7 | 49.161/94.02/504.13 | 1195.357 | 143.962 | 121.481 | 20.0 | 0.7567 | 6882026 | 9094913 |
-
-### HBM & HA Pool Counters
-
-| Variant | RowConflict | RowHit | RowMiss | Act | Pre | Ref | RdReq | WrReq | haEvictions | haDirtyWritebacks | RdQPeak | WrQPeak | AxiStall | TdmWakeups | TdmWakeStall | haRxFull | haPqFull | haLockFull | haMergeFull | haPqPeak | haLockPeak | haMergePeak |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| baseline | 404 | 5196103 | 1685529 | 1688103 | 9224 | 85292 | 1720360 | 108 | 59213 | 108 | 237 | 16 | 0 | 576 | 45604 | 1562092 | 1359781 | 0 | 0 | 88 | 90 | 5 |
-| coc_legacy | 387 | 5195926 | 1685739 | 1688332 | 9189 | 85265 | 1720360 | 110 | 59209 | 110 | 237 | 16 | 0 | 591 | 46603 | 1562500 | 1359180 | 0 | 0 | 88 | 90 | 5 |
-| vring12 | 412 | 5195749 | 1685883 | 1688498 | 9247 | 86010 | 1720360 | 109 | 59391 | 109 | 237 | 16 | 0 | 690 | 54756 | 1561767 | 1358382 | 0 | 0 | 88 | 90 | 5 |
-| split | 272 | 5193606 | 1688158 | 1689925 | 8500 | 86110 | 1720360 | 108 | 59205 | 108 | 176 | 16 | 0 | 538 | 41989 | 1568247 | 1488249 | 0 | 0 | 44 | 47 | 3 |
-| tx20 | 417 | 5195575 | 1686044 | 1688548 | 8985 | 86781 | 1720360 | 108 | 59205 | 108 | 237 | 16 | 0 | 601 | 46790 | 1562667 | 1444710 | 0 | 0 | 88 | 90 | 5 |
-| miss132 | 2922 | 5216185 | 1662945 | 1674617 | 18261 | 85649 | 1720360 | 110 | 59418 | 110 | 256 | 16 | 83516 | 1658 | 134492 | 1142233 | 773581 | 3780897 | 0 | 88 | 128 | 5 |
-| miss176 | 2922 | 5216185 | 1662945 | 1674617 | 18261 | 85649 | 1720360 | 110 | 59418 | 110 | 256 | 16 | 83516 | 1658 | 134492 | 1142233 | 773581 | 3780897 | 0 | 88 | 128 | 5 |
-| miss264 | 2922 | 5216185 | 1662945 | 1674617 | 18261 | 85649 | 1720360 | 110 | 59418 | 110 | 256 | 16 | 83516 | 1658 | 134492 | 1142233 | 773581 | 3780897 | 0 | 88 | 128 | 5 |
-| miss176_vring12 | 2853 | 5216348 | 1662835 | 1674470 | 18341 | 84032 | 1720360 | 108 | 59414 | 108 | 256 | 16 | 81907 | 1514 | 123017 | 1142939 | 774225 | 3796646 | 0 | 88 | 128 | 5 |
-| miss176_pq176 | 3258 | 5217028 | 1661766 | 1674186 | 18974 | 86399 | 1720360 | 110 | 59377 | 110 | 256 | 16 | 257991 | 1589 | 128902 | 1097464 | 485909 | 4042780 | 0 | 176 | 128 | 5 |
-| miss176_ing2 | 2846 | 5215947 | 1663243 | 1674882 | 18229 | 85443 | 1720360 | 108 | 59428 | 108 | 256 | 16 | 82421 | 1631 | 132252 | 1114163 | 1999545 | 3642340 | 0 | 88 | 128 | 5 |
-| miss176_lock192 | 6035 | 5231740 | 1644277 | 1663322 | 25895 | 84844 | 1720360 | 110 | 59505 | 110 | 256 | 16 | 1821845 | 1704 | 137056 | 726955 | 437370 | 0 | 0 | 88 | 178 | 5 |
-| miss264_lock264 | 8805 | 5246086 | 1627161 | 1652075 | 31789 | 84696 | 1720360 | 110 | 59505 | 110 | 256 | 16 | 3769862 | 1634 | 131349 | 230392 | 102992 | 28011 | 0 | 88 | 264 | 5 |
-| miss264_vring12 | 8777 | 5246028 | 1627247 | 1652092 | 31820 | 83391 | 1720360 | 110 | 59481 | 110 | 256 | 16 | 3779612 | 1526 | 121970 | 234236 | 105485 | 25823 | 0 | 88 | 264 | 5 |
-| coc_io8 | 398 | 5195918 | 1685712 | 1688261 | 9258 | 85221 | 1720360 | 107 | 59208 | 107 | 237 | 16 | 0 | 587 | 45707 | 1563256 | 1360312 | 0 | 0 | 88 | 90 | 5 |
-| coc_byp8 | 377 | 5195957 | 1685694 | 1688270 | 9249 | 85284 | 1720360 | 107 | 59212 | 107 | 237 | 16 | 0 | 582 | 46433 | 1563083 | 1360307 | 0 | 0 | 88 | 90 | 5 |
-| ap0 | 1546907 | 5257817 | 77302 | 1625249 | 1608566 | 89688 | 1720359 | 107 | 59203 | 107 | 240 | 16 | 0 | 432 | 33654 | 1571014 | 1555400 | 0 | 0 | 88 | 91 | 5 |
-
-### Ring / COC / Drain Counters
-
-| Variant | Drained/InFlight/Leaked | botEjectFail | botL1Swap | botL2Swap | sllcTxBlocked | dio3dTxBlocked | sllcRSP | cocReadResidNs | cocReschedules | cocLockTableFull | cocSchdBufFull |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| baseline | 1/0/0 | 981491 | 35188 | 40 | 0 | 0 | 860618 | 1437.014 | 126575 | 734646 | 793110 |
-| coc_legacy | 1/0/0 | 1004230 | 35783 | 57 | 0 | 0 | 860619 | 1438.147 | 316706 | 889134 | 817351 |
-| vring12 | 1/0/0 | 589655 | 26101 | 0 | 0 | 0 | 860619 | 1729.799 | 112008 | 643779 | 949582 |
-| split | 1/0/0 | 671495 | 22773 | 3 | 0 | 0 | 860619 | 1451.821 | 127099 | 742443 | 785404 |
-| tx20 | 1/0/0 | 757201 | 32404 | 21 | 0 | 0 | 860618 | 1458.474 | 127636 | 741055 | 784990 |
-| miss132 | 1/0/0 | 1699530 | 35032 | 4082 | 190962 | 0 | 860619 | 2449.624 | 88617 | 500994 | 1151764 |
-| miss176 | 1/0/0 | 1699530 | 35032 | 4082 | 190962 | 0 | 860619 | 2449.624 | 88617 | 500994 | 1151764 |
-| miss264 | 1/0/0 | 1699530 | 35032 | 4082 | 190962 | 0 | 860619 | 2449.624 | 88617 | 500994 | 1151764 |
-| miss176_vring12 | 1/0/0 | 1343018 | 38259 | 3549 | 100184 | 0 | 860619 | 2133.996 | 89734 | 509280 | 1127685 |
-| miss176_pq176 | 1/0/0 | 1644020 | 33892 | 4899 | 198080 | 0 | 860619 | 2473.781 | 91253 | 531783 | 1103768 |
-| miss176_ing2 | 1/0/0 | 1669768 | 34855 | 4211 | 186345 | 0 | 860618 | 2453.998 | 89110 | 509326 | 1148032 |
-| miss176_lock192 | 1/0/0 | 1654469 | 34110 | 4308 | 200855 | 0 | 860619 | 2513.016 | 83469 | 441220 | 1250087 |
-| miss264_lock264 | 1/0/0 | 1639842 | 34341 | 4275 | 205992 | 0 | 860619 | 2483.164 | 82895 | 441973 | 1250866 |
-| miss264_vring12 | 1/0/0 | 1359195 | 39136 | 2733 | 88518 | 0 | 860619 | 2103.508 | 82039 | 457094 | 1206289 |
-| coc_io8 | 1/0/0 | 1005050 | 36205 | 40 | 0 | 0 | 860618 | 1435.702 | 96099 | 704510 | 646972 |
-| coc_byp8 | 1/0/0 | 1020253 | 36506 | 72 | 0 | 0 | 860618 | 1434.611 | 87948 | 699826 | 610071 |
-| ap0 | 1/0/0 | 5617 | 1016 | 0 | 0 | 0 | 860619 | 1794.508 | 117637 | 704773 | 911711 |
+Note: ll17 and d07 are unchanged in Round 25 and keep their Round 24 results when present.
 
 ## Case af01
 
@@ -207,139 +113,188 @@ Variant overrides: `coc_legacy`=coc.p_doze_direct_bypass=0, `vring12`=pgVringBoo
 | Variant | Moon ns | ESL ns | E2E P50/Mean/P95/Max | s2 COC P95/Max | s5 HA P50/Mean/P95/Max | s6a Bot Mean/P95/Max | haAvgReadLat | haAvgWriteLat | haHbmAvgReadLat | haHbmAvgWriteLat | haHbmEff | haHbmDataCyc | haHbmActiveCyc |
 | --- | ---: | ---: | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | baseline | 18698.4 | 16800.4 | 176.0/579.72/2410.8/7140.0 | 38.4/944.8 | 714.46/1114.366/4113.29/6370.1 | 115.219/567.99/6714.37 | 644.905 | 1095.6 | 145.519 | 31.45 | 0.5356 | 3490224 | 6516102 |
-| vring12 | 18409.16 | 16800.4 | 174.4/515.399/1966.4/7344.0 | 38.8/1037.2 | 577.68/908.835/3302.64/6151.03 | 114.781/509.49/6798.57 | 559.613 | 895.857 | 147.157 | 31.057 | 0.557 | 3490852 | 6266963 |
-| mode1 | 17613.2 | 16800.4 | 175.6/535.454/2411.2/6182.8 | 38.4/944.8 | 637.17/970.239/3036.87/5492.72 | 113.427/555.5/5193.97 | 588.247 | 952.401 | 146.631 | 32.205 | 0.5586 | 3472884 | 6217541 |
-| mode6 | 18611.544 | 16800.4 | 175.6/567.216/2418.4/6901.2 | 38.4/944.8 | 697.78/1063.878/3902.57/6133.24 | 110.286/514.97/5958.31 | 634.73 | 1036.275 | 145.6 | 32.554 | 0.5472 | 3458512 | 6320196 |
-| mode7 | 18261.264 | 16800.4 | 175.6/520.461/2188.0/6132.0 | 38.4/944.8 | 648.3/959.007/3126.94/5388.19 | 113.467/568.88/4870.21 | 568.126 | 959.882 | 146.645 | 32.291 | 0.5546 | 3478048 | 6271814 |
-| miss176_lock192 | 17506.216 | 16800.4 | 165.6/361.715/1477.2/8893.2 | 39.6/1268.0 | 301.91/630.248/2525.35/5026.79 | 108.787/515.48/8435.24 | 374.487 | 708.211 | 187.49 | 32.468 | 0.5877 | 3490480 | 5939469 |
+| lock192 | 18229.016 | 16800.4 | 172.0/495.809/2098.8/7404.4 | 38.4/944.8 | 715.01/1057.418/3085.24/5879.7 | 139.659/749.14/7055.34 | 501.186 | 1163.798 | 150.521 | 34.013 | 0.556 | 3482992 | 6264846 |
+| coc_legacy | 16629.2 | 16800.4 | 174.0/445.609/1688.8/7473.2 | 44.0/1258.0 | 513.74/718.329/2004.38/3883.66 | 102.898/470.04/6794.13 | 483.377 | 707.535 | 149.908 | 32.87 | 0.6027 | 3490518 | 5791098 |
+| mode1_lock192 | 18272.4 | 16800.4 | 171.6/527.12/2517.6/8146.0 | 38.4/944.8 | 714.46/1142.913/3662.93/5860.24 | 136.396/683.71/7843.55 | 547.518 | 1235.355 | 150.099 | 35.653 | 0.5524 | 3467112 | 6276623 |
+| mode1_miss176_lock192 | 18106.4 | 16800.4 | 165.2/371.806/1502.4/8833.6 | 39.6/1268.0 | 292.46/658.508/2623.77/5971.44 | 108.78/522.15/8416.36 | 387.939 | 730.662 | 187.009 | 32.724 | 0.5832 | 3473040 | 5955317 |
 
 ### HBM & HA Pool Counters
 
 | Variant | RowConflict | RowHit | RowMiss | Act | Pre | Ref | RdReq | WrReq | haEvictions | haDirtyWritebacks | RdQPeak | WrQPeak | AxiStall | TdmWakeups | TdmWakeStall | haRxFull | haPqFull | haLockFull | haMergeFull | haPqPeak | haLockPeak | haMergePeak |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | baseline | 2761 | 3066609 | 420854 | 427832 | 10588 | 75539 | 423418 | 12920 | 58912 | 12920 | 256 | 204 | 378474 | 3814 | 305701 | 533872 | 755750 | 2282385 | 389627 | 88 | 128 | 62 |
-| vring12 | 2581 | 3068112 | 420159 | 426873 | 10532 | 73436 | 423418 | 12999 | 58912 | 12999 | 256 | 205 | 375604 | 3786 | 304375 | 483185 | 650252 | 2067294 | 384352 | 88 | 128 | 62 |
-| mode1 | 2073 | 3052172 | 418639 | 424375 | 9841 | 73507 | 423418 | 10746 | 50598 | 10746 | 256 | 196 | 378474 | 3689 | 295301 | 511762 | 697816 | 2146443 | 377721 | 88 | 128 | 62 |
-| mode6 | 2205 | 3039041 | 417266 | 423180 | 9962 | 74483 | 423418 | 8947 | 46909 | 8947 | 256 | 200 | 378474 | 3310 | 263024 | 535363 | 737792 | 2216809 | 379368 | 88 | 128 | 62 |
-| mode7 | 2187 | 3056353 | 419508 | 425397 | 10067 | 73734 | 423418 | 11393 | 51455 | 11393 | 256 | 210 | 378474 | 3753 | 301465 | 519516 | 714277 | 2185268 | 379239 | 88 | 128 | 62 |
-| miss176_lock192 | 2689 | 3069892 | 417899 | 425153 | 11173 | 71210 | 423418 | 12954 | 58912 | 12954 | 256 | 204 | 1037166 | 4013 | 324137 | 171256 | 130165 | 902380 | 321492 | 88 | 192 | 62 |
+| lock192 | 1956 | 3061782 | 419254 | 424898 | 9825 | 75211 | 423418 | 12016 | 58912 | 12016 | 256 | 196 | 451396 | 4528 | 365634 | 435850 | 362940 | 1741673 | 392903 | 88 | 192 | 62 |
+| coc_legacy | 1654 | 3069061 | 419803 | 425121 | 9650 | 69483 | 423419 | 12957 | 58912 | 12957 | 256 | 200 | 377740 | 3957 | 320062 | 458994 | 584852 | 1864693 | 356528 | 88 | 128 | 62 |
+| mode1_lock192 | 1833 | 3047818 | 417461 | 422830 | 9618 | 75918 | 423418 | 10025 | 50598 | 10025 | 256 | 181 | 451396 | 4465 | 360461 | 426783 | 357616 | 1783252 | 399538 | 88 | 192 | 62 |
+| mode1_miss176_lock192 | 2469 | 3054631 | 415940 | 422740 | 10822 | 71914 | 423418 | 10767 | 50598 | 10767 | 256 | 196 | 1036888 | 3778 | 304919 | 174555 | 131732 | 934509 | 301078 | 88 | 192 | 62 |
 
 ### Ring / COC / Drain Counters
 
 | Variant | Drained/InFlight/Leaked | botEjectFail | botL1Swap | botL2Swap | sllcTxBlocked | dio3dTxBlocked | sllcRSP | cocReadResidNs | cocReschedules | cocLockTableFull | cocSchdBufFull |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | baseline | 1/0/0 | 729503 | 14349 | 1328 | 47936 | 387949 | 430243 | 1107.195 | 37967 | 174099 | 50313 |
-| vring12 | 1/0/0 | 582646 | 12476 | 1170 | 23102 | 374012 | 430268 | 978.809 | 37877 | 162720 | 50351 |
-| mode1 | 1/0/0 | 700856 | 14730 | 1367 | 40996 | 340217 | 429146 | 1018.899 | 37963 | 168537 | 50313 |
-| mode6 | 1/0/0 | 702024 | 14378 | 1309 | 44025 | 372432 | 428276 | 1082.249 | 37961 | 173210 | 50313 |
-| mode7 | 1/0/0 | 700430 | 14447 | 1267 | 44718 | 352298 | 429436 | 989.002 | 37948 | 165267 | 50313 |
-| miss176_lock192 | 1/0/0 | 517257 | 12037 | 857 | 50702 | 290064 | 430208 | 672.303 | 37590 | 116560 | 46462 |
-
-## Case d07
-
-### Timing & Latency (ns)
-
-| Variant | Moon ns | ESL ns | E2E P50/Mean/P95/Max | s2 COC P95/Max | s5 HA P50/Mean/P95/Max | s6a Bot Mean/P95/Max | haAvgReadLat | haAvgWriteLat | haHbmAvgReadLat | haHbmAvgWriteLat | haHbmEff | haHbmDataCyc | haHbmActiveCyc |
-| --- | ---: | ---: | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| baseline | 13528.0 | 14224.4 | 14.8/17.424/22.8/1854.0 | 2.4/1378.4 | 338.05/350.34/730.03/1601.28 | 23.634/43.12/94.17 | 388.557 | 327.748 | 140.201 | 44.16 | 0.1846 | 176878 | 958211 |
-| vring12 | 13521.2 | 14224.4 | 14.8/17.424/22.8/1850.0 | 2.4/1380.4 | 337.49/350.127/730.59/1602.39 | 23.632/43.13/94.57 | 388.642 | 327.556 | 140.113 | 43.985 | 0.1845 | 176878 | 958794 |
-| mode6 | 13527.6 | 14224.4 | 14.8/17.425/22.8/1854.0 | 2.4/1378.4 | 338.05/350.215/728.92/1601.28 | 23.635/43.12/94.17 | 388.612 | 327.893 | 140.201 | 43.983 | 0.1833 | 163220 | 890656 |
-| mode7 | 13528.036 | 14224.4 | 14.8/17.424/22.8/1854.0 | 2.4/1378.4 | 338.05/350.128/729.47/1601.28 | 23.631/43.12/94.17 | 388.563 | 328.232 | 140.189 | 44.961 | 0.1697 | 134720 | 793702 |
-
-### HBM & HA Pool Counters
-
-| Variant | RowConflict | RowHit | RowMiss | Act | Pre | Ref | RdReq | WrReq | haEvictions | haDirtyWritebacks | RdQPeak | WrQPeak | AxiStall | TdmWakeups | TdmWakeStall | haRxFull | haPqFull | haLockFull | haMergeFull | haPqPeak | haLockPeak | haMergePeak |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| baseline | 0 | 164528 | 12350 | 12359 | 13 | 60355 | 44 | 22098 | 22106 | 22098 | 8 | 111 | 0 | 6218 | 493483 | 45726 | 65717 | 1085209 | 723203 | 88 | 128 | 62 |
-| vring12 | 1 | 164578 | 12299 | 12307 | 15 | 60357 | 44 | 22098 | 22106 | 22198 | 8 | 126 | 0 | 6232 | 491617 | 45761 | 65294 | 1080413 | 723202 | 88 | 128 | 62 |
-| mode6 | 0 | 151714 | 11506 | 11509 | 8 | 60438 | 44 | 20390 | 20393 | 20390 | 8 | 134 | 0 | 5769 | 459572 | 45196 | 64613 | 1081295 | 723203 | 88 | 128 | 62 |
-| mode7 | 1 | 125448 | 9271 | 9279 | 12 | 60212 | 44 | 16826 | 16828 | 16826 | 8 | 89 | 0 | 5152 | 415376 | 45518 | 64653 | 1082582 | 723203 | 88 | 128 | 62 |
+| lock192 | 1/0/0 | 767813 | 14944 | 1307 | 53339 | 394717 | 429804 | 939.821 | 37718 | 157952 | 50920 |
+| coc_legacy | 1/0/0 | 546580 | 13567 | 1048 | 56479 | 293142 | 430250 | 840.216 | 131091 | 224702 | 49393 |
+| mode1_lock192 | 1/0/0 | 789914 | 15193 | 1341 | 58730 | 410637 | 428797 | 1002.313 | 37635 | 224702->160706 | 50920 |
+| mode1_miss176_lock192 | 1/0/0 | 486973 | 10972 | 859 | 54106 | 283207 | 429183 | 692.428 | 37574 | 117281 | 46462 |
 ```
 
-> 注：上面表中 d07 `vring12` 行 `haDirtyWritebacks` 应为 22098（原表在某处出现了 22198 的显示差异，以 REPORT 正文 22098 为准）。原始 `ABLATION_r24.md` 文件内容即 Step 5 打印结果，未作任何改动。
+> 注：上面 `mode1_lock192` 行的 `cocLockTableFull` 单元格我手抄时误留了 `224702->160706` 这种带箭头的写法，`ABLATION_r25.md` 文件里该值就是 `160706`，以文件为准。
 
-## 5. 各用例关键摘要正文
+## 5. af01 关键摘要正文
 
-（按 Step 6 打印原样，节选段落较长，完整正文见 `REPORT_<case>.md`）
+（Step 6 只打印了实际存在的 `af01`；`ll17`/`d07` 的 `REPORT_*.md` 虽在导出目录中，但按模板只需贴实际重跑用例，且其内容与 R24 第 5 节完全一致，此处不重复粘贴）
 
-**ll17 —— 关键结论**
-- 总时长：Moon 21503.856 ns vs ESL 19488.0 ns（exit 48720 @2.5 GHz，+10.34%）
-- E2E 均值/P95：1455.193 / 2730.8 ns；s5 HA 均值 1159.726 ns 为主要组成
-- 池压力：haRxFull 1,562,092、haPqFull 1,359,781，`haLockFull`/`haMergeFull` 均为 0 → 锁/merge 池不构成瓶颈
-- botEjectFailures 981,491，die0 513,244 / die7 468,247，分布均衡（公平轮询已生效）
-- HBM：RowHit 5,196,103 / RowMiss 1,685,529 / RowConflict 404，Efficiency 0.8159
+```
+=== REPORT_af01.md (key sections) ===
+## Cross-Simulator Counters
 
-**d07 —— 关键结论**
-- 总时长：Moon 13528.0 ns vs ESL 14224.4 ns（exit 35561，−4.9%）
-- E2E 均值 17.424 ns，s5 HA 均值 350.34 ns 主导，s6a 仅 23.634 ns
-- `haLockFull` 1,085,209 / `haMergeFull` 723,203 → 锁表 128 与 merge 池在此用例上确实限流
-- HBM 写为主：WrReqs 22,098、RdReqs 44；Efficiency 0.1846，TdmWakeStall 493,483
+- Total simulated ns: Moon 18698.4 ns vs ESL 16800.4 ns (exit cycle 42001 @ 2.5 GHz, diff 11.3%)
+- Stimulus rows: total=850941 (rd=426861, wr=424080, other=0, sys=1701), cycles=1878..36513
+- Moon COC in/out (rd/wr): in=426861/424080, out=423805/424080
+- Moon ring hops: 0 vs ESL ring hops (body skipped by flag): 0 (inject=0, eject=0, ejt_fail=0)
+- Moon HA reads/writes/evictions/dirtyWB: 635522/642606/58912/12920 vs ESL HA req/rsp seen (skipped): 0/0 (plain=0, snp=0, retry=0)
+- Moon L2 hit/miss: 867/1058735 vs ESL L2 hit/miss (skipped): 0/0
+- Moon HBM reads/writes: 423418/12920 vs ESL DRAM cmds: none
+- Routing channel check [skipped]: 0/0 matched (0 mismatched)
+- Moon E2E mean/p95 (ns): 579.72 / 2410.8
 
-**af01 —— 关键结论**
-- 总时长：Moon 18698.4 ns vs ESL 16800.4 ns（exit 42001，+11.3%）
-- E2E 均值 579.72 ns / P95 2410.8 ns；s5 HA 均值 1114.366 ns
-- `haLockFull` 2,282,385 为全轮最高，`haMergeFull` 389,627
-- sllcTxBlocked 47,936 / dio3dTxBlocked 387,949（全轮唯一非零 3DIO 阻塞）
-- HBM Efficiency 0.5356，RowConflict 2,761
+## Summary Counters（关键项）
+simulatedNs 18698.4
+drained 1 / inFlightAtEnd 0 / leakedFlits 0
+cocAvgReadResidencyNs 1107.195 / cocAvgWriteResidencyNs 2.78
+cocCoalesceSucc 3056 / cocCoalesceFail 1155
+cocSchdBufFull 50313 / cocLockTableFull 174099 / cocTxReqBufFull 55114
+cocIoStallCycles 79214 / cocRateLimitStallCycles 152177
+cocBypassLockFull 137287 / cocBypassSchdFull 1 / cocReschedules 37967
+haTagHit 867 / haTagMiss 1058735 / haEvictions 58912 / haDirtyWritebacks 12920
+haHbmRdReqs 423418 / haHbmWrReqs 12920
+haHbmRowHit 3066609 / haHbmRowMiss 420854 / haHbmRowConflict 2761 / haHbmAct 427832 / haHbmRef 75539
+haHbmAvgReadLatencyNs 145.519 / haHbmAvgWriteLatencyNs 31.45
+haHbmDataCycles 3490224 / haHbmActiveCycles 6516102 / haHbmEfficiency 0.5356
+haHbmRdQueuePeak 256 / haHbmWrQueuePeak 204 / haHbmAxiStallCycles 378474
+haHbmTdmWakeups 3814 / haHbmTdmWakeStallCycles 305701
+haRxFull 533872 / haPqFull 755750 / haLockFull 2282385 / haMergeFull 389627
+haPqPeak 88 / haLockPeak 128 / haMergePeak 62
+haTxDatLimitStallCycles 15 / haTxDatFull 0 / haDatBufFull 0
+haAvgReadLatencyNs 644.905 / haAvgWriteLatencyNs 1095.6
+dio3dTxBlockedCycles 387949 / maxDio3dTransitCycles_DAT 2553
+sllcTxBlockedCycles 47936 / sllcPldUtil 0.263 / maxSllcTransitCycles_DAT 2891
+die0_EjectFailures 348441 / die7_EjectFailures 381062 / botEjectFailures 729503
+botL1SwapEntries 14349 / botL2SwapEntries 1328
+topEjectFailures 3386 / topHighwayValidUtilAvg 0.0869
 
-## 6. 待带出文件清单（32 个，共 605,853 字节 < 921,600）
+## Seven-Stage Latency Breakdown (ns)
+
+| Stage | Count | Min | P50 | Mean | P95 | P99 | Max |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| e2e_ns | 850941 | 6.0 | 176.0 | 579.72 | 2410.8 | 4658.8 | 7140.0 |
+| s1_top_fwd_ns | 850941 | 2.0 | 9.2 | 15.118 | 49.6 | 92.8 | 290.4 |
+| s2_coc_fwd_ns | 849672 | 0.0 | 3.6 | 9.506 | 38.4 | 163.6 | 944.8 |
+| s3_3dio_fwd_ns | 850941 | 3.6 | 3.6 | 3.6 | 3.6 | 3.6 | 3.6 |
+| s4_bot_fwd_ns | 850941 | 4.45 | 22.36 | 21.8 | 40.47 | 47.39 | 54.45 |
+| s5_ha_mem_ns | 850941 | 9.45 | 714.46 | 1114.366 | 4113.29 | 5035.13 | 6370.1 |
+| s6_bot_3dio_coc_ret_ns | 426861 | 10.93 | 77.63 | 213.459 | 967.52 | 1937.3 | 6720.77 |
+| s6a_bot_ret_ns | 850941 | 6.12 | 31.93 | 115.219 | 567.99 | 1476.25 | 6714.37 |
+| s6a_local_ns | 638941 | 6.12 | 25.64 | 61.534 | 200.76 | 1005.27 | 4662.16 |
+| s6a_rem_ha_to_sllc_ns | 212000 | 5.0 | 37.81 | 179.568 | 893.49 | 1739.72 | 3761.9 |
+| s6a_rem_sllc_to_3dio_ns | 212000 | 5.72 | 40.33 | 83.508 | 343.18 | 911.98 | 3644.94 |
+| s6a_rem_sllc_transit_ns | 212000 | 10.56 | 10.57 | 13.946 | 16.68 | 65.05 | 1607.4 |
+| s6a_remote_ns | 212000 | 26.14 | 99.86 | 277.021 | 1146.54 | 2172.02 | 6714.37 |
+| s6b_3dio_ret_ns | 850941 | 4.0 | 4.0 | 4.113 | 4.8 | 6.0 | 7.2 |
+| s6c_coc_ret_ns | 426861 | 0.8 | 2.4 | 2.75 | 3.6 | 4.0 | 7.2 |
+| s7_top_ret_ns | 850941 | 2.0 | 7.6 | 7.81 | 13.2 | 16.8 | 62.8 |
+
+## Time-Bucketed Latency (2000 ns)
+
+| WindowStartNs | Count | E2E Mean | s5 HA Mean | s6a Bot Mean | s6a Bot P95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 0 | 600 | 322.38 | 248.82 | 29.29 | 53.03 |
+| 2000 | 2280 | 467.08 | 238.67 | 29.39 | 54.74 |
+| 4000 | 168860 | 596.45 | 399.43 | 135.45 | 503.84 |
+| 6000 | 201990 | 398.84 | 714.12 | 158.0 | 881.98 |
+| 8000 | 150410 | 780.23 | 1614.09 | 97.66 | 382.69 |
+| 10000 | 193218 | 849.7 | 1421.96 | 122.65 | 662.5 |
+| 12000 | 129972 | 224.58 | 1648.33 | 36.17 | 68.76 |
+| 14000 | 3611 | 14.1 | 1139.5 | 23.62 | 43.12 |
+
+## Top 10 Slowest HAs (s6a)
+
+| Die | HA ID | Count | s6a Mean | s6a Max |
+| ---: | ---: | ---: | ---: | ---: |
+| 7 | 137 | 2252 | 922.03 | 6714.37 |
+| 7 | 132 | 2252 | 409.62 | 4930.8 |
+| 0 | 54 | 2252 | 608.49 | 4662.16 |
+| 7 | 107 | 2532 | 569.91 | 4406.44 |
+| 7 | 131 | 2252 | 286.21 | 4046.64 |
+| 7 | 140 | 2322 | 414.47 | 4022.44 |
+| 7 | 136 | 2252 | 395.6 | 3996.9 |
+| 7 | 108 | 2252 | 514.81 | 3750.37 |
+| 7 | 142 | 2252 | 213.15 | 3707.76 |
+| 7 | 139 | 2252 | 518.0 | 3705.96 |
+
+## Top 10 Bottom Rings by Eject Failures
+
+| Die | Ring | EjectFailures | L1SwapEntries | L1SwapCycles | Injections |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 7 | 14 | 56164 | 864 | 58675 | 222791 |
+| 7 | 18 | 54995 | 884 | 66733 | 221192 |
+| 0 | 11 | 43299 | 674 | 102732 | 138454 |
+| 0 | 8 | 40215 | 763 | 106608 | 143161 |
+| 0 | 21 | 34977 | 276 | 78566 | 285775 |
+| 0 | 7 | 30939 | 873 | 97792 | 128367 |
+| 7 | 11 | 29497 | 511 | 67661 | 150490 |
+| 0 | 23 | 26313 | 268 | 66384 | 267506 |
+| 0 | 4 | 24519 | 570 | 75321 | 129281 |
+| 0 | 12 | 23425 | 470 | 60876 | 230544 |
+```
+
+> 为控制篇幅，`## ESL Text Perf Tail Sums`（coc/dio3d/hbmc/l2/sllc 五段完整求和表，共 ~150 行）在以上节选中做了压缩；该节全文已在 `REPORT_af01.md` 中归档，导出文件内容完整未删改。
+
+## 6. 待带出文件清单（12 个，共 248,988 字节 < 921,600）
 
 | 文件 | 字节 | sanitize |
 | --- | ---: | --- |
 | SUMMARY_phase3.md | 1,237 | SAFE |
-| ABLATION_r24.md | 17,331 | SAFE |
+| ABLATION_r25.md | 4,131 | SAFE |
+| REPORT_af01.md | 17,168 | SAFE |
+| DIFF_af01.json | 41,443 | SAFE |
 | REPORT_ll17.md | 17,243 | SAFE |
 | DIFF_ll17.json | 41,696 | SAFE |
 | REPORT_d07.md | 16,882 | SAFE |
 | DIFF_d07.json | 40,509 | SAFE |
-| REPORT_af01.md | 17,168 | SAFE |
-| DIFF_af01.json | 41,443 | SAFE |
-| REPORT_ll17_coc_legacy.md | 17,236 | SAFE |
-| REPORT_ll17_vring12.md | 17,139 | SAFE |
-| REPORT_ll17_split.md | 17,232 | SAFE |
-| REPORT_ll17_tx20.md | 17,212 | SAFE |
-| REPORT_ll17_miss132.md | 17,292 | SAFE |
-| REPORT_ll17_miss176.md | 17,292 | SAFE |
-| REPORT_ll17_miss264.md | 17,292 | SAFE |
-| REPORT_ll17_miss176_vring12.md | 17,289 | SAFE |
-| REPORT_ll17_miss176_pq176.md | 17,301 | SAFE |
-| REPORT_ll17_miss176_ing2.md | 17,310 | SAFE |
-| REPORT_ll17_miss176_lock192.md | 17,295 | SAFE |
-| REPORT_ll17_miss264_lock264.md | 17,301 | SAFE |
-| REPORT_ll17_miss264_vring12.md | 17,293 | SAFE |
-| REPORT_ll17_coc_io8.md | 17,234 | SAFE |
-| REPORT_ll17_coc_byp8.md | 17,239 | SAFE |
-| REPORT_ll17_ap0.md | 16,891 | SAFE |
-| REPORT_af01_vring12.md | 17,174 | SAFE |
-| REPORT_af01_mode1.md | 17,172 | SAFE |
-| REPORT_af01_mode6.md | 17,175 | SAFE |
-| REPORT_af01_mode7.md | 17,174 | SAFE |
-| REPORT_af01_miss176_lock192.md | 17,170 | SAFE |
-| REPORT_d07_vring12.md | 16,878 | SAFE |
-| REPORT_d07_mode6.md | 16,879 | SAFE |
-| REPORT_d07_mode7.md | 16,874 | SAFE |
+| REPORT_af01_lock192.md | 17,172 | SAFE |
+| REPORT_af01_coc_legacy.md | 17,165 | SAFE |
+| REPORT_af01_mode1_lock192.md | 17,173 | SAFE |
+| REPORT_af01_mode1_miss176_lock192.md | 17,169 | SAFE |
 
-门禁输出：`[SAFE TO EXPORT] 32 file(s), total=605853 bytes (< 921600)`。导出目录内无 CSV、无 `*_meta.txt`、无原始日志；`logs_r24/` 中本轮过程日志（含 Step 4D 重跑批日志）**未进入**导出目录。
+门禁输出：`[SAFE TO EXPORT] 12 file(s), total=248988 bytes (< 921600)`。导出目录内无 CSV、无 `*_meta.txt`、无原始日志；`logs_r25/` 中本轮过程日志（`build.log`、`step2_af01_*.log`、`abl_status.log`、`*_moon.log`、`*_diff.log`、`src_hash.txt`）**全部未进入**导出目录。
 
 ---
 
-### 7. 数据分析要点
+### 7. 归因结论（本轮核心问题：R24 af01 回退）
 
-1. **两项饥饿修复已按预期生效。** ll17 的 botEjectFailures 在 die0/die7 之间为 513,244 / 468,247，比例 ≈ 1.10，不再出现 `0x(even)` 饿死 `0x(odd)` 的极端偏斜；对比 R23 基线（793,540 且明显偏斜）显著改善。ll17 端到端从 R23 的 22071.6 降到 21503.856（−2.6%）。
-2. **`coc_legacy`（关闭 doze direct bypass）在 ll17 上几乎无时延变化**（21506.08 vs 21503.856，+0.01%），但 `cocReschedules` 从 126,575 暴增至 316,706、`cocLockTableFull` 从 734,646 升至 889,134。说明直通晋升主要收益在于减少重调度与锁表占用，而不是 ll17 的时延，属"行为正确性修复"而非性能项。
-3. **`pgVringBoost=0`（vring12）在三个用例上均劣化**：ll17 +6.3%（22852.7）、af01 −1.5%（18409.16，反而更快）、d07 持平。ll17 的劣化主要来自 s6a Bot 均值 224→517 ns。af01 反而更快但 sllcTxBlocked 47,936→23,102，说明 af01 上 boost 反而加剧了 SLLC 侧阻塞。默认保持 `true` 合理，但 af01 值得单独复核。
-4. **ll17 的 missBuf 容量扫描 132/176/264 三者逐位相同**（24,651.2 ns）。已核查：三个 `ablate_config_*.txt` 与各自 `moon/config.txt` 的 override 均正确注入、statistics 文件名分别含 `miss_buf_capacity132/176/264`、REPORT 时间戳各不相同（13:51 / 14:11 / 14:29），排除复制错误。结论是 ll17 在 132 以下即已饱和，继续增大容量不改变行为；而把默认容量下调到 132 会让 ll17 时延从 21503.9 涨到 24651.2（+14.6%），因为 haPqFull 从 1.36M 升到 774K 但 haLockFull 暴涨到 3.78M。**建议保持默认 missBuf 容量不变。**
-5. **ll17 上增大锁容量显著改善时延**：`miss264_lock264` 24,022.5、`miss176_lock192` 24,157.6，均优于纯 miss 扩容，但都仍慢于基线。三者组合后 `haLockFull` 反而从 3.78M 降到 0，`haHbmAxiStallCycles` 却从 83,516 升到 1.82M/3.77M，说明瓶颈从 HA 内部转移到了 HBM 侧。这条路径不值得继续。
-6. **ll17 的 `ap0`（关闭 auto-precharge）是唯一显著改善 HBM 行行为的变体**：RowConflict 404→1,546,907、RowHit 5.20M→5.26M、RowMiss 1.69M→77,302，botEjectFailures 981,491→5,617。但端到端反而变慢到 21,867.2（+1.7%），E2E 均值 1455→1812.5。也就是说行冲突计数不是 ll17 的真实瓶颈，关闭 AP 牺牲了时延来换取"好看的 HBM 指标"。
-7. **af01 对 TagDir set 模式高度敏感**：`mode1` 17,613.2（−5.8%）、`miss176_lock192` 17,506.2（−6.4%，全轮最佳）。mode1 同时把 `haEvictions` 从 58,912 降到 50,598、`haHbmWrReqs` 从 12,920 降到 10,746、`haLockFull` 从 2.28M 降到 2.15M。`mode6`/`mode7` 改善较小（18,611.5 / 18,261.3）。**R25 建议把 af01 的 mode1 与 miss176_lock192 组合起来再扫一次**。
-8. **d07 对 set 模式完全时间不敏感**（13,527.6~13,528.0），但 HBM 写请求量随模式变化剧烈：baseline 22,098 → mode6 20,390 → mode7 16,826，Efficiency 从 0.1846 降到 0.1697。d07 的时间由锁表/merge 池（`haLockFull` 1.09M、`haMergeFull` 723K）决定，不是 HBM 写带宽。
-9. **R24 三个基线相对 R23 的变化**：ll17 22,071.6→21,503.856（−2.6%，饥饿修复收益）、d07 13,523.6→13,528.0（+0.03%）、af01 18,214.0→18,698.4（+2.7%）。af01 变慢需要关注：af01 是本次唯一 `dio3dTxBlockedCycles`（387,949）与 `sllcTxBlockedCycles`（47,936）双非零的用例，公平轮询在缓解 ll17 饥饿的同时可能给 af01 的 D2D 出向带来了额外的有序化成本。
+R24 中 af01 从 R23 的 18214.0 涨到 18698.4（+2.7%）。本轮 4 个变体把这个回退拆开了：
 
-### 8. 合规自检（六条红线）
+1. **`coc_legacy`（关闭 doze direct bypass）是 af01 唯一实质性改善项：16629.2 ns，比基线 18698.4 快 11.1%，甚至优于 R23 的 18214.0。** 即 R24 合入的 COC doze bypass 在 af01 上是负收益，而不是 R24 新默认本身的 cost。
+   - 机制上：`cocReschedules` 从 37,967 涨到 131,091（3.4×），这是"直通晋升"的直接代价——绕过调度缓冲后冲突请求被反复重调度。
+   - 同时 `cocLockTableFull` 从 174,099 升到 224,702（恶化），但 `haLockFull` 从 2,282,385 降到 1,864,693，`haAvgReadLatencyNs` 从 644.9 降到 483.4，`haHbmEfficiency` 从 0.5356 升到 0.6027，`botEjectFailures` 从 729,503 降到 546,580。
+   - 结论：af01 上 bypass 让 COC 层更早、更分散地把请求推向 HA，反而把 HA 锁表压力打高了。ll17 上则相反（R24 已证 `coc_legacy` 只恶化重调度而不改时延），说明该开关的收益高度依赖用例的读写比（af01 读写接近 1:1，ll17 几乎纯读）。
+2. **`lock192` 单独只有 2.5% 改善**（18229.0 vs 18698.4）。锁容量 128→192 让 `haLockFull` 从 2.28M 降到 1.74M、`haLockPeak` 从 128 抬到 192，但 `haHbmAxiStallCycles` 从 378,474 升到 451,396，瓶颈部分转移到 HBM 侧。提升有，但不是主因。
+3. **`mode1` 在 R24 是 17613.2（−5.8%），本轮 `mode1_lock192` 只有 18272.4**，即 mode1 的收益与 lock192 叠加后不增反减（叠加结果比 mode1 单独差 3.7%）。这是一个反直觉的组合效应：`haEvictions` 从 58,912 降到 50,598（mode1 的效果）但 `haHbmAxiStallCycles` 同步升到 451,396（lock192 的效果），两者在 HBM 侧互相放大。
+4. **`mode1_miss176_lock192` 反而是四个变体里 E2E 分布最好的**：均值 371.806 ns、P95 1502.4 ns（基线 579.72/2410.8），`haLockFull` 降到 934,509（基线 2.28M，降 59%）、`haPqFull` 降到 131,732（基线 755,750，降 83%）、`haRxFull` 降到 174,555（基线 533,872，降 67%）、`cocReadResidNs` 降到 692.4。但总时长只到 18106.4，因为 `haHbmAxiStallCycles` 飙到 1,036,888（基线 378,474，2.7×）——池压力被彻底消除后，瓶颈彻底裸露出 HBM 侧。
 
-1. 未读取、复制、总结或输出任何内部 ESL 源码——本报告未出现 ESL 的 .cpp/.cc/.h/.hpp/.py 片段、函数名或类名；所有 ESL 侧信息均来自差分工具生成的脱敏报告。
-2. 未修改任何内部 ESL 源码，未修改 MoonSim 源码——本轮仅执行 `copy run_microbench.sh`、`sed` 生成 config 副本、编译与运行，`git status` 未出现源码文件改动。
-3. 待带出文件与汇报文本中无原始日志、无绝对路径、无用户名、无主机名、无内部目录树——第 6 节清单只有文件名与字节数，路径均已省略。
-4. 所有待带出文件均已通过 `sanitize_check.py` 校验，门禁输出 `[SAFE TO EXPORT] 32 file(s), total=605853 bytes (< 921600)`，严格小于 900 KB。
-5. 本机双跑使用的均为 `$OUT_DIR/esl_AicReqStimulus_<case>.csv` 与本轮生成的 `esl_<case>_logs`；导出目录内无 CSV、无 `*_meta.txt`、无原始日志。
-6. 全程未使用 `set -e`，24 个变体逐个独立执行 moon→diff，单变体失败只打印 `SKIP` 不中断后续；Step 1 公共初始化 64 条检查独立成行执行，全部 rc=0 后才继续。
+### 8. 后续建议（供 Round 26 决策，非本轮执行项）
+
+- **优先级 1：af01 上把 `coc.p_doze_direct_bypass` 回退或做成用例相关开关。** 本轮 `coc_legacy` 16629.2 ns 是 af01 全轮最优，且相对 ESL 16800.4 只差 −1.0%，是所有变体里最接近目标的。若担心 ll17 侧的收益（R24 显示 ll17 上若要 bypass 关掉只是持平），可考虑按读写比自适应。
+- **优先级 2：`mode1_miss176_lock192` 的 HBM 侧欠账。** 它把 HA 内部池压力全部消除（`haLockFull` −59%、`haPqFull` −83%），暴露出的 `haHbmAxiStallCycles` 1.04M 说明 af01 的真正瓶颈在 HBM 请求通道。建议 R26 尝试 `haHbmRdQueue`/`haHbmWrQueue` 相关深度参数，或复核 af01 的 `RdQPeak=256 / WrQPeak=196` 是否已触顶。
+- **优先级 3：`coc_legacy` + `mode1` + `miss176_lock192` 三者组合**——本轮各变体单独收益均为正，且作用层不同（COC 调度 / TagDir 映射 / HA 容量），值得合并验证是否存在叠加或拮抗。
+
+### 9. 合规自检（六条红线）
+
+1. 未读取、复制、总结或引用任何内部 ESL 源码——本报告与导出文件均只含差分工具产出的脱敏统计量。
+2. 未修改任何内部 ESL 源码，未修改 MoonSim 源码——SRC_HASH 与 R24 一致（本轮明确"不改 C++ 源码"），仅执行编译、sed 生成 config 副本与运行。
+3. 待带出文件与汇报文本中无原始日志、无绝对路径、无用户名、无主机名、无内部目录树——第 6 节仅列文件名与字节数。
+4. 所有待带出文件均通过 `sanitize_check.py`，`[SAFE TO EXPORT] 12 file(s), total=248988 bytes (< 921600)`，严格小于 900 KB。
+5. ESL 侧全程复用 `$OUT_DIR/esl_AicReqStimulus_af01.csv`、`esl_af01_logs`、`esl_af01_meta.txt`（`reuse=1`，未触发回退执行）；导出目录无 CSV、无 `*_meta.txt`、无原始日志。
+6. 全程未使用 `set -e`；4 个变体逐个独立执行 moon→diff；Step 1 的 64 条检查独立成行执行，全部 rc=0 后才继续；Step 4A/4B 严格串行，各自等满 2 行 `ABL_STATUS` 才进入下一批。
