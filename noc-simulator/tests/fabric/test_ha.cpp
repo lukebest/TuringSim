@@ -145,8 +145,8 @@ TEST(ha_config_defaults_and_shipped_file) {
     CHECK_EQ(f.dirSets, 512);
     CHECK_EQ(f.tagWays, 10);
     CHECK_EQ(f.l2Count, 3);
-    CHECK(!f.dirGlobalSets);
-    CHECK(HaConfig::from(MemParams::parse("p_dir_global_set_en=1")).dirGlobalSets);
+    CHECK(f.dirGlobalSets);
+    CHECK(!HaConfig::from(MemParams::parse("p_dir_global_set_en=0")).dirGlobalSets);
     CHECK_EQ(f.lockCapacity, 0);
     CHECK_EQ(f.lockTablePoolCount(), 192);
     CHECK_EQ(f.txDatLimitBytesPerCycle, 44.0);
@@ -1129,42 +1129,43 @@ TEST(ha_tx_dat_buffer_backpressure_bounds_queue_and_drains) {
 }
 
 TEST(ha_miss_buf_per_pipe_derivation) {
-    // Round 18 ll17 ablation: hha.conf capacities are per HHA and split across the two
-    // pipelines, so dv200_12top gives 44 miss credits, 96 lock entries and 44 protocol
-    // queue slots per pipeline. Per-pipeline overrides remain available for A/B.
+    // Round 28 (Q4): per-pipeline pools use the full configured depth instead of
+    // splitting the HHA capacity across pipelines. Per-pipeline overrides remain
+    // available for A/B.
     const HaConfig f = HaConfig::from(MemParams::load(std::string(MEMSIM_DATA_DIR) + "/dv200_12top_hha.cfg"));
     CHECK_EQ(f.missBufCapacity, 88);
     CHECK_EQ(f.l2Count, 3);
-    CHECK_EQ(f.missBufPerPipeCount(), 44);
-    CHECK_EQ(HaConfig::from(MemParams::parse("p_miss_buf_capacity=16 p_l2_cnt_per_hha=2")).missBufPerPipeCount(), 8);
+    CHECK_EQ(f.missBufPerPipeCount(), 88);
+    CHECK_EQ(HaConfig::from(MemParams::parse("p_miss_buf_capacity=16 p_l2_cnt_per_hha=2")).missBufPerPipeCount(), 16);
     CHECK_EQ(HaConfig::from(MemParams::parse("p_miss_buf_per_pipe=64")).missBufPerPipeCount(), 64);
     CHECK_EQ(HaConfig::from(MemParams::parse("p_miss_buf_capacity=0")).missBufPerPipeCount(), 0);
     CHECK_EQ(f.lockTable, 192);
-    CHECK_EQ(f.lockTablePerPipeCount(), 96);
-    CHECK_EQ(HaConfig::from(MemParams::parse("p_lock_table_capacity=16 p_l2_cnt_per_hha=2")).lockTablePerPipeCount(), 8);
+    CHECK_EQ(f.lockTablePerPipeCount(), 192);
+    CHECK_EQ(HaConfig::from(MemParams::parse("p_lock_table_capacity=16 p_l2_cnt_per_hha=2")).lockTablePerPipeCount(), 16);
     CHECK_EQ(HaConfig::from(MemParams::parse("p_lock_table_per_pipe=64")).lockTablePerPipeCount(), 64);
     CHECK_EQ(f.protocolQueue, 88);
-    CHECK_EQ(f.protocolQueuePerPipeCount(), 44);
+    CHECK_EQ(f.protocolQueuePerPipeCount(), 88);
     CHECK_EQ(HaConfig::from(MemParams::parse("p_pipelineCnt=1 p_protocol_que_depth=8")).protocolQueuePerPipeCount(), 8);
     CHECK_EQ(HaConfig{}.txDatBufDepth, 0);
 }
 
 TEST(ha_shared_pool_derivation) {
-    // Round 20: hha.conf capacities are per HHA and shared by both pipelines by default.
+    // Round 28 (Q4): protocol queue, data buffer and lock table are per-pipeline
+    // with full configured depth; sharedPools=1 restores the legacy shared pool.
     const HaConfig f = HaConfig::from(MemParams::load(std::string(MEMSIM_DATA_DIR) + "/dv200_12top_hha.cfg"));
-    CHECK(f.sharedPools);
+    CHECK(!f.sharedPools);
     CHECK_EQ(f.protocolQueuePoolCount(), 88);
     CHECK_EQ(f.lockTablePoolCount(), 192);
     CHECK_EQ(f.missBufPoolCount(), 88);
-    CHECK_EQ(HaConfig::from(MemParams::parse("p_ha_lock_capacity=192")).lockTablePoolCount(), 192);
-    CHECK_EQ(HaConfig::from(MemParams::parse("p_ha_lock_capacity=0")).lockTablePoolCount(), 192);
-    CHECK_EQ(HaConfig::from(MemParams::parse("p_ha_lock_capacity=256")).lockTablePoolCount(), 256);
+    CHECK_EQ(HaConfig::from(MemParams::parse("p_ha_shared_pools=1 p_ha_lock_capacity=192")).lockTablePoolCount(), 192);
+    CHECK_EQ(HaConfig::from(MemParams::parse("p_ha_shared_pools=1 p_ha_lock_capacity=0")).lockTablePoolCount(), 192);
+    CHECK_EQ(HaConfig::from(MemParams::parse("p_ha_shared_pools=1 p_ha_lock_capacity=256")).lockTablePoolCount(), 256);
     const HaConfig split = HaConfig::from(MemParams::parse(
         "p_ha_shared_pools=0 p_protocol_que_depth=88 p_lock_table_capacity=192 p_miss_buf_capacity=88"));
     CHECK(!split.sharedPools);
-    CHECK_EQ(split.protocolQueuePoolCount(), 44);
-    CHECK_EQ(split.lockTablePoolCount(), 96);
-    CHECK_EQ(split.missBufPoolCount(), 44);
+    CHECK_EQ(split.protocolQueuePoolCount(), 88);
+    CHECK_EQ(split.lockTablePoolCount(), 192);
+    CHECK_EQ(split.missBufPoolCount(), 88);
     const HaConfig per = HaConfig::from(MemParams::parse("p_lock_table_per_pipe=64 p_miss_buf_per_pipe=5"));
     CHECK(!per.lockPoolsShared());
     CHECK_EQ(per.lockTablePoolCount(), 64);
@@ -1198,7 +1199,7 @@ TEST(ha_shared_pool_capacities_across_pipes) {
 
     // Total miss credits = 2 shared by both pipes: 4 mixes take 2 waves, while split 2/pipe
     // (p_miss_buf_capacity=4 / 2) runs all 4 concurrently in 1 wave.
-    const auto sharedMiss = runReads(base + "p_miss_buf_capacity=2", {p0Addrs[0], p0Addrs[1], p1Addrs[0], p1Addrs[1]});
+    const auto sharedMiss = runReads(base + "p_ha_shared_pools=1 p_miss_buf_capacity=2", {p0Addrs[0], p0Addrs[1], p1Addrs[0], p1Addrs[1]});
     const auto splitMiss =
         runReads(base + "p_ha_shared_pools=0 p_miss_buf_capacity=4", {p0Addrs[0], p0Addrs[1], p1Addrs[0], p1Addrs[1]});
     std::cout << "   shared miss=2: " << sharedMiss.first << " ns, split 2/pipe: " << splitMiss.first << " ns" << std::endl;
@@ -1206,7 +1207,7 @@ TEST(ha_shared_pool_capacities_across_pipes) {
 
     // Total lock entries = 1 shared by both pipes: two lines on different pipes serialise.
     // p_ha_lock_capacity=0 falls back to p_lock_table_capacity for this A/B knob.
-    const auto sharedLock = runReads(base + "p_lock_table_capacity=1 p_ha_lock_capacity=0", {p0Addrs[0], p1Addrs[0]});
+    const auto sharedLock = runReads(base + "p_ha_shared_pools=1 p_lock_table_capacity=1 p_ha_lock_capacity=0", {p0Addrs[0], p1Addrs[0]});
     const auto splitLock = runReads(base + "p_ha_shared_pools=0 p_lock_table_capacity=2", {p0Addrs[0], p1Addrs[0]});
     std::cout << "   shared lock=1: " << sharedLock.first << " ns, split 1/pipe: " << splitLock.first << " ns" << std::endl;
     CHECK(sharedLock.first > splitLock.first + 80.0);
@@ -1221,7 +1222,7 @@ TEST(ha_shared_pool_capacities_across_pipes) {
         CHECK_EQ(r.received(), std::size_t(2));
         return r.total();
     };
-    const HaCounters sharedMerge = runWrites(base + "p_merge_buffer_capacity=1");
+    const HaCounters sharedMerge = runWrites(base + "p_ha_shared_pools=1 p_merge_buffer_capacity=1");
     const HaCounters splitMerge = runWrites(base + "p_ha_shared_pools=0 p_merge_buffer_capacity=2");
     CHECK_EQ(sharedMerge.writesIn, 2);
     CHECK_EQ(sharedMerge.mergePeak, 1);

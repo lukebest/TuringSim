@@ -169,3 +169,29 @@ R26 正在验证 `dozeDirectBypass=false` 默认值以及 ll17 的 `p_ingress_qu
 
 - `docs/calibration/prompt.md` 已更新为 Round 27 基线轮：`logs_r27`、`ABLATION_r27.md`、`export_ready_round27`，只跑 `ll17 d07 af01` 三个基线，不跑变体；Step 1 哨兵已改为当前新默认与新代码。
 - `docs/calibration/MICROARCH_CLARIFY_R27.md` 列出 6 个二次确认问题（Q1–Q6），供内部填写；batch 2 将在收到答案后实施。
+
+## 7. R27 基线与二次确认后的 R28 修正
+
+### 7.1 R27 基线结果
+
+| Case | R26 Moon ns | R27 Moon ns | ESL ns | R27 偏差 | 关键变化 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| ll17 | 21506.08 | 30992.0 | 19488.0 | +59.03% | haPqFull 2.45M，haAvgReadLat 3698.8，s5 HA mean 5450.6，纯 HA 排队恶化 |
+| d07 | 13528.0 | 13300.8 | 14224.4 | -6.49% | HBM Wr 2 对 ESL 15890，L2 驱逐 12 对 R26 的 22106，容量明显过大 |
+| af01 | 16629.2 | 17856.4 | 16800.4 | +6.29% | HBM Wr 1382 对 ESL 9157，L2 驱逐 12267 对 R26 的 58912 |
+
+结论：R27 三 slice 容量改动把 L2 有效容量放大 3 倍，导致 d07 与 af01 的脏写回和 L2 读行数远低于 ESL；同时把 local 与 proxy 的 miss 池并为单一 88 共享池，使 ll17 的 HA 在途 miss 减半，排队延迟大幅上升。两项都需要回退或按 Q4 重新建模。
+
+### 7.2 R28 保守修正与验证设计
+
+1. `TagDir` 默认回到 512 set × 10 way（1.25 MiB）原映射，暂保留 R27 3-slice 分支作为显式实验开关。
+2. `sharedPools` 默认改为 false：协议队列每 pipeline 88、锁表每 pipeline 192、缺失缓冲每 pipeline 88、数据缓冲每 pipeline 256，均不跨 pipeline 借用；合并缓冲保持每 HHA 共享 62。这样 local 与 proxy 在每条 pipeline 内共享 88，但两条 pipeline 合计 176 个 miss 额度。
+3. proxy 脏淘汰写回仍分配到远端 home L2（R27 行为保留，待 P3 确认）。
+4. 新增 `docs/calibration/MICROARCH_CLARIFY_R28.md`（P1–P5）：精确 PA 到 HHA 内行号剔位公式与三地址样例、缺失缓冲作用域、proxy 写回数据落点、每 pipeline 池容量确认、主流水是否计入 5 与 12 周期。
+5. `docs/calibration/prompt.md` 已更新为 Round 28：三用例基线加 2 个变体 `ll17:sharedpools` 与 `af01:pipe0`，日志 `logs_r28`，报告 `ABLATION_r28.md`，导出 `export_ready_round28`。
+
+### 7.3 下一步判定
+
+- 若 R28 基线 ll17 回到 20us 附近且 d07、af01 结构计数回到 R26 附近，则确认容量与池作用域修正正确，后续只需按 P1 精确 set 映射和 P5 主流水延迟继续收敛。
+- 若 `ll17:sharedpools` 明显优于基线，则说明共享池方向在 ll17 上有收益，需结合 P2 区分 proxy 与 local 池。
+- 若 `af01:pipe0` 接近 ESL 16.8us，则主流水应移除 5 加 12 周期叠加；若反而过快要结合写回结构变化再判断。

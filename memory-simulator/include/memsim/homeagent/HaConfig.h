@@ -38,15 +38,15 @@ struct HaConfig {
     int dirSets = 512;                 // p_dirSetCntPerL2
     int dirWays = 10;                  // p_l2CacheDirWayCnt (informational: no snoopers in CHI-lite)
     int tagWays = 10;                  // p_l2CacheTagWayCnt
-    int protocolQueue = 88;            // p_protocol_que_depth (per HHA, shared by pipelines)
-    int lockTable = 192;               // p_lock_table_capacity (per HHA total across pipelines)
+    int protocolQueue = 88;            // p_protocol_que_depth (Q4: 88 slots per pipeline, no cross-pipe borrowing)
+    int lockTable = 192;               // p_lock_table_capacity (Q4: 192 entries per pipeline, 384 total)
     int lockCapacity = 0;              // p_ha_lock_capacity: effective shared-pool cap (0 = use lockTable)
     int lockTablePerPipe = 0;          // p_lock_table_per_pipe: direct per-pipeline override (0 = lockTable)
-    int mergeBuffer = 62;              // p_merge_buffer_capacity (per HHA, shared by pipelines)
-    // Round 20: the hha.conf capacities are per HHA and shared by all pipelines
-    // (06_hha_l2buf.md 3.3, Round 12 semantics). Set p_ha_shared_pools=0 for the
-    // Round 19 split capacity behaviour (useful for A/B ablations).
-    bool sharedPools = true;           // p_ha_shared_pools
+    int mergeBuffer = 62;              // p_merge_buffer_capacity (shared chain table across pipelines)
+    // Round 28 (Q4): protocol queue, data buffer and lock table are per-pipeline
+    // and do not borrow across pipelines. Set p_ha_shared_pools=1 for the legacy
+    // shared-per-HHA behaviour used by earlier calibration sweeps.
+    bool sharedPools = false;          // p_ha_shared_pools
     double dmcPerPipe = 1.0;           // p_dmc_cnt_per_pipe
     bool txDatLimit = true;            // p_txdat_limit_en
     double txDatLimitBytesPerCycle = 44; // p_txdat_limit_byte_per_cycle (per DAT flit period)
@@ -77,7 +77,7 @@ struct HaConfig {
     bool strictOrderEn = false;        // p_strict_order_en
     bool d2dUseSnpChannel = true;      // p_d2d_use_snp_channel
     bool proxyL2Cache = true;          // p_proxy_l2_cache_en
-    bool dirGlobalSets = false;        // p_dir_global_set_en (false = 3 L2 slices x dirSets independent sets; true = legacy global set)
+    bool dirGlobalSets = true;         // p_dir_global_set_en (true = 512-set HHA directory; false = legacy 3-slice experiment)
     // Round 23 experimental TagDir set mapping (0 = Round 22 behavior).
     int dirSetMode = 0;                // p_dir_set_mode (0..7)
     int dirSetMsbBit = 37;             // p_dir_set_msb_bit (0..63, used by mode 5)
@@ -101,24 +101,19 @@ struct HaConfig {
     bool txDatDispatchGate = false;     // p_tx_dat_dispatch_gate
 
     std::uint32_t sectorBytes() const { return cachelineBytes / static_cast<std::uint32_t>(sectors); }
-    // Protocol-queue slots one pipeline owns in split mode (Round 19). Round 20 uses
-    // one shared per-HHA pool (protocolQueue slots) by default.
-    int protocolQueuePerPipeCount() const {
-        const int p = std::max(1, pipelines);
-        return std::max(1, (protocolQueue + p - 1) / p);
-    }
-    // Miss-buffer credits one pipeline owns in split mode.
+    // Per-pipeline capacities (Round 28, Q4): each pipeline owns the full
+    // configured depth; no cross-pipeline borrowing.
+    int protocolQueuePerPipeCount() const { return std::max(1, protocolQueue); }
+    // Miss-buffer credits one pipeline owns (proxy and home share each pipe's pool).
     int missBufPerPipeCount() const {
         if (missBufPerPipe > 0) return missBufPerPipe;
         if (missBufCapacity <= 0) return 0;
-        const int p = std::max(1, pipelines);
-        return std::max(1, (missBufCapacity + p - 1) / p);
+        return std::max(1, missBufCapacity);
     }
-    // Line-lock entries one pipeline owns in split mode.
+    // Line-lock entries one pipeline owns.
     int lockTablePerPipeCount() const {
         if (lockTablePerPipe > 0) return lockTablePerPipe;
-        const int p = std::max(1, pipelines);
-        return std::max(1, (lockTable + p - 1) / p);
+        return std::max(1, lockTable);
     }
     // Effective pool capacities after Round 20 shared-pool selection. A direct
     // p_*_per_pipe override keeps that resource split per pipeline so existing

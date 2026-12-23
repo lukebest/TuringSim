@@ -157,7 +157,7 @@ class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
     // Shared per-HHA pools use slot 0, split mode uses one slot per pipeline.
     std::size_t lockIdx(std::size_t pu) const { return cfg_.lockPoolsShared() ? 0 : pu; }
     std::size_t missIdx(std::size_t pu) const { return cfg_.missPoolsShared() ? 0 : pu; }
-    std::size_t mergeIdx(std::size_t pu) const { return cfg_.sharedPools ? 0 : pu; }
+    std::size_t mergeIdx(std::size_t) const { return 0; }
     std::size_t datBufUsed() const {
         std::size_t n = 0;
         for (const auto &q : datBuf_) n += q.size();
