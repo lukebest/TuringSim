@@ -372,7 +372,7 @@ void HomeAgent::writeDataIn(const TxnPtr &t, Tick now) {
     const Tick base = edge(now) + static_cast<Tick>(1 + cfg_.datLatRingToRx + cfg_.txLatDirectL2) * period_; // rx DAT buffer
     if (r.kind == Kind::WriteBack) {
         r.ready = base;
-        writeBackToL2(id);
+        writeBackToHbm(id);
     } else if (r.kind == Kind::Write) {
         r.ready = base;
         writeL2(id);
@@ -506,7 +506,7 @@ void HomeAgent::pump(Cycle c) {
 }
 
 void HomeAgent::dispatch(Req &r, Cycle c) {
-    const int pipeLat = cfg_.pipelineDepth + cfg_.pipeline2Delay;
+    const int pipeLat = 0; // P5: main pipeline does not add pipelineDepth/pipeline2_delay
     if (r.kind == Kind::WriteBack) {
         const auto key = std::make_pair(r.src, r.tag);
         auto early = earlyWriteData_.find(key);
@@ -517,7 +517,7 @@ void HomeAgent::dispatch(Req &r, Cycle c) {
                 (c + pipeLat) * period_,
                 edge(arr) + static_cast<Tick>(1 + cfg_.datLatRingToRx + cfg_.txLatDirectL2) * period_);
             r.ready = at;
-            writeBackToL2(r.id);
+            writeBackToHbm(r.id);
             return;
         }
         waitData_.emplace(key, r.id);
@@ -561,7 +561,7 @@ void HomeAgent::dispatch(Req &r, Cycle c) {
 
 void HomeAgent::proxyDispatchRead(Req &r, Cycle c) {
     const std::uint64_t id = r.id;
-    const int pipeLat = cfg_.pipelineDepth + cfg_.pipeline2Delay;
+    const int pipeLat = 0; // P5: main pipeline does not add pipelineDepth/pipeline2_delay
     const Tick l2At = (c + cfg_.tagLatency + pipeLat + cfg_.txLatDirectL2) * period_;
     bool anyMiss = false;
     std::uint32_t hitBytes = 0;
@@ -613,7 +613,7 @@ void HomeAgent::proxyDispatchRead(Req &r, Cycle c) {
 
 void HomeAgent::proxyDispatchWrite(Req &r, Cycle c) {
     for (std::uint64_t line = r.lineB; line < r.lineE; line++) tags_.invalidate(line);
-    const int pipeLat = cfg_.pipelineDepth + cfg_.pipeline2Delay;
+    const int pipeLat = 0; // P5: main pipeline does not add pipelineDepth/pipeline2_delay
     const Tick base = (c + pipeLat) * period_;
     const std::uint64_t ptag = (1ULL << 24) + (++nextId_);
     proxyReqs_.emplace(ptag, ProxyReq{r.remoteHome, r.src, r.tag, r.kind, r.id});
@@ -805,15 +805,12 @@ void HomeAgent::fillLine(std::uint64_t line, std::uint32_t mask, bool dirty, Tic
     });
 }
 
-void HomeAgent::writeBackToL2(std::uint64_t id) {
+void HomeAgent::writeBackToHbm(std::uint64_t id) {
     Req &r = reqs_.at(id);
-    // Round 27: a proxy dirty victim arrives at the remote home as a normal
-    // writeback and is allocated into the remote home L2 (write-allocate,
-    // dirty sectors only); HBM sees it only if that line is evicted again.
-    for (std::uint64_t line = r.lineB; line < r.lineE; line++)
-        fillLine(line, sectorMask(line, r.addr, r.size), true, r.ready, fabric::GlobalPortId{});
-    r.pending = 1;
-    l2Write(r.addr, r.size, r.ready, [this, id](Tick at) {
+    // Round 29 (P3): the remote home keeps only tag/dir state for the line;
+    // proxy dirty-victim data is not stored in the remote home L2 data array.
+    // It goes directly to the HBM write merge path after collection.
+    dmcIssue(IDmc::Op::Write, r.addr, r.size, r.ready, [this, id](Tick at) {
         Req &rq = reqs_.at(id);
         const Tick sent = sendRsp(rq, endpoints::Comp, at);
         ctr_.writeLatencyNs.add(fabric::ticksToNs(sent - rq.arrived));

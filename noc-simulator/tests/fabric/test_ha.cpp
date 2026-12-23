@@ -426,8 +426,10 @@ TEST(ha_protocol_shipped_file) {
 }
 
 TEST(ha_12top_spec_calibration) {
-    // Calibrated 12top HHA + L2Buffer + HBM: idle read hit = 48 +/- 1 HHA cycles,
-    // idle write completion (CompDBIDResp) = 34 +/- 1 HHA cycles.
+    // Round 29 (P5): the main pipeline does not add p_pipelineDepth or
+    // p_pipeline2_delay (the latter belongs to the disabled extended-directory
+    // pipeline). Idle read hit and write CompDBIDResp therefore drop by 17 HHA
+    // cycles from the old 48/34 targets to about 31/16 cycles.
     const std::string mem = MEMSIM_DATA_DIR;
     MemParams p = MemParams::load(mem + "/dv200_12top_hha.cfg");
     const MemParams l2p = MemParams::load(mem + "/dv200_12top_l2buffer.cfg");
@@ -458,10 +460,10 @@ TEST(ha_12top_spec_calibration) {
     const auto spec = measure(true);
     const double rdHitCyc = (spec.second - ref.second) * 1.8;
     const double wrCyc = (spec.first - ref.first) * 1.8;
-    std::cout << "   12top HA spec idle: read hit " << rdHitCyc << " cyc (target 48), write CompDBIDResp " << wrCyc
-              << " cyc (target 34)" << std::endl;
-    CHECK(rdHitCyc >= 47.0 && rdHitCyc <= 49.0);
-    CHECK(wrCyc >= 33.0 && wrCyc <= 35.0);
+    std::cout << "   12top HA spec idle: read hit " << rdHitCyc << " cyc (target 31), write CompDBIDResp " << wrCyc
+              << " cyc (target 16)" << std::endl;
+    CHECK(rdHitCyc >= 30.0 && rdHitCyc <= 32.0);
+    CHECK(wrCyc >= 15.0 && wrCyc <= 17.0);
 
     // Capacity caps (p_miss_buf_capacity / p_datbuf_size) drain cleanly without deadlock.
     Rig capped(2, true, flat + " p_miss_buf_capacity=2 p_datbuf_size=4");
@@ -791,9 +793,9 @@ TEST(ha_proxy_remote_dirty_eviction_writeback_over_sllc) {
     CHECK_EQ(res.stats.get("stimResponses"), 3.0);
     CHECK_EQ(res.stats.get("haEvictions"), 1.0);
     CHECK_EQ(res.stats.get("haDirtyWritebacks"), 1.0);
-    // Round 27: the remote home write-allocates the proxy victim in its L2,
-    // so no HBM write happens until that remote-home line is evicted again.
-    CHECK_EQ(res.stats.get("haHbmWrReqs"), 0.0);
+    // Round 29 (P3): the remote home keeps only tag/dir state, so the proxy
+    // dirty-victim data goes directly to the HBM write path (one HBM write).
+    CHECK_EQ(res.stats.get("haHbmWrReqs"), 1.0);
     // Only the 1 dirty victim WriteBackFull transfers 4 DAT flits across SLLC; the 3 writes transfer 0 SLLC DAT.
     CHECK_EQ(res.stats.get("sllcFlitsIn_DAT"), 4.0);
     // 3 MakeUnique + 1 WriteBackFull = 4 REQ/SNP flits across SLLC.

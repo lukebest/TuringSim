@@ -193,7 +193,7 @@ class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
     void accessDone(std::uint64_t id, fabric::Tick at, Next next);
     void fillLine(std::uint64_t line, std::uint32_t mask, bool dirty, fabric::Tick when,
                   fabric::GlobalPortId remoteHome = {});
-    void writeBackToL2(std::uint64_t id);
+    void writeBackToHbm(std::uint64_t id);
     void dmcIssue(IDmc::Op op, std::uint64_t addr, std::uint32_t bytes, fabric::Tick when, IDmc::Done done);
     void l2Read(std::uint64_t addr, std::uint32_t bytes, fabric::Tick when, IL2Buffer::Done done);
     void l2Write(std::uint64_t addr, std::uint32_t bytes, fabric::Tick when, IL2Buffer::Done done);
