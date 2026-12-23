@@ -7,7 +7,7 @@ namespace memsim {
 namespace ha {
 
 namespace {
-std::uint64_t mix(std::uint64_t x) {
+[[maybe_unused]] std::uint64_t mix(std::uint64_t x) {
     x ^= x >> 33;
     x *= 0xff51afd7ed558ccdULL;
     x ^= x >> 33;
@@ -75,13 +75,26 @@ std::size_t TagDir::setBase(std::uint64_t line) const {
             ((localSet << 1) | static_cast<std::uint64_t>(pipeBit)) % static_cast<std::uint64_t>(sets_);
         return static_cast<std::size_t>(gset * static_cast<std::uint64_t>(ways_));
     }
-    const std::uint64_t h =
-        deintlv_ > 0
-            ? deinterleaveAddr(line << lineLog_, static_cast<std::uint64_t>(deintlv_), intlvLog_) >> lineLog_
-            : mix(line);
-    const std::uint64_t l2 = h % static_cast<std::uint64_t>(l2Count_);
-    const std::uint64_t set = (h / static_cast<std::uint64_t>(l2Count_)) % static_cast<std::uint64_t>(sets_);
-    return static_cast<std::size_t>((l2 * static_cast<std::uint64_t>(sets_) + set) * static_cast<std::uint64_t>(ways_));
+    // Internal 3-slice L2 directory (Round 27): per-slice set index is the
+    // 9-bit fold of line-address bits 0..8 (256B line => PA bits 8..16),
+    // slice = (line >> log2(sets)) % l2Count, no pipe bit in the set index.
+    const auto bit = [line](int i) { return (line >> i) & 1ULL; };
+    std::uint64_t folded = 0;
+    folded |= (bit(0) ^ bit(4) ^ bit(8)) << 0;
+    folded |= (bit(1) ^ bit(5)) << 1;
+    folded |= (bit(2) ^ bit(6)) << 2;
+    folded |= (bit(3) ^ bit(7)) << 3;
+    folded |= bit(4) << 4;
+    folded |= bit(5) << 5;
+    folded |= bit(6) << 6;
+    folded |= bit(7) << 7;
+    folded |= bit(8) << 8;
+    int setShift = 0;
+    while ((std::uint64_t(1) << setShift) < static_cast<std::uint64_t>(sets_)) ++setShift;
+    const std::uint64_t set = sets_ > 0 ? (folded % static_cast<std::uint64_t>(sets_)) : 0;
+    const std::uint64_t slice = l2Count_ > 0 ? ((line >> setShift) % static_cast<std::uint64_t>(l2Count_)) : 0;
+    return static_cast<std::size_t>((slice * static_cast<std::uint64_t>(sets_) + set) *
+                                    static_cast<std::uint64_t>(ways_));
 }
 
 TagDir::Way *TagDir::find(std::uint64_t line) {

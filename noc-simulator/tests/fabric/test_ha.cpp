@@ -145,10 +145,10 @@ TEST(ha_config_defaults_and_shipped_file) {
     CHECK_EQ(f.dirSets, 512);
     CHECK_EQ(f.tagWays, 10);
     CHECK_EQ(f.l2Count, 3);
-    CHECK(f.dirGlobalSets);
-    CHECK_EQ(HaConfig::from(MemParams::parse("p_dir_global_set_en=0")).dirGlobalSets, false);
-    CHECK_EQ(f.lockCapacity, 128);
-    CHECK_EQ(f.lockTablePoolCount(), 128);
+    CHECK(!f.dirGlobalSets);
+    CHECK(HaConfig::from(MemParams::parse("p_dir_global_set_en=1")).dirGlobalSets);
+    CHECK_EQ(f.lockCapacity, 0);
+    CHECK_EQ(f.lockTablePoolCount(), 192);
     CHECK_EQ(f.txDatLimitBytesPerCycle, 44.0);
     CHECK_EQ(f.txDatLimitThreshold, 1024.0);
     CHECK_EQ(f.dmcGhz, 1.6);
@@ -474,8 +474,8 @@ TEST(ha_12top_spec_calibration) {
 }
 
 TEST(ha_tagdir_slice_capacity_and_global_set_override) {
-    // deintlvWays=1 leaves the line index unchanged, so lines 0/1/2 hit three
-    // different L2 slices when globalSets=false (3 slices x 1 set x 1 way).
+    // Default (globalSets=false): 3 independent L2 slices x sets. With sets=1,
+    // slice = (line >> 0) % 3, so lines 0/1/2 hit three different slices.
     memsim::ha::TagDir sliced(3, 1, 1, 4, 1, 9, 8, false);
     CHECK(!sliced.fill(0, 0xf, false).valid);
     CHECK(!sliced.fill(1, 0xf, false).valid);
@@ -484,10 +484,25 @@ TEST(ha_tagdir_slice_capacity_and_global_set_override) {
     CHECK(sliced.contains(1));
     CHECK(sliced.contains(2));
     CHECK(sliced.fill(3, 0xf, true).valid); // reuses slice 0
-    // globalSets=true collapses all slices onto one set of one way.
+    // globalSets=true keeps the legacy collapsed 512-set mode for A/B only.
     memsim::ha::TagDir global(3, 1, 1, 4, 1, 9, 8, true);
     CHECK(!global.fill(0, 0xf, false).valid);
     CHECK(global.fill(1, 0xf, false).valid);
+}
+
+TEST(ha_tagdir_internal_slice_set_hash) {
+    // Internal 3-slice hash: set = fold9(line bits 0..8), slice = (line >> 9) % 3.
+    memsim::ha::TagDir t(3, 512, 1, 4, 1, 9, 8, false);
+    // L4=1 contributes set bit 0 and bit 4 => set 0x11, slice 0.
+    CHECK(!t.fill(1ULL << 4, 0xf, false).valid);
+    CHECK(t.contains(1ULL << 4));
+    // Same low-9 fold, slice 0 again after adding 3 slices (3 << 9).
+    CHECK(t.fill((1ULL << 4) | (3ULL << 9), 0xf, false).valid);
+    CHECK(!t.contains(1ULL << 4));
+    // Different slice with the same set index must not evict slice 0 line.
+    CHECK(!t.fill(1ULL << 9, 0xf, false).valid); // slice 1, set 0
+    CHECK(!t.fill(2ULL << 9, 0xf, false).valid); // slice 2, set 0
+    CHECK(!t.fill(3ULL << 9, 0xf, false).valid); // slice 0, set 0
 }
 
 TEST(ha_tagdir_global_set_hash_bits) {
@@ -776,7 +791,9 @@ TEST(ha_proxy_remote_dirty_eviction_writeback_over_sllc) {
     CHECK_EQ(res.stats.get("stimResponses"), 3.0);
     CHECK_EQ(res.stats.get("haEvictions"), 1.0);
     CHECK_EQ(res.stats.get("haDirtyWritebacks"), 1.0);
-    CHECK_EQ(res.stats.get("haHbmWrReqs"), 1.0);
+    // Round 27: the remote home write-allocates the proxy victim in its L2,
+    // so no HBM write happens until that remote-home line is evicted again.
+    CHECK_EQ(res.stats.get("haHbmWrReqs"), 0.0);
     // Only the 1 dirty victim WriteBackFull transfers 4 DAT flits across SLLC; the 3 writes transfer 0 SLLC DAT.
     CHECK_EQ(res.stats.get("sllcFlitsIn_DAT"), 4.0);
     // 3 MakeUnique + 1 WriteBackFull = 4 REQ/SNP flits across SLLC.
@@ -1137,7 +1154,7 @@ TEST(ha_shared_pool_derivation) {
     const HaConfig f = HaConfig::from(MemParams::load(std::string(MEMSIM_DATA_DIR) + "/dv200_12top_hha.cfg"));
     CHECK(f.sharedPools);
     CHECK_EQ(f.protocolQueuePoolCount(), 88);
-    CHECK_EQ(f.lockTablePoolCount(), 128);
+    CHECK_EQ(f.lockTablePoolCount(), 192);
     CHECK_EQ(f.missBufPoolCount(), 88);
     CHECK_EQ(HaConfig::from(MemParams::parse("p_ha_lock_capacity=192")).lockTablePoolCount(), 192);
     CHECK_EQ(HaConfig::from(MemParams::parse("p_ha_lock_capacity=0")).lockTablePoolCount(), 192);

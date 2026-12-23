@@ -131,3 +131,41 @@ R26 正在验证 `dozeDirectBypass=false` 默认值以及 ll17 的 `p_ingress_qu
 2. 若 R26 的 `ing2` 对 ll17 有明显改善，则 C1 与 C2 的答案优先级最高。
 3. 若 R26 的 `mode1` 对 af01 无改善，则等待 B3 到 B5 的精确映射答案，不再继续枚举 TagDir mode。
 4. 填表与 R26 可以并行进行，填表不依赖 R26 的新仿真结果。
+
+## 6. R27 回填结论与实施记录
+
+### 6.1 最关键的已确认事实
+
+| 类别 | 回填结论 | 影响 |
+| --- | --- | --- |
+| L2 容量 | 每 HHA 3 slice，每 slice 512 set、10 way、256B，共 1536 set = 3932160B | 外部默认只有 512 global set × 10 way = 1/3 容量，直接抬高 d07/af01 驱逐与脏写回 |
+| L2 set/slice 映射 | set 为行地址 bit0..8 的 9-bit 折叠异或；slice 为高位行地址按 512 取整再对 3 取模；无 pipe 位，MSD 高位替换不参与 L2 set | 旧 `globalSet % 3` 与 pipe 位映射均不成立 |
+| Proxy L2 | 存在且开启，与 Home 共用同一 3-slice 目录；远端读写均在本地分配；容量与替换相同 | 外部 proxy 开关方向正确，容量需按 3-slice 修正 |
+| Proxy 写回 | Proxy 脏行驱逐应发普通写回并在 remote home L2 再次分配，不是 WriteBackFull 直达 HBM | 当前外部实现直接写 HBM，会抬高 d07/af01 的 HBM Wr |
+| Lock table | 每 HHA 总计 192，按 pipe 基础份额 96 加共享池；proxy 与 home 共用同一池，无独立 proxy 池 | 外部默认 128 与独立 proxy 池均错误 |
+| Miss/queue 共享 | proxy 与 local 共用四个池；ingress 31 为每 HHA 单份，协议队列 88、lock 192、data buffer 256 为共享池按 pipe 组切分 | 外部当前只统一了部分池，协议队列与 data buffer 仍需按 pipe 切分 |
+| 读命中占用 | 读命中只占 data buffer，不占 lock table 与 miss buffer | 外部当前对所有请求先拿锁，ll17 以 miss 为主影响小，但对混合用例有偏差 |
+| COC 参数 | 回填称实际 1 条 local pipe、tx req buf 配置 4 且写方向自适应到 8；同 line 不同 sector 写扩展合并为开启 | 与既有外部文档冲突，需二次确认后再改 |
+| COC 计数口径 | coalesce_fail 包含未命中与冲突缓冲等待；doze/hint bypass 语义与外部假设不同；full 含多类资源耗尽 | 不能再直接对比原始 COC 计数，需要重定义外部计数 |
+| Ring | 每跳 1 周期；HA/3DIO/COC 端口入出延迟与 port 配置一致；L1 swap 阈值 3/5，L2 swap 64/42 | 外部 ring 配置基本已对齐，ll17 尾延迟需从 NI 缓冲与设备 credit 侧继续查 |
+
+### 6.2 第一批已落地改动
+
+1. `TagDir` 默认改为 3 slice × 512 set × 10 way（1536 set，3.75 MiB），并按回填的 9-bit fold 与 slice 高位取模实现新映射；`p_dir_global_set_en=1` 保留旧 512-set 模式用于 A/B。
+2. `HaConfig::lockCapacity` 默认改为 0，使 `p_lock_table_capacity=192` 生效；lock table 总容量 192。
+3. 去除 proxy 独立的 `proxyLock_` 与 `proxyMissInFlight_`，proxy 与 home 共用 lock table 与 miss buffer 池。
+4. proxy 脏淘汰回写改为发往远端 home 并在远端 home L2 写分配（仅脏扇区），不再直接写 HBM；远端该行再次被驱逐时才写 HBM。
+5. 测试同步更新：`ha_tagdir_internal_slice_set_hash` 覆盖 9-bit fold 与 slice 取模；共享池锁表默认值改为 192；proxy 脏回写远端分配后 `haHbmWrReqs` 期望改为 0。
+
+### 6.3 待二次确认后再改的项
+
+1. B11 与 B12：远端写数据是否同时写 proxy 与 remote home 两份，proxy 驱逐到 remote home 的精确事务握手与数据路径。
+2. S1：`p_local_pipeline_cnt` 到底 1 还是 4，若为 1，地址中的 localPipe 字段与锁表切分如何处理。
+3. C3 与 C6：协议队列各子队列的类型、深度或占比、QoS 权重，以及 64 输入与 16 高优先队列如何对应现有参数。
+4. C5：pipelineDepth=5 与 pipeline2_delay=12 分别服务哪些请求流，实际路径延迟如何选择。
+5. D6 与 D7：写扩展合并后的下游 addr/size 与写数据发送方式；COC tx req buffer 写方向自适应到 8 的触发条件。
+
+### 6.4 下一轮与二次确认安排
+
+- `docs/calibration/prompt.md` 已更新为 Round 27 基线轮：`logs_r27`、`ABLATION_r27.md`、`export_ready_round27`，只跑 `ll17 d07 af01` 三个基线，不跑变体；Step 1 哨兵已改为当前新默认与新代码。
+- `docs/calibration/MICROARCH_CLARIFY_R27.md` 列出 6 个二次确认问题（Q1–Q6），供内部填写；batch 2 将在收到答案后实施。

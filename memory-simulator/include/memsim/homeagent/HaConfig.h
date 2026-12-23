@@ -39,8 +39,8 @@ struct HaConfig {
     int dirWays = 10;                  // p_l2CacheDirWayCnt (informational: no snoopers in CHI-lite)
     int tagWays = 10;                  // p_l2CacheTagWayCnt
     int protocolQueue = 88;            // p_protocol_que_depth (per HHA, shared by pipelines)
-    int lockTable = 192;               // p_lock_table_capacity (per HHA, shared by pipelines)
-    int lockCapacity = 128;            // p_ha_lock_capacity: effective shared-pool cap (0 = use lockTable)
+    int lockTable = 192;               // p_lock_table_capacity (per HHA total across pipelines)
+    int lockCapacity = 0;              // p_ha_lock_capacity: effective shared-pool cap (0 = use lockTable)
     int lockTablePerPipe = 0;          // p_lock_table_per_pipe: direct per-pipeline override (0 = lockTable)
     int mergeBuffer = 62;              // p_merge_buffer_capacity (per HHA, shared by pipelines)
     // Round 20: the hha.conf capacities are per HHA and shared by all pipelines
@@ -77,7 +77,7 @@ struct HaConfig {
     bool strictOrderEn = false;        // p_strict_order_en
     bool d2dUseSnpChannel = true;      // p_d2d_use_snp_channel
     bool proxyL2Cache = true;          // p_proxy_l2_cache_en
-    bool dirGlobalSets = true;         // p_dir_global_set_en (true = global sets 0..dirSets-1; false = dirSets per L2 slice, 3 slices total)
+    bool dirGlobalSets = false;        // p_dir_global_set_en (false = 3 L2 slices x dirSets independent sets; true = legacy global set)
     // Round 23 experimental TagDir set mapping (0 = Round 22 behavior).
     int dirSetMode = 0;                // p_dir_set_mode (0..7)
     int dirSetMsbBit = 37;             // p_dir_set_msb_bit (0..63, used by mode 5)

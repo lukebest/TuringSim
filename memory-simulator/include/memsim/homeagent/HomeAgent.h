@@ -115,7 +115,6 @@ class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
     ha::ProtocolQueue pq_;
     ha::ProtocolQueue d2dPq_;                     // Class-1 incoming D2D requests (deadlock-free)
     std::vector<ha::LockTable> lock_;
-    std::vector<ha::LockTable> proxyLock_;        // disjoint remote-home lines locked by proxy HA
     std::vector<ha::MergeBuffer> merge_;
     ha::TagDir tags_;
     std::unique_ptr<IL2Buffer> l2_;
@@ -147,8 +146,7 @@ class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
     std::set<fabric::Cycle> wakeups_;             // scheduled pump cycles
     fabric::Cycle lastPump_ = -1;
     int writebacks_ = 0;                          // victim writebacks in flight
-    std::vector<int> missInFlight_;               // outstanding local-home read misses (per-HHA pool by default)
-    std::vector<int> proxyMissInFlight_;          // outstanding proxy D2D read misses (per-HHA pool by default)
+    std::vector<int> missInFlight_;               // outstanding read misses (shared local/proxy pool)
     std::vector<int> localInFlight_;              // per-pipe reqs_ count for Class-0 rx_/local/proxy
     std::vector<int> d2dInFlight_;                // per-pipe reqs_ count for Class-1 d2dRx_
     std::vector<int> localActive_;                // per-pipe admitted past rx_ into pq_/pipeline
@@ -195,7 +193,7 @@ class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
     void accessDone(std::uint64_t id, fabric::Tick at, Next next);
     void fillLine(std::uint64_t line, std::uint32_t mask, bool dirty, fabric::Tick when,
                   fabric::GlobalPortId remoteHome = {});
-    void writeBackDmc(std::uint64_t id, fabric::Tick when);
+    void writeBackToL2(std::uint64_t id);
     void dmcIssue(IDmc::Op op, std::uint64_t addr, std::uint32_t bytes, fabric::Tick when, IDmc::Done done);
     void l2Read(std::uint64_t addr, std::uint32_t bytes, fabric::Tick when, IL2Buffer::Done done);
     void l2Write(std::uint64_t addr, std::uint32_t bytes, fabric::Tick when, IL2Buffer::Done done);
