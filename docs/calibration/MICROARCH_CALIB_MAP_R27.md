@@ -217,3 +217,19 @@ R28 证明了 512 set 目录与每 pipeline 独立池方向正确；R28 的代�
 ### 8.3 待 P1 精化
 
 R28 的 P1 文字公式无法按外部逐字复算同时命中三个样例，新增 `docs/calibration/MICROARCH_CLARIFY_R29.md` 请求两个样例的中间十六进制值与直接 PA 位 XOR 公式。收到后将替换 TagDir 默认 set 映射，并预期把 d07 与 af01 的驱逐和写回比例拉近 ESL。
+
+## 9. R29 结果与 P1 进一步确认
+
+### 9.1 R29 基线结果
+
+| Case | R28 Moon ns | R29 Moon ns | ESL ns | R29 偏差 | 关键指标 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| ll17 | 23642.0 | 24170.432 | 19488.0 | +24.03% | s5 HA mean 614.7 较 R28 853 下降，但 s6a Bot mean 1822.3 上升，botEjectFailures 1.69M，sllcTxBlocked 194k |
+| d07 | 14002.8 | 13525.2 | 14224.4 | -4.92% | HBM Wr 22098 对 ESL 15890，L2 RdLines 22205.8 对 15321，haDirtyWritebacks 22098 |
+| af01 | 17424.0 | 18300.74 | 16800.4 | +8.93% | HBM Wr 12891 对 ESL 9157，L2 RdLines 12996 对 9336.5，均为约 1.39 到 1.41 倍 |
+
+R29 证明 P3 与 P5 均按确认值生效：proxy 脏淘汰写回直接进入 HBM，d07 与 af01 的 HBM Wr 回到与 ESL 约 1.4 倍的比例，且两者比例一致，说明剩余结构性偏差主要来自 TagDir set 映射导致的额外冲突驱逐，而不是 proxy 写回路径；主流水移除 5+12 后 HA 平均延迟下降，但 ll17 的底部回程排队转移到 s6a 与底环弹出失败，后续需结合 P1 映射与队列水位继续收敛。
+
+### 9.2 P1 精确化状态
+
+R29 的 P1a 与 P1b 文字仍然存在自检矛盾：按 P1b 给出的 b 高位来源（PA 第 25 到 32 位、第 33 到 36 位），0x90c0000000 的 b 应含 0x60 与 0x8 高位，而 P1b 给出的 b 为 0x13，localSet 为 19。已新增 `docs/calibration/MICROARCH_CLARIFY_R30.md`，要求给出从 PA 位 D0 到 D47 到 pipe 与 v0 到 v7 的直接异或集合，以及五条地址的核算结果。收到前 TagDir 保持当前 512 set 映射不动。
