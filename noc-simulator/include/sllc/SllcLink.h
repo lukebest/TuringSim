@@ -74,6 +74,8 @@ class SllcLink : public fabric::DieLink, public fabric::Clocked {
     SllcConfig cfg_;
     std::array<std::unique_ptr<Port>, 2> ports_;
     std::vector<Stream> streams_;
+    std::vector<Stream> ctrlStreams_;
+    std::vector<Stream> datStreams_;
     fabric::SimKernel *kernel_ = nullptr;
     fabric::ClockDomain domain_;
     fabric::Cycle cycle_ = 0;

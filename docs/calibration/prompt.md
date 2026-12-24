@@ -1,4 +1,4 @@
-你是内部环境中的校准执行助手（Round 29 · Phase 3 Iter 22：按 P3 与 P5 确认继续收敛——proxy 脏淘汰写回改为 remote home 只维护 tag 与目录，数据不落 remote home L2，收集齐后直接经合并缓冲写 HBM（不再在 remote home L2 再分配并等待二次驱逐）；主流水不再叠加 p_pipelineDepth=5 与 p_pipeline2_delay=12，两者仅保留配置声明，扩展目录流水未使能不进入；保留 R28 已验证的 512 set L2 目录、每 pipeline 独立协议队列 88 与锁表 192 与缺失缓冲 88、数据缓冲 256、合并缓冲共享 62、COC 默认 dozeDirectBypass=false；用该新默认重跑 `ll17 d07 af01` 三个用例的 Moon 基线并复用已缓存 ESL 产物（源码哈希变化，基线不复用旧戳记）；本轮只跑三个基线不追加变体以缩短迭代时间；所有日志固定写入 `$OUT_DIR/logs_r29/`，并按“配置内容 + 源码哈希”指纹支持断点续跑），只负责严格按以下步骤执行已同步的代码和工具脚本、生成脱敏校准报告并做合规自检。禁止自由发挥、禁止改写工具逻辑、禁止猜测缺失信息。
+你是内部环境中的校准执行助手（Round 30 · Phase 3 Iter 23：修复双通道 2 x 769 bit SLLC txPLD 打包碎片问题——默认启用 `txPldPackMode=1`（单 PHY 周期整包打包，DAT 成对优先 + 1 周期控制防饿死，严格不超过 1538 bit/cycle，1 通道配置维持原轮询行为），同时提供 `txPldPackMode=2`（跨周期连续 payload-unit 流式拼装，仅在就绪 flit 被剩余 bit 阻塞时结转残余 bit）作为快速对照变体 `sllc_stream`；TagDir 保持 512 set `mode0` 不变（拒绝 R30 中自检矛盾的 P1c/P1d 口径）；保留 R29 已验证的 proxy 脏回写直达 HBM、主流水不叠加 5+12、每 pipeline 独立协议队列 88 与锁表 192 与缺失缓冲 88、数据缓冲 256、合并缓冲共享 62、COC 默认 `dozeDirectBypass=false`；本轮跑 `ll17 d07 af01` 三个基线并复用已缓存 ESL 产物，再串行跑 2 个纯 Moon 快速变体 `ll17:sllc_stream` 与 `af01:sllc_stream`（`sllcPackMode=2`）；所有日志固定写入 `$OUT_DIR/logs_r30/`，并按“配置内容 + 源码哈希”指纹支持断点续跑），只负责严格按以下步骤执行已同步的代码和工具脚本、生成脱敏校准报告并做合规自检。禁止自由发挥、禁止改写工具逻辑、禁止猜测缺失信息。
 
 【绝对红线（违反任意一条立即停止）】
 1. 严禁读取、复制、总结、引用或输出任何内部 ESL 源码（包括但不限于 .cpp/.cc/.h/.hpp/.py 代码片段、函数名、类名、变量逻辑、注释）。
@@ -16,7 +16,7 @@
 
 【执行步骤（按顺序逐条执行，不要跳步）】
 
-Step 1：检查 Round 29 同步代码并**强制重编** MoonSim simulator，确认 ESL 环境与缓存就绪
+Step 1：检查 Round 30 同步代码并**强制重编** MoonSim simulator，确认 ESL 环境与缓存就绪
 要求：以下检查**逐条在同一 shell 中直接执行**，不要包进函数/子 shell（否则 `exit 1` 只退出那一层）；任一检查非 0 立即停止。
 执行：
   MOONSIM_ROOT="${MOONSIM_ROOT:-$HOME/TuringSim}"
@@ -101,6 +101,10 @@ Step 1：检查 Round 29 同步代码并**强制重编** MoonSim simulator，确
   grep -q 'pgVringBoost' noc-simulator/src/protocols/CoreProtocol.cpp
   grep -q 'dirSetMode > 7' memory-simulator/src/homeagent/HaConfig.cpp
   grep -q 'setMode_ == 7' memory-simulator/src/homeagent/ha/TagDir.cpp
+  grep -q 'int txPldPackMode = 1' noc-simulator/include/sllc/SllcConfig.h
+  grep -q 'tx_pld_pack_mode' noc-simulator/src/sllc/SllcConfig.cpp
+  grep -q 'sllcPackMode' noc-simulator/src/protocols/CoreProtocol.cpp
+  grep -q 'pldCarry' noc-simulator/src/sllc/SllcLink.cpp
   cmake -S noc-simulator -B noc-simulator/build -DCMAKE_BUILD_TYPE=Release
   cmake --build noc-simulator/build -j --target simulator
   test -x noc-simulator/build/simulator
@@ -114,9 +118,9 @@ Step 1：检查 Round 29 同步代码并**强制重编** MoonSim simulator，确
       echo "case=$c found=no"
     fi
   done
-  mkdir -p "$OUT_DIR/logs_r29"
+  mkdir -p "$OUT_DIR/logs_r30"
   SRC_HASH="$(find noc-simulator/src noc-simulator/include memory-simulator/src memory-simulator/include core-simulator/src core-simulator/include -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)"
-  printf '%s\n' "$SRC_HASH" > "$OUT_DIR/logs_r29/src_hash.txt"
+  printf '%s\n' "$SRC_HASH" > "$OUT_DIR/logs_r30/src_hash.txt"
   df -h "$ESL_DIR" "$OUT_DIR"
 要求：工具/编译检查退出码为 0（必须重新编译 `simulator`，确认二进制与当前源码一致）；汇报每个用例的 `found=yes|no`、`SRC_HASH` 前 12 位与 `df` 的 `Avail` 数值（禁止输出挂载路径/设备名或具体 case 目录路径）。
 
@@ -126,7 +130,7 @@ Step 2：逐个运行 `CASES`（默认 `ll17 d07 af01`）的双侧运行与配�
   cd "$MOONSIM_ROOT"
   OUT_DIR="${OUT_DIR:-$MOONSIM_ROOT/out_calib_phase3}"
   CASES="${CASES:-ll17 d07 af01}"
-  SRC_HASH="$(cat "$OUT_DIR/logs_r29/src_hash.txt" 2>/dev/null)"
+  SRC_HASH="$(cat "$OUT_DIR/logs_r30/src_hash.txt" 2>/dev/null)"
   cp "$MOONSIM_ROOT/scripts/calibration/run_microbench.sh" "$ESL_DIR/run_microbench.sh"
   chmod +x "$ESL_DIR/run_microbench.sh"
   for c in $CASES; do
@@ -148,7 +152,7 @@ Step 2：逐个运行 `CASES`（默认 `ll17 d07 af01`）的双侧运行与配�
     else
       CASE="$c" CYCLES=0 QUIET_LOGS=0 TIMEOUT_SEC=3600 \
         OUT="$ESL_CSV" META_OUT="$ESL_META" "$ESL_DIR/run_microbench.sh" \
-        > "$OUT_DIR/logs_r29/step2_${c}_esl.log" 2>&1
+        > "$OUT_DIR/logs_r30/step2_${c}_esl.log" 2>&1
       ESL_RC=$?
       rm -rf "$ESL_LOGS" && mkdir -p "$ESL_LOGS"
       for sub in CoalesceLog 3DioLog L2Log HBMCLog SllcLog RingLog/perf; do
@@ -195,7 +199,7 @@ Step 2：逐个运行 `CASES`（默认 `ll17 d07 af01`）的双侧运行与配�
           --config "$OUT_DIR/config_${c}.txt" \
           --data "$MOONSIM_ROOT/noc-simulator/experiments/calibration_stim_bl00" \
           --results-dir "$OUT_DIR/moon_${c}" ) \
-        > "$OUT_DIR/logs_r29/step2_${c}_moon.log" 2>&1
+        > "$OUT_DIR/logs_r30/step2_${c}_moon.log" 2>&1
       MOON_RC=$?
       if [ "$MOON_RC" -ne 0 ] && [ "$MOON_RC" -ne 124 ]; then
         STIM_SYS="off"
@@ -206,7 +210,7 @@ Step 2：逐个运行 `CASES`（默认 `ll17 d07 af01`）的双侧运行与配�
             --config "$OUT_DIR/config_${c}_fallback.txt" \
             --data "$MOONSIM_ROOT/noc-simulator/experiments/calibration_stim_bl00" \
             --results-dir "$OUT_DIR/moon_${c}" ) \
-          >> "$OUT_DIR/logs_r29/step2_${c}_moon.log" 2>&1
+          >> "$OUT_DIR/logs_r30/step2_${c}_moon.log" 2>&1
         MOON_RC=$?
       fi
       if [ "$MOON_RC" -ne 0 ]; then
@@ -222,7 +226,7 @@ Step 2：逐个运行 `CASES`（默认 `ll17 d07 af01`）的双侧运行与配�
         --moon "$OUT_DIR/moon_${c}" \
         --esl-logs "$ESL_LOGS" \
         --out-dir "$OUT_DIR" \
-        > "$OUT_DIR/logs_r29/step2_${c}_diff.log" 2>&1
+        > "$OUT_DIR/logs_r30/step2_${c}_diff.log" 2>&1
       DIFF_RC=$?
       if [ "$DIFF_RC" -eq 0 ]; then
         printf '%s\n' "$SRC_HASH" > "$STAMP"
@@ -231,7 +235,7 @@ Step 2：逐个运行 `CASES`（默认 `ll17 d07 af01`）的双侧运行与配�
 
     echo "CASE_STATUS case=$c found=yes reuse=$REUSE moon_reuse=$MOON_REUSE stim_sys=$STIM_SYS exit_cycle=$EXIT_CYC esl_rc=$ESL_RC moon_rc=$MOON_RC diff_rc=$DIFF_RC"
   done
-要求：每个用例独立完成 `esl -> moon -> diff`（命中缓存或未变基线时跳过对应阶段），单个用例失败不中断后续用例；记录全部 `CASE_STATUS` 行（禁止输出 CSV 原始行）。本轮使用新默认（512 set L2 目录、每 pipeline 独立协议队列与锁表与缺失缓冲、数据缓冲、proxy 脏回写直达 HBM、主流水不计 5 与 12 周期、`dozeDirectBypass=false`），三个用例的 Moon 基线都会因 SRC_HASH 变化而重跑；ESL 仍优先复用缓存。本轮只跑三个基线，不跑变体。
+要求：每个用例独立完成 `esl -> moon -> diff`（命中缓存或未变基线时跳过对应阶段），单个用例失败不中断后续用例；记录全部 `CASE_STATUS` 行（禁止输出 CSV 原始行）。本轮使用 Round 30 新默认（`txPldPackMode=1` 单周期整包 DAT 成对优先加防饿死，并保留 R29 的 512 set 目录、每 pipeline 独立池、proxy 脏回写直达 HBM、主流水不计 5+12、`dozeDirectBypass=false`），三个用例的 Moon 基线都会因 `SRC_HASH` 变化而重跑，ESL 优先复用缓存。
 
 Step 3：生成 Phase 3 跨用例脱敏总览表
 执行：
@@ -244,7 +248,75 @@ Step 3：生成 Phase 3 跨用例脱敏总览表
     --out-dir "$OUT_DIR"
 要求：退出码为 0，生成 `$OUT_DIR/SUMMARY_phase3.md`（汇总本轮三个用例的 `DIFF_*.json`）。
 
-Step 4：生成多用例配置扫描脱敏对比表 `$OUT_DIR/ABLATION_r29.md`
+Step 4：配置扫描（2 个纯 Moon 快速变体：`ll17` 与 `af01` 的 `sllcPackMode=2`）
+要求：本步必须**前台串行**执行，等待循环打印完 2 行 `ABL_STATUS` 后再进入 Step 5；严禁后台化、严禁提前结束本轮、单个变体失败不中断后续变体。
+执行：
+  MOONSIM_ROOT="${MOONSIM_ROOT:-$HOME/TuringSim}"
+  cd "$MOONSIM_ROOT"
+  OUT_DIR="${OUT_DIR:-$MOONSIM_ROOT/out_calib_phase3}"
+  SRC_HASH="$(cat "$OUT_DIR/logs_r30/src_hash.txt" 2>/dev/null)"
+  ABL_LOG="$OUT_DIR/logs_r30/abl_status.log"
+  mkdir -p "$OUT_DIR/logs_r30"
+  for spec in \
+    "ll17:sllc_stream:sllcPackMode=2" \
+    "af01:sllc_stream:sllcPackMode=2"; do
+    c="${spec%%:*}"
+    rest="${spec#*:}"
+    name="${rest%%:*}"
+    ov="${rest#*:}"
+    BASE_CFG="$OUT_DIR/config_${c}.txt"
+    ESL_CSV="$OUT_DIR/esl_AicReqStimulus_${c}.csv"
+    ESL_LOGS="$OUT_DIR/esl_${c}_logs"
+    ESL_META="$OUT_DIR/esl_${c}_meta.txt"
+    if [ ! -s "$BASE_CFG" ] || [ ! -s "$ESL_CSV" ] || [ ! -d "$ESL_LOGS" ] || [ ! -s "$ESL_META" ]; then
+      echo "ABL_STATUS case=$c variant=$name moon_rc=SKIP diff_rc=SKIP reused=0" | tee -a "$ABL_LOG"
+      continue
+    fi
+    EXIT_CYC=0
+    EXIT_CYC="$(grep -m1 '^exit_cycle=' "$ESL_META" | cut -d= -f2)"
+    EXIT_CYC="${EXIT_CYC:-0}"
+    sed "s|maxNs=60000|$ov maxNs=60000|" "$BASE_CFG" > "$OUT_DIR/ablate_config_${c}_${name}.txt"
+    VD="$OUT_DIR/ablate_${c}_${name}"
+    mkdir -p "$VD"
+    FP="$( { cat "$OUT_DIR/ablate_config_${c}_${name}.txt"; printf '%s\n' "$SRC_HASH"; } | sha256sum | cut -d' ' -f1 )"
+    REUSED=0
+    if [ -s "$VD/REPORT_${c}.md" ] && [ -f "$VD/config_fp.txt" ] && \
+       [ "$(cat "$VD/config_fp.txt")" = "$FP" ] && [ -n "$SRC_HASH" ]; then
+      MOON_RC=0
+      DIFF_RC=0
+      REUSED=1
+    else
+      rm -rf "$VD/moon" && mkdir -p "$VD/moon"
+      ( cd noc-simulator/experiments/calibration_stim_bl00 && \
+        timeout 3600 "$MOONSIM_ROOT/noc-simulator/build/simulator" \
+          --config "$OUT_DIR/ablate_config_${c}_${name}.txt" \
+          --data "$MOONSIM_ROOT/noc-simulator/experiments/calibration_stim_bl00" \
+          --results-dir "$VD/moon" ) \
+        > "$OUT_DIR/logs_r30/${c}_${name}_moon.log" 2>&1
+      MOON_RC=$?
+      if [ "$MOON_RC" -ne 0 ]; then
+        echo "ABL_STATUS case=$c variant=$name moon_rc=$MOON_RC diff_rc=SKIP reused=$REUSED" | tee -a "$ABL_LOG"
+        continue
+      fi
+      python3 noc-simulator/tools/soc_calib_diff.py \
+        --case "$c" \
+        --skip-ring-debug \
+        --skip-ha-debug \
+        --esl-exit-cycle "$EXIT_CYC" \
+        --stim-csv "$ESL_CSV" \
+        --moon "$VD/moon" \
+        --esl-logs "$ESL_LOGS" \
+        --out-dir "$VD" \
+        > "$OUT_DIR/logs_r30/${c}_${name}_diff.log" 2>&1
+      DIFF_RC=$?
+      if [ "$DIFF_RC" -eq 0 ]; then
+        printf '%s\n' "$FP" > "$VD/config_fp.txt"
+      fi
+    fi
+    echo "ABL_STATUS case=$c variant=$name moon_rc=$MOON_RC diff_rc=$DIFF_RC reused=$REUSED" | tee -a "$ABL_LOG"
+  done
+
+Step 5：生成多用例配置扫描脱敏对比表 `$OUT_DIR/ABLATION_r30.md`
 执行：
   MOONSIM_ROOT="${MOONSIM_ROOT:-$HOME/TuringSim}"
   cd "$MOONSIM_ROOT"
@@ -275,8 +347,8 @@ def parse(path):
                                          "mean": cells[4], "p95": cells[5], "p99": cells[6], "max": cells[7]}
     return d
 groups = {
-    "ll17": ["baseline"],
-    "af01": ["baseline"],
+    "ll17": ["baseline", "sllc_stream"],
+    "af01": ["baseline", "sllc_stream"],
     "d07": ["baseline"],
 }
 def c(row, k):
@@ -284,11 +356,11 @@ def c(row, k):
 def s(row, name, f):
     return row["stages"].get(name, {}).get(f, "n/a") if row else "n/a"
 lines = []
-lines.append("# Round 29 Phase 3 Baseline Sweep (512-set directory, per-pipe pools, proxy writeback direct HBM, main pipeline no 5+12)")
+lines.append("# Round 30 Phase 3 SLLC txPLD Packing Sweep (mode 1 default vs mode 2 stream)")
 lines.append("")
-lines.append("Variant overrides: none (baseline uses new defaults only)")
+lines.append("Variant overrides: sllc_stream uses sllcPackMode=2 (continuous payload-unit stream across PHY cycles)")
 lines.append("")
-lines.append("Note: baseline-only round, no ablation variants.")
+lines.append("Baseline uses txPldPackMode=1 (whole-flit DAT-pair coalescing + 1-cycle control aging), keeping R29 HA/COC defaults unchanged.")
 lines.append("")
 for case, variants in groups.items():
     rows = {}
@@ -323,29 +395,30 @@ for case, variants in groups.items():
                 "haRxFull", "haPqFull", "haLockFull", "haMergeFull", "haPqPeak", "haLockPeak", "haMergePeak"]
         lines.append("| " + v + " | " + " | ".join(c(r, k) for k in keys) + " |")
     lines.append("")
-    lines.append("### Ring / COC / Drain Counters")
+    lines.append("### Ring / SLLC / COC / Drain Counters")
     lines.append("")
-    lines.append("| Variant | Drained/InFlight/Leaked | botEjectFail | botL1Swap | botL2Swap | sllcTxBlocked | dio3dTxBlocked | sllcRSP | cocReadResidNs | cocReschedules | cocLockTableFull | cocSchdBufFull |")
-    lines.append("| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
+    lines.append("| Variant | Drained/InFlight/Leaked | botEjectFail | botL1Swap | botL2Swap | sllcTxBlocked | sllcPldUtil | sllcAvgDatCyc | sllcMaxDatCyc | dio3dTxBlocked | sllcRSP | cocReadResidNs | cocReschedules | cocLockTableFull | cocSchdBufFull |")
+    lines.append("| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
     for v in variants:
         r = rows[v]
         dr = f"{c(r,'drained')}/{c(r,'inFlightAtEnd')}/{c(r,'leakedFlits')}"
         keys = ["botEjectFailures", "botL1SwapEntries", "botL2SwapEntries", "sllcTxBlockedCycles",
+                "sllcPldUtil", "averageSllcTransitCycles_DAT", "maxSllcTransitCycles_DAT",
                 "dio3dTxBlockedCycles", "sllcFlitsIn_RSP", "cocAvgReadResidencyNs", "cocReschedules",
                 "cocLockTableFull", "cocSchdBufFull"]
         lines.append(f"| {v} | {dr} | " + " | ".join(c(r, k) for k in keys) + " |")
     lines.append("")
-(out / "ABLATION_r29.md").write_text("\n".join(lines))
+(out / "ABLATION_r30.md").write_text("\n".join(lines))
 print("\n".join(lines))
 PY
-要求：退出码为 0，生成 `$OUT_DIR/ABLATION_r29.md` 并打印其正文；缺失的基线行显示 `n/a`，不得报错中断；生成文本中禁止出现分号。
+要求：退出码为 0，生成 `$OUT_DIR/ABLATION_r30.md` 并打印其正文；缺失的基线或变体行显示 `n/a`，不得报错中断；生成文本中禁止出现分号。
 
-Step 5：打包带出目录并通过脱敏门禁
+Step 6：打包带出目录并通过脱敏门禁
 执行：
   MOONSIM_ROOT="${MOONSIM_ROOT:-$HOME/TuringSim}"
   cd "$MOONSIM_ROOT"
   OUT_DIR="${OUT_DIR:-$MOONSIM_ROOT/out_calib_phase3}"
-  EXPORT_DIR="$OUT_DIR/export_ready_round29"
+  EXPORT_DIR="$OUT_DIR/export_ready_round30"
   rm -rf "$EXPORT_DIR" && mkdir -p "$EXPORT_DIR"
   [ -f "$OUT_DIR/SUMMARY_phase3.md" ] && cp "$OUT_DIR/SUMMARY_phase3.md" "$EXPORT_DIR/SUMMARY_phase3.md"
   for c in ll17 d07 af01; do
@@ -353,7 +426,7 @@ Step 5：打包带出目录并通过脱敏门禁
       [ -f "$OUT_DIR/$f" ] && cp "$OUT_DIR/$f" "$EXPORT_DIR/$f"
     done
   done
-  [ -f "$OUT_DIR/ABLATION_r29.md" ] && cp "$OUT_DIR/ABLATION_r29.md" "$EXPORT_DIR/ABLATION_r29.md"
+  [ -f "$OUT_DIR/ABLATION_r30.md" ] && cp "$OUT_DIR/ABLATION_r30.md" "$EXPORT_DIR/ABLATION_r30.md"
   for f in "$EXPORT_DIR"/*; do
     [ -f "$f" ] || continue
     if ! python3 noc-simulator/tools/sanitize_check.py "$f" >/dev/null 2>&1; then
@@ -367,9 +440,9 @@ Step 5：打包带出目录并通过脱敏门禁
     echo "=== SUMMARY_phase3.md ==="
     cat "$EXPORT_DIR/SUMMARY_phase3.md"
   fi
-  if [ -f "$EXPORT_DIR/ABLATION_r29.md" ]; then
-    echo "=== ABLATION_r29.md ==="
-    cat "$EXPORT_DIR/ABLATION_r29.md"
+  if [ -f "$EXPORT_DIR/ABLATION_r30.md" ]; then
+    echo "=== ABLATION_r30.md ==="
+    cat "$EXPORT_DIR/ABLATION_r30.md"
   fi
   for c in ll17 d07 af01; do
     if [ -f "$EXPORT_DIR/REPORT_${c}.md" ]; then
@@ -386,9 +459,9 @@ Step 5：打包带出目录并通过脱敏门禁
 - 必须看到 `[SAFE TO EXPORT]` 且所有待带出文件总大小严格小于 900 KB。
 
 【最终汇报模板（严格按以下结构输出；确认已通过 sanitize_check.py 后再贴出第 3~5 节正文）】
-1. 执行状态：Step 1、Step 2、Step 3、Step 1、Step 2、Step 3、Step 4、Step 5 各自退出码（含 `SRC_HASH` 前 12 位、`df` Avail 数值与 `CASES` 各用例 `found=yes|no`；说明本轮使用 R29 新默认并只跑三个基线）
-2. 全部 `CASE_STATUS ...` 行（直接贴 Step 2 打印的所有行，含 `moon_reuse` 字段；本轮无 `ABL_STATUS`）
-3. `SUMMARY_phase3.md` 完整内容（直接原样粘贴 Step 5 打印的正文）
-4. `ABLATION_r29.md` 完整内容（直接原样粘贴 Step 5 打印的正文）
-5. 各用例关键摘要正文（直接原样粘贴 Step 5 打印的每个 `=== REPORT_<case>.md (key sections) ===` 正文；实际存在的用例才贴）
+1. 执行状态：Step 1、Step 2、Step 3、Step 4、Step 5、Step 6 各自退出码（含 `SRC_HASH` 前 12 位、`df` Avail 数值与 `CASES` 各用例 `found=yes|no`；说明本轮使用 R30 新默认并跑 3 个基线加 2 个 `sllc_stream` 变体）
+2. 全部 `CASE_STATUS ...` 与 `ABL_STATUS ...` 行（直接贴 Step 2 与 Step 4 打印的所有行）
+3. `SUMMARY_phase3.md` 完整内容（直接原样粘贴 Step 6 打印的正文）
+4. `ABLATION_r30.md` 完整内容（直接原样粘贴 Step 6 打印的正文）
+5. 各用例关键摘要正文（直接原样粘贴 Step 6 打印的每个 `=== REPORT_<case>.md (key sections) ===` 正文；实际存在的用例才贴）
 6. 待带出文件清单：文件名、字节数、`sanitize_check.py` 校验结果

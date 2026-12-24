@@ -66,6 +66,7 @@ std::map<std::string, Setter> setters() {
     m["tx_pld_bits"] = i(&SllcConfig::txPldBits);
     m["lane_cnt"] = i(&SllcConfig::laneCnt);
     m["tx_pld_dat_mix_enable"] = b(&SllcConfig::txPldDatMixEnable);
+    m["tx_pld_pack_mode"] = i(&SllcConfig::txPldPackMode);
     m["sub_channel_cnt"] = [](SllcConfig &c, const std::string &v, const std::string &x) {
         std::stringstream ss(v);
         std::string item;
@@ -138,6 +139,7 @@ void SllcConfig::validate(const std::string &origin) const {
     if (txBufDelay < 0) fail("tx_buf_delay must be >= 0");
     if (txPldBits < 1) fail("tx_pld_bits must be >= 1");
     if (laneCnt < 1) fail("lane_cnt must be >= 1");
+    if (txPldPackMode < 0 || txPldPackMode > 2) fail("tx_pld_pack_mode must be 0, 1 or 2");
     for (int ch = 0; ch < kChannelCount; ch++) {
         const std::string n = kChanKey[ch];
         if (subChannels[ch] < 1 || subChannels[ch] > 4) fail("sub_channel_cnt values must be 1..4");

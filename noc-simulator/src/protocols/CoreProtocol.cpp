@@ -27,7 +27,7 @@ namespace {
 const std::vector<std::string> kKeys = {"workload", "stim",     "corecfg", "cores",  "mem",     "memNs",  "maxNs",  "mechanisms",
                                         "gateway",  "detail",  "percore", "coc",    "coccfg", "percoc", "hacfg",
                                         "perha",    "l2cfg",   "hbmcfg",  "intlv",  "dawcfg", "dfw",    "bwSampleNs",
-                                        "haExclude", "haProxy", "pgVringBoost", "trace",  "traceDir", "traceWindowNs", "waveStartNs",
+                                        "haExclude", "haProxy", "pgVringBoost", "sllcPackMode", "trace",  "traceDir", "traceWindowNs", "waveStartNs",
                                         "stimBypassBiu", "stimIncludeSys", "calibTrace"};
 const std::string kCorePrefix = "core.";
 const std::string kCocPrefix = "coc.";
@@ -64,6 +64,11 @@ CoreWorkloadSpec CoreWorkloadSpec::parse(const std::string &text) {
         const std::string pb = s.str("pgVringBoost", "");
         if (pb != "0" && pb != "1" && pb != "true" && pb != "false")
             throw std::runtime_error("CoreProtocol: pgVringBoost must be 0, 1, true or false");
+    }
+    if (s.kv.count("sllcPackMode")) {
+        const std::string pm = s.str("sllcPackMode", "");
+        if (pm != "0" && pm != "1" && pm != "2")
+            throw std::runtime_error("CoreProtocol: sllcPackMode must be 0, 1 or 2");
     }
     const std::string dfw = s.str("dfw", "off");
     if (dfw != "on" && dfw != "off") throw std::runtime_error("CoreProtocol: dfw must be on or off");
@@ -225,6 +230,7 @@ std::string CoreWorkloadSpec::tag() const {
         if (e.first.compare(0, kDawPrefix.size(), kDawPrefix) == 0) os << "_daw-" << e.first.substr(kDawPrefix.size()) << e.second;
     if (kv.count("mechanisms")) os << "_mech-" << str("mechanisms", "");
     if (kv.count("pgVringBoost")) os << "_pgboost" << str("pgVringBoost", "");
+    if (kv.count("sllcPackMode")) os << "_sllcpack" << str("sllcPackMode", "");
     for (const auto &e : kv)
         if (e.first.compare(0, kCorePrefix.size(), kCorePrefix) == 0)
             os << "_" << e.first.substr(kCorePrefix.size()) << e.second;
@@ -927,6 +933,9 @@ void runMultiRingCoreExperiment(const std::string &systemPath, const CoreWorkloa
     if (spec.kv.count("pgVringBoost")) {
         const std::string pb = spec.str("pgVringBoost", "");
         topo->detour.pgVringBoost = (pb == "1" || pb == "true");
+    }
+    if (spec.kv.count("sllcPackMode")) {
+        topo->sllc.txPldPackMode = std::stoi(spec.str("sllcPackMode", ""));
     }
     ring::Mechanisms mech;
     mech.apply(topo->mechanisms);
