@@ -75,7 +75,7 @@ MoonSim 在内核与端口层原生支持 **Cycle-Accurate（周期精确）** �
 | 子系统 | 可选建模粒度与实现 | 切换 / 替换方式 |
 | --- | --- | --- |
 | 互连 / 链路层 | 周期精确：`MultiRingFabric`、3DIO、D2D SLLC、WSE `GraphFabric` | 配置驱动拓扑与协议 |
-| Core 侧 | TLM（默认 `AiCore`）、无核回放（`StimCore`）、周期精确合成发包（`SyntheticRequester`）或外部 Cycle-Accurate / Superscalar Core | 运行时 `stim=<csv>`；编译期 `-DCORESIM_DIR=<path>`（继承 `CycleEndpoint` 或 `TlmEndpoint` 均可） |
+| Core 侧 | TLM（默认 `AiCore`）、无核回放（`StimCore`）、周期精确合成发包（`SyntheticRequester`）或外部 Cycle-Accurate / Superscalar Core | 运行时 `stim=<csv>`；编译期 `-DCORESIM_DIR=<path>`（继承 `CycleEndpoint` 或 `TlmEndpoint`，并必选复用 `coresim::Biu` + `coresim::ICoreNode`） |
 | Memory / HA / COC 侧 | TLM 固定延迟（`FixedLatencyMemory`）、周期精确（`CycleMemory`）或完整存储层次（`HomeAgent` + `L2Buffer`/`stub` + `HBM`/`stub`，`coc=on\|off`） | 运行时 `mem=tlm\|cycle\|ha`、`coc=on\|off`；编译期 `-DMEMSIM_DIR=<path>` |
 
 **工程价值**：架构探索早期可使用 TLM 组合高速扫描设计空间；定位到关键瓶颈后，可单独将 Core、NoC/Link 或 Memory 子系统逐步替换为 Cycle-Accurate 模型，无需修改对端模块与协议栈，实现渐进式精化。
@@ -84,20 +84,28 @@ MoonSim 在内核与端口层原生支持 **Cycle-Accurate（周期精确）** �
 
 ## 3. Core BIU 接口与可插拔 Core 仿真器对接
 
-为了支持后续将内置的 TLM `AiCore` 无缝替换为 **Cycle-Accurate Core / Superscalar Core** 等外部核仿真器，MoonSim 在 `noc-simulator` 与 `core-simulator` 之间定义了两层解耦边界：
+当前仿真器的 **NoC 接口（`fabric::NocPort` 与 CHI 协议）是确定的基础设施**；面向任何可插拔的 Core 仿真器（内置 TLM `AiCore` 或后续替换的 **Cycle-Accurate Core / Superscalar Core**），**`coresim::Biu` 是必选复用的核心接口层（而非可选）**——不接入 Core BIU，核侧模型无法生成符合协议、路由与子通道约束的合法 NoC 注入流量。
 
 ```text
   ┌─────────────────────────────────────────────────────────────────────┐
-  │  Core 仿真器 (内置 AiCore / StimCore / 外部 Cycle-Accurate Core)     │
+  │  Core 执行模型 (内置 AiCore / 外部 Cycle-Accurate / Superscalar Core) │
   │    - 必须实现 coresim::ICoreNode (coresim/api/CoreNodeIf.h)         │
-  │    - 可选方式 A：继承 fabric::CycleEndpoint，周期级直连 NocPort      │
-  │    - 可选方式 B：继承 fabric::TlmEndpoint，借助 TlmPortAdapter 接入  │
-  │    - 可选复用：coresim::Biu (MemOp 接口，含 ROB/OSTD/STB/CHI 握手)   │
+  │    - 继承 fabric::CycleEndpoint 或 fabric::TlmEndpoint              │
+  │    - 产出访存请求 MemOp，在 Done 回调中推进核内 ROB / LSQ 状态       │
+  └──────────────────────────────────┬──────────────────────────────────┘
+                                     │ MemOp / Done 回调（必选对接）
+                                     ▼
+  ┌─────────────────────────────────────────────────────────────────────┐
+  │  Core BIU 层: coresim::Biu (必选复用 — 不接则无法生成 NoC 注入流量)   │
+  │    - AddressMap 寻址 / 双端口通道选择 / TxnID 与 subChannel 分配     │
+  │    - ROB / OSTD / STB 在途限制、CbusyThrottle 与 srcfc_dfw 限流      │
+  │    - CHI 握手编排（Read/Write/Atomic）与 Submit / onResponse 转换    │
   └──────────────────────────┬──────────────────────┬───────────────────┘
                              │ port 0 (lo / ring0)  │ port 1 (hi / ring1)
                              ▼                      ▼
   ┌─────────────────────────────────────────────────────────────────────┐
-  │  fabric::NocPort (每核 2 端口，1.5 GHz，64 B flit，TxStage 信用机制) │
+  │  确定的 NoC 基础设施接口: fabric::NocPort (每核 2 端口)              │
+  │    1.5 GHz，64 B flit，TxStage 信用机制                              │
   │    CHI 通道: REQ(1 sub) / RSP(2 sub) / SNP(1 sub) / DAT(2 sub)      │
   └─────────────────────────────────────────────────────────────────────┘
                                          │
@@ -105,21 +113,39 @@ MoonSim 在内核与端口层原生支持 **Cycle-Accurate（周期精确）** �
             Multi-Ring NoC / COC / 3DIO / D2D SLLC / HA / L2 / HBM3
 ```
 
-### 3.1 物理端口与时序契约
+### 3.1 必选复用的 Core BIU 接口 (`coresim::Biu` + `MemOp`)
+
+核心头文件：`core-simulator/include/coresim/Biu.h`、`core-simulator/include/coresim/Pipeline.h`、`core-simulator/include/coresim/CoreConfig.h`。
+
+所有接入的 Core 仿真器**必须**将访存请求封装为 `coresim::MemOp`（`kind`、`addr`、`size`、`partial`、`chan=-1|0|1`、`owner`、`stimTag`），经由 `coresim::Biu` 生成并管理注入 NoC 的 CHI 事务：
+
+- **必选接线**：
+  - `bind(chanPorts, submit, done)`：绑定该核的 2 个 `NocPort` 信息、`Submit` 发送回调（由 `CycleEndpoint` 的 `canSend/send` 或 `TlmEndpoint::submit` 承接）以及 `Done` 完成回调（推进核内流水线/ROB/LSQ）。
+  - 发起与回收：`pushRead(op)`、`issueReads(now)`、`canAcceptWrite()`、`pushWrite(op, now)`、`onResponse(txn, now)`、`busy()`；启用 `dfw=on` 时还需接入 `configureDfw` / `dfwTick`。
+- **统一收口的基础能力**（DV200 默认参数见 `core-simulator/data/dv200_12top_aicore.cfg`）：
+  - 端口选择：`port_select=addr|rr`（默认 `rr` 双端口轮询）。
+  - 深度与在途限制：`rob_depth=720`、`read_ostd_64b=512`、`stb_depth=720`、`issue_interval_cycles=1`。
+  - 拥塞限流：`CbusyThrottle`（`BIF_REV_LIMIT` 4 档水位线滑动窗口限流）与可选 `srcfc_dfw` 前瞻发射。
+
+### 3.2 确定的 NoC 基础设施接口 (`fabric::NocPort`)
 
 核心头文件：`noc-simulator/include/fabric/NocPort.h`、`noc-simulator/include/fabric/Endpoint.h`、`noc-simulator/include/fabric/Time.h`。
 
+以下端口契约由仿真器固定提供，Core BIU 通过它向片上网络注入与接收流量：
+
 - **端口拓扑**：每个 Core 绑定同一 Die 上的 **2 个 `fabric::NocPort`**（默认 `bus channel 0` 为较低 `port` ID / `ring0`，`channel 1` 为较高 `port` ID / `ring1`）。
 - **时钟与位宽**：全局时间单位为 ps（`fabric::Tick`，`fabric::periodFromGHz(1.5)`）；DV200 AIC 默认 1.5 GHz、64 B flit；4 个 CHI 通道为 `REQ=0, RSP=1, SNP=2, DAT=3`，`PortInfo::subChannels` 默认 `{1, 1, 1, 1}`，DV200 配置为 `{REQ:1, RSP:2, SNP:1, DAT:2}`（对应单端口写 DAT 1 flit/cyc、读 DAT 2 flit/cyc，双核端口合计 384 GB/s 读、192 GB/s 写）。
-- **端口交互要点**（`CycleEndpoint` 与 `TlmEndpoint` 的完整调度与互换机制见第 2 节）：
+- **端口交互契约**（`CycleEndpoint` 与 `TlmEndpoint` 的完整调度与互换机制见第 2 节）：
   - `NocPort::canSend(ch, sub)` / `send(txn)`：按 `(channel, subChannel)` 槽位遵循 credit 语义，写入 `TxStage` 暂存寄存器并由 fabric 在下一时钟沿消费。
   - `PortSink::canAccept(txn)` / `deliver(txn, now)`：fabric 在 commit 阶段投递响应，返回 `false` 可直接反压 fabric。
   - `NocPort::setFlitInjectHook(FlitInjectHook)`：可选回调，本地注入事务的每个 flit 被 NI 接收时触发（用于 `srcfc_dfw` 写拍计数等精确反压跟踪）。
-  - 周期精确 / 超标量 Core 推荐继承 **`fabric::CycleEndpoint`** 直连 `NocPort`；事件驱动 TLM Core 继承 **`fabric::TlmEndpoint`** 通过 `submit` / `onReceive` 交互。
+  - 周期精确 / 超标量 Core 推荐继承 **`fabric::CycleEndpoint`**（在 `evaluate/commit` 中将 BIU 产出的事务通过 `canSend/send` 注入）；事件驱动 TLM Core 继承 **`fabric::TlmEndpoint`**（通过 `submit` / `onReceive` 衔接 BIU）。
 
-### 3.2 CHI 事务协议与关键字段
+### 3.3 BIU 面向 NoC 基础设施生成的 CHI 事务协议与关键字段
 
 核心头文件：`noc-simulator/include/endpoints/Protocol.h`、`noc-simulator/include/fabric/Transaction.h`。
+
+下列 CHI 事务与关键字段由 `coresim::Biu` 按确定契约自动生成，以驱动底层 NoC 基础设施：
 
 | 请求类型 | 握手流程 |
 | --- | --- |
@@ -138,18 +164,6 @@ MoonSim 在内核与端口层原生支持 **Cycle-Accurate（周期精确）** �
 - `cbusy`（`0..3`）：fabric 在响应报文上回写的拥塞等级，Core 可用于读取限流（fabric 本身不因 `cbusy` 限流）。
 - `dfwLevel` / `dfwSrc`：`srcfc_dfw` 独立拥塞反馈字段（不干扰 `cbusy`）。
 
-### 3.3 复用内置 BIU (`coresim::Biu`)
-
-核心头文件：`core-simulator/include/coresim/Biu.h`、`core-simulator/include/coresim/Pipeline.h`、`core-simulator/include/coresim/CoreConfig.h`。
-
-如果新核模型只想替换流水线/执行核部分，可直接将访存请求封装为 `coresim::MemOp`（`kind`、`addr`、`size`、`partial`、`chan=-1|0|1`、`owner`、`stimTag`），复用 `coresim::Biu`：
-
-- 主要接口：`bind(chanPorts, submit, done)`、`pushRead(op)`、`issueReads(now)`、`canAcceptWrite()`、`pushWrite(op, now)`、`onResponse(txn, now)`、`busy()`，以及可选 `configureDfw` / `dfwTick`。
-- 内置约束与特性（DV200 默认参数见 `core-simulator/data/dv200_12top_aicore.cfg`）：
-  - 端口选择：`port_select=addr|rr`（默认 `rr` 双端口轮询）。
-  - 深度与在途限制：`rob_depth=720`、`read_ostd_64b=512`、`stb_depth=720`、`issue_interval_cycles=1`。
-  - 拥塞限流：`CbusyThrottle`（`BIF_REV_LIMIT` 4 档水位线滑动窗口限流）与可选 `srcfc_dfw` 前瞻发射。
-
 ### 3.4 可插拔 Core 契约与接入步骤
 
 核心头文件：`core-simulator/include/coresim/api/CoreNodeIf.h`、`AddressMap.h`、`CoreParams.h`、`TaskTable.h`、`Dispatcher.h`（接口版本 `kCoreIfVersion = 1`）。
@@ -163,7 +177,7 @@ MoonSim 在内核与端口层原生支持 **Cycle-Accurate（周期精确）** �
 **接入外部 Cycle-Accurate / Superscalar Core 的 3 步流程**：
 
 1. 新建独立目录并提供 `CMakeLists.txt`，定义静态库目标 `coresim`（链接 `noc_fabric`，包含 `coresim/api/` 头文件目录）。
-2. 实现子类同时继承 `fabric::CycleEndpoint` 与 `coresim::ICoreNode`：在 `evaluate/commit` 中通过 `NocPort::canSend/send` 发送上述 CHI 事务（或内部封装 `coresim::Biu`），在 `deliver` 中处理响应并推进核内 ROB/LSQ，在任务块完成时触发 `BlockEnd` 回调。
+2. 实现子类同时继承 `fabric::CycleEndpoint` 与 `coresim::ICoreNode`，并**必选内嵌复用 `coresim::Biu`**：核内访存以 `MemOp` 送入 `Biu`，由 `Biu` 统一生成 CHI 事务并通过绑定的 2 个 `NocPort`（`canSend/send`）注入 NoC；在 `deliver` 中将响应交回 `Biu::onResponse`，再经 `Done` 回调推进核内 ROB/LSQ，在任务块完成时触发 `BlockEnd` 回调。
 3. 导出 `coresim::createCoreNode(...)`，配置 CMake 参数 `-DCORESIM_DIR=/path/to/custom-core` 构建并运行 `CoreProtocol` 即可挂载到完整多 Die SoC。
 
 ### 3.5 无核激励回放模式 (`StimCore`)
@@ -171,14 +185,14 @@ MoonSim 在内核与端口层原生支持 **Cycle-Accurate（周期精确）** �
 在 SoC 子系统独立验证或对齐校准场景下，可使用 `coresim::StimCore`（`core-simulator/include/coresim/StimCore.h`）直接回放录制的 BIU 请求 CSV：
 
 - `CoreProtocol` 参数：`stim=<csv>`、`stimBypassBiu=on|off`、`stimIncludeSys=on|off`。
-- 开启 `stimBypassBiu=off` 时请求仍经过真实 `Biu` 的标签分配、子通道选择、在途限制与 `DBIDResp -> NCBWrData` 握手；开启 `on` 时则直接按记录周期注入 NoC。
+- 默认 `stimBypassBiu=off` 时同样复用真实 `Biu`，请求经由标签分配、子通道选择、在途限制与 `DBIDResp -> NCBWrData` 握手后再注入 NoC；仅在特定无 BIU 旁路对齐场景下置为 `on`。
 
 ---
 
 ## 4. 后续演进路线图 (Roadmap)
 
 1. **Wafer-Scale Engine (WSE) 平台**：在统一的 `fabric/` 可组合底座上扩展晶圆级多 reticle / 2D 拓扑与片间互连建模，打通 WSE 通信与片上存储/计算协同仿真。
-2. **Superscalar / Cycle-Accurate Core 接入**：基于 `CORESIM_DIR` + `fabric::CycleEndpoint` + `coresim::ICoreNode`/`Biu` 接入超标量/周期精确核仿真器，刻画乱序发射、ROB/LSQ 依赖、核内缓存层次与核-片上反压闭环。
+2. **Superscalar / Cycle-Accurate Core 接入**：基于 `CORESIM_DIR` + `fabric::CycleEndpoint` + 必选复用的 `coresim::Biu` / `coresim::ICoreNode` 对接确定的 NoC 基础设施，刻画乱序发射、ROB/LSQ 依赖、核内缓存层次与核-片上反压闭环。
 3. **调度器 (Scheduler) 接入**：从当前轻量级 `RoundRobinDispatcher` 演进为硬件/系统级任务调度器，支持多流依赖图、动态核组与 Die 亲和映射、抢占/优先级策略及真实派发延迟建模。
 4. **Workload 适配与接入**：在现有 GEMM、MicroBench 与 BIU CSV 激励之外，完善 LLM Prefill/Decode、MoE、Attention 与集合通信等真实算子及端到端 workload 适配（打通 `wse-workload-generator` 与 `CoreProtocol`）。
 5. **Runtime 与 PTO (Parallel Tile Operations) 支持**：建设 Runtime 执行层与 PTO 编程抽象支持（Tile 级任务拆分、同步原语、片上/全局内存布局与调度协同），支撑软硬件协同探索。
