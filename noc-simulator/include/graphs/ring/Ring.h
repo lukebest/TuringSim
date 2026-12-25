@@ -41,7 +41,21 @@ struct RingFlowCtrlConfig {
     bool ownUseTotalFailRate = false;    // flowCtrlOwnUseTotalFailRate
     bool sharedBucket = true;            // flowCtrlSharedBucket
     double tokenBucketCap = 4.0;         // flowCtrlTokenBucketCap (TCsConfig default 4.0)
+    uint32_t holdCycles = 0;             // flowCtrlHoldCycles
     bool steadyEn = false;               // flowCtrlSteadyEn
+    bool rwSplit = false;                // flowCtrlRWSplit
+    bool ejectFeedback = false;          // flowCtrlEjectFeedback
+    std::uint32_t gateMask = 0xF;        // flowCtrlGateMask: bit (dir*2+class), class 0=read 1=write
+    double baseRate = 1.0;               // flowCtrlBaseRate
+    double slope = 0.3;                  // flowCtrlSlope
+    double writeSlope = -1.0;            // flowCtrlWriteSlope
+    bool crossCouple = false;            // flowCtrlCrossCouple
+    bool writePureOnly = false;          // flowCtrlWritePureOnly
+    bool classIsolate = false;           // flowCtrlClassIsolate
+    std::uint32_t mixedGateMask = 0xFFFFFFFFu; // flowCtrlMixedGateMask
+    double mixedBaseRate = -1.0;         // flowCtrlMixedBaseRate
+    double mixedSlope = -1.0;            // flowCtrlMixedSlope
+    std::uint32_t locMask = 0xF;         // flowCtrlLocMask
 
     int egrCreditRateMax = 128;          // flowCtrlEgrCreditRateMax[_For_ALLCS]
     int egrCreditRateMin = 2;            // flowCtrlEgrCreditRateMin[_For_ALLCS]

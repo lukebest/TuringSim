@@ -11,9 +11,13 @@ AMU3dMXA8tv7jfZtzFzOSkq1NhgXPYJ5uQ1bHNImjJkUluuJEAZ1SXIgnm0PV4LJCd6Y/q/brY8i
 #include "TCsConfig.h"
 #include "TCsHighWay.h"
 #include "TNetwork.h"
+#include "TMultiRing.h"
+#include "FcTrafficMixState.h"
 #include "TReserveState.h"
 #include "TRing.h"
 #include "TRingConfig.h"
+#include "fabric/Transaction.h"
+#include "endpoints/Protocol.h"
 
 namespace totem_v2_chi_ring {
 // basic component begin
@@ -534,18 +538,7 @@ void TNetworkInterfaceBase::popCandidate(uint32_t highway_dir) {
     m_lastInputDir = static_cast<HighwayDirection>(buffer_dir);
 
     if(!m_l1SwapState && !m_l2SwapState && m_flowCtrlEn && !m_flowCtrlSteady) {
-        assert(m_tokenBucketFc.at(0) >= 1);
-        m_tokenBucketFc.at(0) = m_tokenBucketFc.at(0) - 1;
-        ESL_LOG_TRACEI(m_pBelongCS->m_pBelongRing->m_debugLogger, "Time : {:d} {:s} direction {} allow push by flowctrl : {} ",
-                        m_pBelongCS->m_currentTime, m_moduleName, buffer_dir, m_tokenBucketFc.at(buffer_dir));
-
-        // assert(m_tokenBucketFc.at(buffer_dir) >= 1);
-        // m_tokenBucketFc.at(buffer_dir) = m_tokenBucketFc.at(buffer_dir) - 1;
-        // if(m_pOutputReserve->m_isHalfRing) {
-        //     m_tokenBucketFc.at(1-buffer_dir) = m_tokenBucketFc.at(1-buffer_dir) - 1;
-        // }
-        // ESL_LOG_TRACEI(m_pBelongCS->m_pBelongRing->m_debugLogger, "Time : {:d} {:s} direction {} allow push by flowctrl : {} ",
-        //                 m_pBelongCS->m_currentTime, m_moduleName, buffer_dir, m_tokenBucketFc.at(buffer_dir));
+        fcConsume(buffer_dir, flit);
     }
 }
 
@@ -767,14 +760,152 @@ void TNetworkInterfaceBase::updateSwapState() {
 // swap end
 
 // flow ctrl begin
+    bool TNetworkInterfaceBase::fcReadTrafficSeen() const
+    {
+        if (m_flowCtrlReadTrafficSeen) return true;
+        if (m_pBelongRing) {
+            if (m_pBelongRing->m_fcReadTrafficSeen) return true;
+            if (m_pBelongRing->m_top) {
+                if (m_pBelongRing->m_top->m_fcReadTrafficSeen) return true;
+                if (m_pBelongRing->m_top->m_fcMixState && m_pBelongRing->m_top->m_fcMixState->readSeen) return true;
+            }
+        }
+        return false;
+    }
+    bool TNetworkInterfaceBase::fcWriteTrafficSeen() const
+    {
+        if (m_flowCtrlWriteTrafficSeen) return true;
+        if (m_pBelongRing) {
+            if (m_pBelongRing->m_fcWriteTrafficSeen) return true;
+            if (m_pBelongRing->m_top) {
+                if (m_pBelongRing->m_top->m_fcWriteTrafficSeen) return true;
+                if (m_pBelongRing->m_top->m_fcMixState && m_pBelongRing->m_top->m_fcMixState->writeSeen) return true;
+            }
+        }
+        return false;
+    }
+    bool TNetworkInterfaceBase::fcMixedAdapt() const
+    {
+        return m_flowCtrlClassIsolate && fcReadTrafficSeen() && fcWriteTrafficSeen();
+    }
+    bool TNetworkInterfaceBase::fcHasMixedOverride() const
+    {
+        return m_flowCtrlMixedGateMask != 0xFFFFFFFFu ||
+               m_flowCtrlMixedBaseRate >= 0.0 || m_flowCtrlMixedSlope >= 0.0;
+    }
+    uint32_t TNetworkInterfaceBase::fcLocationCat() const
+    {
+        const auto *soc = (m_pBelongRing && m_pBelongRing->m_pSocCfg) ? m_pBelongRing->m_pSocCfg : nullptr;
+        const bool topDie = soc && soc->m_dieType == soc_platform::DIE_TYPE::AI_TOP_DIE;
+        if (topDie) {
+            // Top COC interfaces terminate cross-die/3DIO traffic; keep them
+            // separate from local AIC ring injection.
+            return (m_nocDeviceType == chi_interface::COC) ? 1u : 0u;
+        }
+        if (m_nocDeviceType == chi_interface::T_3DIO) return 1u;
+        if (m_pBelongRing && m_pBelongRing->m_top)
+            return m_pBelongRing->m_top->isHRing(m_pBelongRing->m_id) ? 2u : 3u;
+        return 2u;
+    }
+    bool TNetworkInterfaceBase::fcLocAllowed() const
+    {
+        return ((m_flowCtrlLocMask >> fcLocationCat()) & 1u) != 0;
+    }
+    uint32_t TNetworkInterfaceBase::fcEffectiveGateMask() const
+    {
+        return (fcMixedAdapt() && m_flowCtrlMixedGateMask != 0xFFFFFFFFu)
+                   ? m_flowCtrlMixedGateMask : m_flowCtrlGateMask;
+    }
+    double TNetworkInterfaceBase::fcEffectiveBaseRate() const
+    {
+        return (fcMixedAdapt() && m_flowCtrlMixedBaseRate >= 0.0)
+                   ? m_flowCtrlMixedBaseRate : m_flowCtrlBaseRate;
+    }
+    double TNetworkInterfaceBase::fcEffectiveSlope(uint32_t cls) const
+    {
+        if (fcMixedAdapt() && m_flowCtrlMixedSlope >= 0.0) return m_flowCtrlMixedSlope;
+        return (cls == 1 && m_flowCtrlWriteSlope >= 0.0) ? m_flowCtrlWriteSlope : m_flowCtrlSlope;
+    }
+//=======================================================================================================================
+    uint32_t TNetworkInterfaceBase::fcClass(const NetworkFlit* flit) const
+    {
+        if (!flit) return 0;
+        const chi_interface::CHIFlitFields* fields = nullptr;
+        switch (flit->Channel_type) {
+            case chi_interface::Req_CHANNEL: fields = flit->Reqflit; break;
+            case chi_interface::Rsp_CHANNEL: fields = flit->Rspflit; break;
+            case chi_interface::Snp_CHANNEL: fields = flit->Snpflit; break;
+            case chi_interface::Dat_CHANNEL: fields = flit->Datflit; break;
+            default: break;
+        }
+        const auto* txn = fields ? static_cast<const fabric::Transaction*>(fields->moonsim_txn) : nullptr;
+        if (txn) {
+            switch (txn->opcode) {
+                case endpoints::WriteNoSnp:
+                case endpoints::AtomicStore:
+                case endpoints::AtomicLoad:
+                case endpoints::MakeUnique:
+                case endpoints::WriteNoSnpFull:
+                case endpoints::WriteBackFull:
+                    return 1u;
+                default:
+                    return 0u;
+            }
+        }
+        return (flit->Reqflit && flit->Reqflit->flit_opcode != 0) ? 1u : 0u;
+    }
+//=======================================================================================================================
+    bool TNetworkInterfaceBase::fcAllows(uint32_t direction, const NetworkFlit* flit) const
+    {
+        if (!m_flowCtrlEn || m_flowCtrlSteady || m_l1SwapState || m_l2SwapState) return true;
+        if (m_flowCtrlRwSplit) {
+            const uint32_t cls = fcClass(flit);
+            if (m_flowCtrlWritePureOnly && cls == 1 && fcReadTrafficSeen()) return true;
+            if (m_flowCtrlClassIsolate && ((cls == 0 && fcWriteTrafficSeen()) || (cls == 1 && fcReadTrafficSeen())) &&
+                !fcHasMixedOverride()) return true;
+            if (((fcEffectiveGateMask() >> (direction * 2 + cls)) & 1u) == 0) return true;
+            return m_tokenBucketRw.at(cls).at(direction) >= 1.0;
+        }
+        return m_tokenBucketFc.at(0) >= 1.0;
+    }
+//=======================================================================================================================
+    void TNetworkInterfaceBase::fcConsume(uint32_t direction, const NetworkFlit* flit)
+    {
+        if (!m_flowCtrlEn || m_flowCtrlSteady || m_l1SwapState || m_l2SwapState) return;
+        if (m_flowCtrlRwSplit) {
+            const uint32_t cls = fcClass(flit);
+            if (m_flowCtrlWritePureOnly && cls == 1 && fcReadTrafficSeen()) return;
+            if (m_flowCtrlClassIsolate && ((cls == 0 && fcWriteTrafficSeen()) || (cls == 1 && fcReadTrafficSeen())) &&
+                !fcHasMixedOverride()) return;
+            if (((fcEffectiveGateMask() >> (direction * 2 + cls)) & 1u) == 0) return;
+            if (m_flowCtrlSharedBucket) {
+                for (uint32_t d = 0; d < HIGHWAY_DIRECTION_NUM; ++d) {
+                    double &t = m_tokenBucketRw.at(cls).at(d);
+                    t = t >= 1.0 ? t - 1.0 : 0.0;
+                }
+            } else {
+                double &t = m_tokenBucketRw.at(cls).at(direction);
+                t = t >= 1.0 ? t - 1.0 : 0.0;
+            }
+            return;
+        }
+        if (m_tokenBucketFc.at(0) >= 1.0) m_tokenBucketFc.at(0) -= 1.0;
+    }
+//=======================================================================================================================
     void TNetworkInterfaceBase::workFc()
     {       
         if(m_flowCtrlEn){
+            const bool isolateMixed = m_flowCtrlClassIsolate && fcReadTrafficSeen() && fcWriteTrafficSeen() &&
+                                      !fcHasMixedOverride();
             updateFlowCtrlCounter();
             getRecvFlowCtrl();
-            genSendFlowCtrl();
-            updateFlowCtrlResult();
-            updateTokenBucket();
+            if (isolateMixed) {
+                m_flowCtrlSteady = true;
+            } else {
+                genSendFlowCtrl();
+                updateFlowCtrlResult();
+                updateTokenBucket();
+            }
         }
     }
 //=======================================================================================================================
@@ -786,6 +917,7 @@ void TNetworkInterfaceBase::updateSwapState() {
                 m_injectAttemptFlag.at(direction) = false;
                 m_injectFailNoFlowCtrlFlag.at(direction) = false;
                 m_injectFailAllFlag.at(direction) = false;
+                m_injectFailByFcDir.at(direction) = false;
                 m_injectFailByFc = false;
             }
         }
@@ -841,7 +973,11 @@ void TNetworkInterfaceBase::updateSwapState() {
             uint32_t localPort = (*fc)->m_localPort;
 
             if( (*fc)->m_fcSpreadCnt>0 ) {//fc valid
-                m_flowCtrlTable.at(direction).at(localPort).at((*fc)->m_csId) = (*fc)->m_fcValue;
+                m_flowCtrlTable.at(direction).at(localPort).at(csid) = (*fc)->m_fcValue;
+                if (!m_flowCtrlTableRw.empty()) {
+                    m_flowCtrlTableRw.at(direction).at(0).at(localPort).at(csid) = (*fc)->m_fcValueRw[0];
+                    m_flowCtrlTableRw.at(direction).at(1).at(localPort).at(csid) = (*fc)->m_fcValueRw[1];
+                }
                 ESL_LOG_TRACEI(m_pBelongCS->m_pBelongRing->m_debugLogger, "Time : {:d} {:s}  update flow ctrl table, fc csid: {}, fc value: {} ",
                                 m_pBelongCS->m_currentTime, m_moduleName, (*fc)->m_csId, (*fc)->m_fcValue);
             }
@@ -855,42 +991,38 @@ void TNetworkInterfaceBase::updateSwapState() {
         for(uint32_t direction = 0; direction < HIGHWAY_DIRECTION_NUM; direction ++)
         {
             uint32_t new_fcValue = 0;
-            uint32_t old_fcValue = m_rcvFcValue.at(1 - direction);
+            uint32_t newRw[2] = {0, 0};
             for(uint32_t i = 0; i < LOCAL_DIRECTION_NUM; i++)
             {
+                const uint64_t mask = (i == UP_DIRECTION) ? m_flowCtrlTableUpMask : m_flowCtrlTableDownMask;
                 for(uint32_t j = 0; j < m_flowCtrlTable.at(direction).at(i).size(); j++)
                 {
-                    if(i == UP_DIRECTION)
-                    {
-                        if(m_flowCtrlTable.at(direction).at(i).at(j) >= new_fcValue && BitValueInBool(m_flowCtrlTableUpMask, j))
-                        {
-                            new_fcValue = m_flowCtrlTable.at(direction).at(i).at(j);
-                        }
+                    if (!BitValueInBool(mask, j)) continue;
+                    new_fcValue = std::max(new_fcValue, m_flowCtrlTable.at(direction).at(i).at(j));
+                    if (!m_flowCtrlTableRw.empty()) {
+                        for (uint32_t c = 0; c < 2; ++c)
+                            newRw[c] = std::max(newRw[c], m_flowCtrlTableRw.at(direction).at(c).at(i).at(j));
                     }
-                    else
-                    {
-                        if(m_flowCtrlTable.at(direction).at(i).at(j) >= new_fcValue && BitValueInBool(m_flowCtrlTableDownMask, j))
-                        {
-                            new_fcValue = m_flowCtrlTable.at(direction).at(i).at(j);
-                        }
-                    }
-
                 }
             }
 
-            if(new_fcValue!=old_fcValue)
+            if(new_fcValue != m_rcvFcValue.at(1 - direction))
             {
                 m_rcvFcValue.at(1 - direction) = new_fcValue;
                 ESL_LOG_TRACEI(m_pBelongCS->m_pBelongRing->m_debugLogger, "Time : {:d} {:s} direction {} get flow ctrl, fc : {}",
-                                    m_pBelongCS->m_currentTime, m_moduleName, direction, new_fcValue);//FOR_DEBUG
+                                    m_pBelongCS->m_currentTime, m_moduleName, direction, new_fcValue);
+            }
+            if (!m_rcvFcValueRw.empty()) {
+                for (uint32_t c = 0; c < 2; ++c)
+                    m_rcvFcValueRw.at(1 - direction).at(c) = newRw[c];
             }
         }
-
     }
 //=======================================================================================================================
     void TNetworkInterfaceBase::genSendFlowCtrl()
     {
-        //get window slide average
+        auto* ring_cfg = m_pBelongCS->m_pBelongRing->m_pRingConfig;
+        // Window averages (counts per 64-cycle sample).
         for(uint32_t direction = 0; direction < HIGHWAY_DIRECTION_NUM; direction ++)
         {
             m_injectAttemptCntAvg.at(direction) = 0;
@@ -898,68 +1030,80 @@ void TNetworkInterfaceBase::updateSwapState() {
             m_injectFailCntNoFlowCtrlAvg.at(direction) = 0;
             m_injectSuccCntAvg.at(direction) = 0;
 
-            for(uint32_t i = 0; i < m_injectFailCntAllSlide.at(direction).size(); i++){
+            for(uint32_t i = 0; i < m_injectFailCntAllSlide.at(direction).size(); i++)
                 m_injectFailCntAllAvg.at(direction) += m_injectFailCntAllSlide.at(direction).at(i);
-            }
-            if(m_injectFailCntAllSlide.at(direction).size() > 0){
+            if(m_injectFailCntAllSlide.at(direction).size() > 0)
                 m_injectFailCntAllAvg.at(direction) = m_injectFailCntAllAvg.at(direction) / m_injectFailCntAllSlide.at(direction).size();
-            }
 
-            for(uint32_t i = 0; i < m_injectSuccCntSlide.at(direction).size(); i++){
+            for(uint32_t i = 0; i < m_injectSuccCntSlide.at(direction).size(); i++)
                 m_injectSuccCntAvg.at(direction) += m_injectSuccCntSlide.at(direction).at(i);
-            }
-            if(m_injectSuccCntSlide.at(direction).size() > 0){
+            if(m_injectSuccCntSlide.at(direction).size() > 0)
                 m_injectSuccCntAvg.at(direction) = m_injectSuccCntAvg.at(direction) / m_injectSuccCntSlide.at(direction).size();
-            }
 
-            for(uint32_t i = 0; i < m_injectAttemptCntSlide.at(direction).size(); i++){
+            for(uint32_t i = 0; i < m_injectAttemptCntSlide.at(direction).size(); i++)
                 m_injectAttemptCntAvg.at(direction) += m_injectAttemptCntSlide.at(direction).at(i);
-            }
-            if(m_injectAttemptCntSlide.at(direction).size() > 0){
+            if(m_injectAttemptCntSlide.at(direction).size() > 0)
                 m_injectAttemptCntAvg.at(direction) = m_injectAttemptCntAvg.at(direction) / m_injectAttemptCntSlide.at(direction).size();
+
+            for(uint32_t i = 0; i < m_injectFailCntNoFlowCtrlSlide.at(direction).size(); i++)
+                m_injectFailCntNoFlowCtrlAvg.at(direction) += m_injectFailCntNoFlowCtrlSlide.at(direction).at(i);
+            if(m_injectFailCntNoFlowCtrlSlide.at(direction).size() > 0)
+                m_injectFailCntNoFlowCtrlAvg.at(direction) = m_injectFailCntNoFlowCtrlAvg.at(direction) / m_injectFailCntNoFlowCtrlSlide.at(direction).size();
+
+            if (!m_injectFailCntAllSlideCls.empty()) {
+                for (uint32_t c = 0; c < 2; ++c) {
+                    m_injectFailCntAllAvgCls.at(c).at(direction) = 0;
+                    for (uint32_t i = 0; i < m_injectFailCntAllSlideCls.at(c).at(direction).size(); ++i)
+                        m_injectFailCntAllAvgCls.at(c).at(direction) += m_injectFailCntAllSlideCls.at(c).at(direction).at(i);
+                    if (m_injectFailCntAllSlideCls.at(c).at(direction).size() > 0)
+                        m_injectFailCntAllAvgCls.at(c).at(direction) /= static_cast<uint32_t>(m_injectFailCntAllSlideCls.at(c).at(direction).size());
+                }
             }
 
-            for(uint32_t i = 0; i < m_injectFailCntNoFlowCtrlSlide.at(direction).size(); i++){
-                m_injectFailCntNoFlowCtrlAvg.at(direction) += m_injectFailCntNoFlowCtrlSlide.at(direction).at(i);
-            }
-            if(m_injectFailCntNoFlowCtrlSlide.at(direction).size() > 0){
-                m_injectFailCntNoFlowCtrlAvg.at(direction) = m_injectFailCntNoFlowCtrlAvg.at(direction) / m_injectFailCntNoFlowCtrlSlide.at(direction).size();
+            if (!m_ejectFailSlideRw.empty()) {
+                for (uint32_t c = 0; c < 2; ++c) {
+                    m_ejectFailAvgRw.at(direction).at(c) = 0;
+                    for(uint32_t i = 0; i < m_ejectFailSlideRw.at(direction).at(c).size(); i++)
+                        m_ejectFailAvgRw.at(direction).at(c) += m_ejectFailSlideRw.at(direction).at(c).at(i);
+                    if(m_ejectFailSlideRw.at(direction).at(c).size() > 0)
+                        m_ejectFailAvgRw.at(direction).at(c) /= m_ejectFailSlideRw.at(direction).at(c).size();
+                }
             }
         }
 
-        uint32_t max_fcLevel = 0;
+        auto mapLevel = [](double avg, const std::vector<uint32_t>& levels, bool strict) -> uint32_t {
+            for (uint32_t i = levels.size(); i > 0; --i) {
+                if (strict ? (avg > levels.at(i - 1)) : (avg >= levels.at(i - 1))) return i;
+            }
+            return 0;
+        };
+
         for(uint32_t direction = 0; direction < HIGHWAY_DIRECTION_NUM; direction ++){
-            uint32_t new_fcValue = 0;
-            // double m_injectFailCntNoFlowCtrlAvg_fix;
-            double m_injectFailCntAllAvg_fix;
-            double m_injectSuccessCntAllAvg_fix;
-            //generate flowctrl level for other cs
-            // m_injectFailCntNoFlowCtrlAvg_fix = (double)m_injectFailCntNoFlowCtrlAvg.at(direction);
-            m_injectFailCntAllAvg_fix = (double)m_injectFailCntAllAvg.at(direction);
-            m_injectSuccessCntAllAvg_fix = (double)m_injectSuccCntAvg.at(direction);
-
-            for(uint32_t i = m_pBelongCS->m_pBelongRing->m_pRingConfig->m_flowCtrlLevel.size(); i > 0; i--){
-                if(m_injectFailCntAllAvg_fix > m_pBelongCS->m_pBelongRing->m_pRingConfig->m_flowCtrlLevel.at(i-1))
-                {
-                    new_fcValue = i;
-                    break;
+            const bool locAllowed = fcLocAllowed();
+            const uint32_t injLevel = locAllowed ? mapLevel((double)m_injectFailCntAllAvg.at(direction),
+                                               ring_cfg ? ring_cfg->m_flowCtrlLevel : std::vector<uint32_t>(), false) : 0u;
+            m_ownFcValue.at(direction) = injLevel;
+            if (!m_ownFcValueRw.empty()) {
+                for (uint32_t c = 0; c < 2; ++c) {
+                    uint32_t clsLevel = injLevel;
+                    if (locAllowed && !m_injectFailCntAllSlideCls.empty()) {
+                        clsLevel = mapLevel((double)m_injectFailCntAllAvgCls.at(c).at(direction),
+                                            ring_cfg ? ring_cfg->m_flowCtrlLevel : std::vector<uint32_t>(), false);
+                    }
+                    m_ownFcValueRw.at(direction).at(c) = clsLevel;
                 }
             }
 
-            max_fcLevel = std::max(max_fcLevel, new_fcValue);
-            new_fcValue = 0;
-            for(uint32_t i = m_pBelongCS->m_pBelongRing->m_pRingConfig->m_flowCtrlLevel.size(); i > 0; i--){
-                if(m_injectFailCntAllAvg_fix > m_pBelongCS->m_pBelongRing->m_pRingConfig->m_flowCtrlLevel.at(i-1))
-                {
-                    //m_ownFcValue.at(direction) = i;
-                    new_fcValue = i;
-                    break;
+            if (locAllowed && m_flowCtrlEjectFeedback && ring_cfg) {
+                const auto &lv = !ring_cfg->m_flowCtrlMergeLevel.empty() ? ring_cfg->m_flowCtrlMergeLevel : ring_cfg->m_flowCtrlLevel;
+                for (uint32_t c = 0; c < 2; ++c) {
+                    uint32_t ejLevel = mapLevel((double)m_ejectFailAvgRw.at(direction).at(c), lv, true);
+                    if (!m_ownFcValueRw.empty()) m_ownFcValueRw.at(direction).at(c) = std::max(m_ownFcValueRw.at(direction).at(c), ejLevel);
+                    m_ownFcValue.at(direction) = std::max(m_ownFcValue.at(direction), ejLevel);
                 }
             }
 
-            m_ownFcValue.at(direction) = new_fcValue;
-            auto* ring_cfg = m_pBelongCS->m_pBelongRing->m_pRingConfig;
-            if (ring_cfg && ring_cfg->m_etagFcEn && !ring_cfg->m_etagFcLevel.empty() && m_pOutputReserve) {
+            if (locAllowed && ring_cfg && ring_cfg->m_etagFcEn && !ring_cfg->m_etagFcLevel.empty() && m_pOutputReserve) {
                 const uint32_t window = std::max<uint32_t>(1, ring_cfg->m_etagFcWindow);
                 if (m_etagFcStamp + window <= m_pBelongCS->m_currentTime) {
                     const uint64_t now = m_pOutputReserve->m_etagIssuedCnt;
@@ -967,45 +1111,48 @@ void TNetworkInterfaceBase::updateSwapState() {
                     m_etagFcBase = now;
                     m_etagFcStamp = m_pBelongCS->m_currentTime;
                 }
-                uint32_t level = 0;
                 uint32_t signal = std::max(m_etagFcAvg, m_outputStallCycle);
-                // 8-bit window counter. Inferred width; off unless etagUarch is set.
                 if (ring_cfg->m_etagUarch && signal > 255) signal = 255;
-                for (uint32_t i = ring_cfg->m_etagFcLevel.size(); i > 0; --i) {
-                    if (signal > ring_cfg->m_etagFcLevel.at(i - 1)) {
-                        level = i;
-                        break;
-                    }
-                }
+                uint32_t level = mapLevel((double)signal, ring_cfg->m_etagFcLevel, true);
                 if (level > m_ownFcValue.at(direction)) m_ownFcValue.at(direction) = level;
-            }
-
-            new_fcValue = 0;
-            for(uint32_t i = m_pBelongCS->m_pBelongRing->m_pRingConfig->m_flowCtrlLevel.size(); i > 0; i--){
-                if(m_injectSuccessCntAllAvg_fix > m_pBelongCS->m_pBelongRing->m_pRingConfig->m_flowCtrlLevel.at(i-1))
-                {
-                    new_fcValue = i;
-                    break;
+                if (!m_ownFcValueRw.empty()) {
+                    for (uint32_t c = 0; c < 2; ++c)
+                        m_ownFcValueRw.at(direction).at(c) = std::max(m_ownFcValueRw.at(direction).at(c), level);
                 }
             }
-            m_ownSuccValue.at(direction) = new_fcValue;
+            m_ownSuccValue.at(direction) = mapLevel((double)m_injectSuccCntAvg.at(direction),
+                                                    ring_cfg ? ring_cfg->m_flowCtrlLevel : std::vector<uint32_t>(), false);
         }
 
+        // Send each measured direction's level in the opposite direction so that
+        // receivers update rcv_fc[measured_direction].
         for (uint32_t direction = 0; direction < HIGHWAY_DIRECTION_NUM; direction++){
-            if(max_fcLevel != m_sendFcValue.at(direction)){
-                if (m_sendFlowCtrlList.at(1 - direction)){
-                    m_sendFlowCtrlList.at(1 - direction)->m_fcValue = max_fcLevel;
+            bool changed = (m_ownFcValue.at(direction) != m_sendFcValue.at(direction));
+            if (!m_sendFcValueRw.empty()) {
+                for (uint32_t c = 0; c < 2; ++c)
+                    changed |= (m_ownFcValueRw.at(direction).at(c) != m_sendFcValueRw.at(direction).at(c));
+            }
+            if (changed){
+                uint32_t sendDir = 1 - direction;
+                NetworkFlowCtrl *msg = m_sendFlowCtrlList.at(sendDir);
+                if (!msg){
+                    msg = new NetworkFlowCtrl();
+                    msg->m_csId = m_pBelongCS->m_csId;
+                    msg->m_localPort = m_direction - UP_PORT;
+                    msg->m_fcSpreadCnt = ring_cfg ? ring_cfg->m_flowCtrlSpreadCnt : 0;
+                    m_sendFlowCtrlList.at(sendDir) = msg;
                 }
-                else{
-                    NetworkFlowCtrl * newFc = new NetworkFlowCtrl();
-                    newFc->m_csId = m_pBelongCS->m_csId;
-                    newFc->m_localPort = m_direction - UP_PORT;
-                    newFc->m_fcValue = max_fcLevel;
-                    newFc->m_fcSpreadCnt = m_pBelongCS->m_pBelongRing->m_pRingConfig->m_flowCtrlSpreadCnt;
-                    m_sendFlowCtrlList.at(1 - direction) = newFc;
+                msg->m_fcValue = m_ownFcValue.at(direction);
+                if (!m_sendFcValueRw.empty()) {
+                    for (uint32_t c = 0; c < 2; ++c)
+                        msg->m_fcValueRw[c] = m_ownFcValueRw.at(direction).at(c);
                 }
             }
-            m_sendFcValue.at(direction) = max_fcLevel;
+            m_sendFcValue.at(direction) = m_ownFcValue.at(direction);
+            if (!m_sendFcValueRw.empty()) {
+                for (uint32_t c = 0; c < 2; ++c)
+                    m_sendFcValueRw.at(direction).at(c) = m_ownFcValueRw.at(direction).at(c);
+            }
         }
     }
 //=======================================================================================================================
@@ -1021,46 +1168,51 @@ void TNetworkInterfaceBase::updateSwapState() {
             m_flowCtrlSlide = 0;
             for(uint32_t direction = 0; direction < HIGHWAY_DIRECTION_NUM; direction ++){
                 m_injectFailCntNoFlowCtrlDiff = m_injectFailCntNoFlowCtrl.at(direction) - m_injectFailCntNoFlowCtrlOld.at(direction);
-                ESL_LOG_TRACEI(m_pBelongCS->m_pBelongRing->m_debugLogger, "Time: {:d} {:s} updateFlowCtrlCounter: dir={}, m_injectFailCntNoFlowCtrlDiff={}, m_injectFailCntNoFlowCtrl={}, m_injectFailCntNoFlowCtrlOld={}.",
-                    m_pBelongCS->m_currentTime, m_moduleName, direction, m_injectFailCntNoFlowCtrlDiff, m_injectFailCntNoFlowCtrl.at(direction), m_injectFailCntNoFlowCtrlOld.at(direction));//FOR_DEBUG
                 m_injectFailCntNoFlowCtrlOld.at(direction) = m_injectFailCntNoFlowCtrl.at(direction);
 
                 m_injectFailCntAllDiff = m_injectFailCntAll.at(direction) - m_injectFailCntAllOld.at(direction);
-                ESL_LOG_TRACEI(m_pBelongCS->m_pBelongRing->m_debugLogger, "Time: {:d} {:s} updateFlowCtrlCounter: dir={}, m_injectFailCntAllDiff={}, m_injectFailCntAll={}, m_injectFailCntAllOld={}.",
-                    m_pBelongCS->m_currentTime, m_moduleName, direction, m_injectFailCntAllDiff, m_injectFailCntAll.at(direction), m_injectFailCntAllOld.at(direction));//FOR_DEBUG
                 m_injectFailCntAllOld.at(direction) = m_injectFailCntAll.at(direction);
 
                 m_injectCntAttemptDiff = m_injectAttemptCnt.at(direction) - m_injectAttemptCntOld.at(direction);
-                ESL_LOG_TRACEI(m_pBelongCS->m_pBelongRing->m_debugLogger, "Time: {:d} {:s} updateFlowCtrlCounter: dir={}, m_injectCntAttemptDiff={}, m_injectAttemptCnt={}, m_injectAttemptCntOld={}.",
-                    m_pBelongCS->m_currentTime, m_moduleName, direction, m_injectCntAttemptDiff, m_injectAttemptCnt.at(direction), m_injectAttemptCntOld.at(direction));//FOR_DEBUG
                 m_injectAttemptCntOld.at(direction) = m_injectAttemptCnt.at(direction);
-                
+
                 m_injectSuccCntDiff = m_injectSuccCnt.at(direction) - m_injectSuccCntOld.at(direction);
-                ESL_LOG_TRACEI(m_pBelongCS->m_pBelongRing->m_debugLogger, "Time: {:d} {:s} updateFlowCtrlCounter: dir={}, m_injectSuccCntDiff={}, m_injectSuccCnt={}, m_injectSuccCntOld={}.",
-                    m_pBelongCS->m_currentTime, m_moduleName, direction, m_injectSuccCntDiff, m_injectSuccCnt.at(direction), m_injectSuccCntOld.at(direction));//FOR_DEBUG
                 m_injectSuccCntOld.at(direction) = m_injectSuccCnt.at(direction);
 
-                if(m_injectFailCntNoFlowCtrlSlide.at(direction).full())
-                {
-                    m_injectFailCntNoFlowCtrlSlide.at(direction).pop_front();
-                }
-                if(m_injectFailCntAllSlide.at(direction).full())
-                {
-                    m_injectFailCntAllSlide.at(direction).pop_front();
-                }
-                if(m_injectAttemptCntSlide.at(direction).full())
-                {
-                    m_injectAttemptCntSlide.at(direction).pop_front();
-                }
-                if(m_injectSuccCntSlide.at(direction).full())
-                {
-                    m_injectSuccCntSlide.at(direction).pop_front();
-                }
+                if(m_injectFailCntNoFlowCtrlSlide.at(direction).full()) m_injectFailCntNoFlowCtrlSlide.at(direction).pop_front();
+                if(m_injectFailCntAllSlide.at(direction).full()) m_injectFailCntAllSlide.at(direction).pop_front();
+                if(m_injectAttemptCntSlide.at(direction).full()) m_injectAttemptCntSlide.at(direction).pop_front();
+                if(m_injectSuccCntSlide.at(direction).full()) m_injectSuccCntSlide.at(direction).pop_front();
                 m_injectFailCntNoFlowCtrlSlide.at(direction).push_back(m_injectFailCntNoFlowCtrlDiff);
                 m_injectFailCntAllSlide.at(direction).push_back(m_injectFailCntAllDiff);
+                for (uint32_t c = 0; c < 2; ++c) {
+                    uint64_t cur = m_injectFailCntAllCls.at(c).at(direction);
+                    uint64_t delta = cur - m_injectFailCntAllOldCls.at(c).at(direction);
+                    m_injectFailCntAllOldCls.at(c).at(direction) = cur;
+                    auto &bufCls = m_injectFailCntAllSlideCls.at(c).at(direction);
+                    if (bufCls.full()) bufCls.pop_front();
+                    bufCls.push_back(static_cast<uint32_t>(std::min<uint64_t>(delta, UINT32_MAX)));
+                    const uint64_t ac = m_injectAttemptClsCnt[c][direction];
+                    m_injectAttemptClsActive[c][direction] = (ac != m_injectAttemptClsOld[c][direction]);
+                    m_injectAttemptClsOld[c][direction] = ac;
+                }
                 m_injectAttemptCntSlide.at(direction).push_back(m_injectCntAttemptDiff);
                 m_injectSuccCntSlide.at(direction).push_back(m_injectSuccCntDiff);
 
+                if (m_flowCtrlEjectFeedback && !m_ejectFailSlideRw.empty() && m_pBelongCS->m_pCsHighWay) {
+                    const int local = (m_direction >= UP_PORT && m_direction <= DOWN_PORT) ? static_cast<int>(m_direction - UP_PORT) : 0;
+                    const auto &cnt = m_pBelongCS->m_pCsHighWay->m_outputFailCntRwList;
+                    if (local >= 0 && static_cast<size_t>(local) < cnt.size() && static_cast<size_t>(direction) < cnt.at(local).size()) {
+                        for (uint32_t c = 0; c < 2; ++c) {
+                            uint64_t cur = cnt.at(local).at(direction)[c];
+                            uint64_t delta = cur - m_ejectFailOldRw.at(direction).at(c);
+                            m_ejectFailOldRw.at(direction).at(c) = cur;
+                            auto &buf = m_ejectFailSlideRw.at(direction).at(c);
+                            if (buf.full()) buf.pop_front();
+                            buf.push_back(static_cast<uint32_t>(std::min<uint64_t>(delta, UINT32_MAX)));
+                        }
+                    }
+                }
             }
         }
         else
@@ -1072,7 +1224,6 @@ void TNetworkInterfaceBase::updateSwapState() {
         for(uint32_t direction = 0; direction < HIGHWAY_DIRECTION_NUM; direction ++)
         {
             m_flowCtrlTimeOutCnt.at(direction) ++;
-
             if(m_flowCtrlTimeOutCnt.at(direction) >= m_flowCtrlTimeOutLine)
             {
                 m_flowCtrlTimeout.at(direction) = true;
@@ -1082,116 +1233,102 @@ void TNetworkInterfaceBase::updateSwapState() {
             {
                 m_flowCtrlTimeout.at(direction) = false;
             }
-
         }
-
-
     }
 //=======================================================================================================================
     void TNetworkInterfaceBase::updateFlowCtrlResult()
     {
-        double rateSum = 0;
-        
-        for(uint32_t direction = 0; direction < HIGHWAY_DIRECTION_NUM; direction ++)
-        {
+        const double floorRate = 2.0 / 128.0;
+        // Enhanced Ring NI path: direction/class cells selected by
+        // flowCtrlGateMask use a configurable multiplicative brake.
+        bool congested = false;
+
+        for (uint32_t direction = 0; direction < HIGHWAY_DIRECTION_NUM; ++direction) {
             m_lastFlowCtrl.at(direction) = m_flowCtrl.at(direction);
             m_flowCtrlTotal.at(direction) += m_lastFlowCtrl.at(direction);
             m_flowCtrlCreditRateTotal.at(direction) += m_flowCtrlCreditRate.at(direction);
 
-            if ((m_rcvFcValue.at(0) + m_rcvFcValue.at(1)) > 1){
-                m_flowCtrlCreditRate.at(0) = m_flowCtrlRateBase;
-            }else {
-                m_flowCtrlCreditRate.at(0) = 1;
+            uint32_t scores[2] = {0, 0};
+            for (uint32_t c = 0; c < 2; ++c) {
+                const uint32_t rcv = m_rcvFcValueRw.empty() ? m_rcvFcValue.at(direction) : m_rcvFcValueRw.at(direction).at(c);
+                const uint32_t own = m_ownFcValueRw.empty() ? m_ownFcValue.at(direction) : m_ownFcValueRw.at(direction).at(c);
+                scores[c] = std::max(rcv, own);
             }
-
-            if (m_flowCtrlTimeout.at(direction)){
-                if(m_rcvFcValue.at(direction) == 0 && m_ownFcValue.at(direction) == 0) {
-                    m_flowCtrlSteady = true;
-                }else {
-                    m_flowCtrlSteady = false;
+            for (uint32_t cls = 0; cls < 2; ++cls) {
+                uint32_t score = scores[cls];
+                if (m_flowCtrlCrossCouple && cls == 0 && scores[1] == 0) score = 0;
+                double target = 1.0;
+                bool holding = false;
+                if (direction < 2 && cls < 2) {
+                    if (score > 0 && m_flowCtrlHoldCycles > 0) {
+                        m_flowCtrlHoldCnt[direction][cls] = m_flowCtrlHoldCycles;
+                    } else if (score == 0 && m_flowCtrlHoldCnt[direction][cls] > 0) {
+                        m_flowCtrlHoldCnt[direction][cls]--;
+                        holding = true;
+                    }
                 }
+                const double baseRate = fcEffectiveBaseRate();
+                const double slope = fcEffectiveSlope(cls);
+                if (score > 0) {
+                    congested = true;
+                    const double frac = std::min(1.0, static_cast<double>(score) / 7.0);
+                    target = std::max(floorRate, baseRate * (1.0 - slope * frac));
+                } else if (holding) {
+                    congested = true;
+                    target = m_flowCtrlCreditRateRw.empty()
+                                 ? baseRate
+                                 : std::min(1.0, std::max(floorRate, m_flowCtrlCreditRateRw.at(cls).at(direction)));
+                    if (target >= 0.999) target = std::max(floorRate, baseRate * (1.0 - slope));
+                }
+                if (!m_flowCtrlCreditRateRw.empty())
+                    m_flowCtrlCreditRateRw.at(cls).at(direction) = target;
+                if (direction < 2 && cls < 2) {
+                    if (score > m_fcMaxScoreRw[direction][cls]) m_fcMaxScoreRw[direction][cls] = score;
+                    if (target < 0.999) m_fcThrottleCyclesRw[direction][cls]++;
+                }
+                m_flowCtrl.at(direction) = static_cast<int>(score);
+                m_lastFlowCtrl.at(direction) = score;
             }
-            // if (m_flowCtrlTimeout.at(direction)){
-            //     if(m_rcvFcValue.at(direction) == 0 && m_ownFcValue.at(direction) == 0) {               
-            //         m_flowCtrlSteady = true;
-            //     }else {
-            //         m_flowCtrlSteady = false;
-            //     }
 
-            //     if (m_flowCtrlStaticEn){
-            //         if ((m_rcvFcValue.at(0) + m_rcvFcValue.at(1)) > 1){
-            //             m_flowCtrlCreditRate.at(0) = m_flowCtrlRateBase;
-            //         }else {
-            //             m_flowCtrlCreditRate.at(0) = 1;
-            //         }
-            //     }
-            //     else {
-            //         //when timeout, increase flowctrl by step
-            //         if(m_flowCtrlTimeout.at(direction))
-            //         {
-            //             m_flowCtrl.at(direction) = m_rcvFcValue.at(direction) - m_ownFcValue.at(direction) + 7;
-            //             m_flowCtrl.at(direction) = std::max((int)0, std::min((int)14, m_flowCtrl.at(direction)));
-
-            //             if(m_rcvFcValue.at(direction) == 0 && m_ownFcValue.at(direction) == 0) {
-            //                 m_flowCtrlSteady = true;
-            //             }
-            //             else {
-            //                 m_flowCtrlSteady = false;
-            //             }
-
-            //             if(m_flowCtrl.at(direction) >= 14)
-            //             {
-            //                 m_flowCtrlCreditRate.at(direction) = m_flowCtrlCreditRate.at(direction) * (double)64.0/64.0;//0.75
-            //             }
-            //             else if(m_flowCtrl.at(direction) >= 14)
-            //             {
-            //                 m_flowCtrlCreditRate.at(direction) = m_flowCtrlCreditRate.at(direction) * (double)64.0/64.0;//0.875
-            //             }
-            //             else if(m_flowCtrl.at(direction) >= 14)
-            //             {
-            //                 m_flowCtrlCreditRate.at(direction) = m_flowCtrlCreditRate.at(direction) * (double)64.0/64.0;//0.9375
-            //             }
-            //             else if(m_flowCtrl.at(direction) >= 9)
-            //             {
-            //                 m_flowCtrlCreditRate.at(direction) = m_flowCtrlCreditRate.at(direction) + (double)1.0/128;
-            //             }
-            //             else if(m_flowCtrl.at(direction) >= 7)
-            //             {
-            //                 m_flowCtrlCreditRate.at(direction) = m_flowCtrlCreditRate.at(direction) + (double)2.0/128;
-            //             }
-            //             else if(m_flowCtrl.at(direction) >= 5)
-            //             {
-            //                 m_flowCtrlCreditRate.at(direction) = m_flowCtrlCreditRate.at(direction) + (double)4.0/128;
-            //             }
-            //             else
-            //             {
-            //                 m_flowCtrlCreditRate.at(direction) = m_flowCtrlCreditRate.at(direction) + (double)8.0/128;
-            //             }
-
-            //             m_flowCtrlCreditRate.at(direction) = std::min((double) 128.0/128, m_flowCtrlCreditRate.at(direction));
-            //             m_flowCtrlCreditRate.at(direction) = std::max((double) 12.0/128, m_flowCtrlCreditRate.at(direction));
-            //             rateSum += m_flowCtrlCreditRate.at(direction);
-            //         }
-            //     }
+            // Legacy mirrors used by diagnostics.
+            const uint32_t score0 = m_rcvFcValueRw.empty() ? m_rcvFcValue.at(direction)
+                                                           : std::max(m_rcvFcValueRw.at(direction).at(0), m_rcvFcValueRw.at(direction).at(1));
+            m_flowCtrlCreditRate.at(direction) = score0 == 0
+                ? 1.0
+                : std::max(floorRate, m_flowCtrlBaseRate * (1.0 - 0.80 * std::min(1.0, static_cast<double>(score0) / 7.0)));
         }
 
-        for (uint32_t direction = 0; direction < HIGHWAY_DIRECTION_NUM; direction ++){
-            if (m_flowCtrlTimeout.at(direction)){
-                ESL_LOG_INFOI(m_pBelongCS->m_pBelongRing->m_debugLogger, "Time : {:d} {:s}  calc flow ctrl, direction : {}, m_flowCtrl : {}, m_rcvFcValue : {} , m_ownFcValue : {}, m_flowCtrlCreditRate : {}, m_injectAttemptCntAvg : {}, m_injectSuccCntAvg : {}, m_injectFailCntAllAvg : {}, m_injectFailCntNoFlowCtrlAvg : {}",
-                    m_pBelongCS->m_currentTime, m_moduleName, direction, m_flowCtrl.at(direction), m_rcvFcValue.at(direction), m_ownFcValue.at(direction), m_flowCtrlCreditRate.at(direction), m_injectAttemptCntAvg.at(direction), m_injectSuccCntAvg.at(direction), m_injectFailCntAllAvg.at(direction), m_injectFailCntNoFlowCtrlAvg.at(direction) );
+        // In the enhanced path congestion ends immediately with the feedback,
+        // rather than waiting for the next 128-cycle steady-state timeout.
+        if (m_flowCtrlRwSplit || m_flowCtrlEjectFeedback) {
+            m_flowCtrlSteady = !congested;
+        } else {
+            for (uint32_t direction = 0; direction < HIGHWAY_DIRECTION_NUM; ++direction) {
+                if (m_flowCtrlTimeout.at(direction)) {
+                    m_flowCtrlSteady = (m_rcvFcValue.at(direction) == 0 && m_ownFcValue.at(direction) == 0);
+                }
             }
         }
     }
-
-
-//=======================================================================================================================
-
 //=======================================================================================================================
     void TNetworkInterfaceBase::updateTokenBucket()
-    {   
-        m_tokenBucketFc.at(0) += m_flowCtrlCreditRate.at(0);
-        m_tokenBucketFc.at(0) = std::min(m_tokenBucketFc.at(0), (double)m_flowCtrlCredit);
-   
+    {
+        if (m_flowCtrlRwSplit) {
+            const double cap = m_flowCtrlTokenCap;
+            for (uint32_t cls = 0; cls < 2; ++cls) {
+                if (m_flowCtrlSharedBucket) {
+                    const double add = m_flowCtrlCreditRateRw.at(cls).at(0) + m_flowCtrlCreditRateRw.at(cls).at(1);
+                    for (uint32_t d = 0; d < HIGHWAY_DIRECTION_NUM; ++d)
+                        m_tokenBucketRw.at(cls).at(d) = std::min(cap, m_tokenBucketRw.at(cls).at(d) + add);
+                } else {
+                    for (uint32_t d = 0; d < HIGHWAY_DIRECTION_NUM; ++d)
+                        m_tokenBucketRw.at(cls).at(d) = std::min(cap, m_tokenBucketRw.at(cls).at(d) + m_flowCtrlCreditRateRw.at(cls).at(d));
+                }
+            }
+        } else {
+            m_tokenBucketFc.at(0) += m_flowCtrlCreditRate.at(0);
+            m_tokenBucketFc.at(0) = std::min(m_tokenBucketFc.at(0), (double)m_flowCtrlCredit);
+        }
     }
 //=======================================================================================================================
 
@@ -1201,6 +1338,26 @@ void TNetworkInterfaceBase::updateSwapState() {
             m_flowCtrlRateBase = (double)m_pBelongCS->m_pCsConfig->m_upNiflowCtrlRate/128;
         else
             m_flowCtrlRateBase = (double)m_pBelongCS->m_pCsConfig->m_downNiflowCtrlRate/128;
+
+        auto* ring_cfg = m_pBelongCS->m_pCsConfig->m_pBelongRingConfig;
+        if (ring_cfg) {
+            m_flowCtrlRwSplit = ring_cfg->m_flowCtrlRwSplit;
+            m_flowCtrlEjectFeedback = ring_cfg->m_flowCtrlEjectFeedback;
+            m_flowCtrlSharedBucket = ring_cfg->m_flowCtrlSharedBucket;
+            m_flowCtrlTokenCap = ring_cfg->m_flowCtrlTokenBucketCap > 0.0 ? ring_cfg->m_flowCtrlTokenBucketCap : 4.0;
+            m_flowCtrlGateMask = ring_cfg->m_flowCtrlGateMask;
+            m_flowCtrlBaseRate = ring_cfg->m_flowCtrlBaseRate;
+            m_flowCtrlSlope = ring_cfg->m_flowCtrlSlope;
+            m_flowCtrlWriteSlope = ring_cfg->m_flowCtrlWriteSlope;
+            m_flowCtrlCrossCouple = ring_cfg->m_flowCtrlCrossCouple;
+            m_flowCtrlWritePureOnly = ring_cfg->m_flowCtrlWritePureOnly;
+            m_flowCtrlClassIsolate = ring_cfg->m_flowCtrlClassIsolate;
+            m_flowCtrlMixedGateMask = ring_cfg->m_flowCtrlMixedGateMask;
+            m_flowCtrlMixedBaseRate = ring_cfg->m_flowCtrlMixedBaseRate;
+            m_flowCtrlMixedSlope = ring_cfg->m_flowCtrlMixedSlope;
+            m_flowCtrlLocMask = ring_cfg->m_flowCtrlLocMask;
+            m_flowCtrlHoldCycles = ring_cfg->m_flowCtrlHoldCycles;
+        }
 
         m_flowCtrlTable.clear();
         m_flowCtrlTable.resize(HIGHWAY_DIRECTION_NUM);
@@ -1257,6 +1414,14 @@ void TNetworkInterfaceBase::updateSwapState() {
         m_successIntowayNum.clear();
         m_successIntowayNum.resize(HIGHWAY_DIRECTION_NUM, 0);
 
+        for (uint32_t c = 0; c < 2; ++c)
+            for (uint32_t d = 0; d < 2; ++d) {
+                m_injectAttemptClsCnt[c][d] = 0;
+                m_injectAttemptClsOld[c][d] = 0;
+                m_injectAttemptClsActive[c][d] = false;
+            }
+        m_flowCtrlReadTrafficSeen = false;
+        m_flowCtrlWriteTrafficSeen = false;
         m_flowCtrlTimeout.clear();
         m_flowCtrlTimeout.resize(HIGHWAY_DIRECTION_NUM, false);
         m_injectAttemptFlag.clear();
@@ -1299,6 +1464,16 @@ void TNetworkInterfaceBase::updateSwapState() {
         m_injectFailCntAllSlide.clear();
         m_injectFailCntAllSlide.resize(HIGHWAY_DIRECTION_NUM);
 
+        m_injectFailCntAllCls.clear();
+        m_injectFailCntAllCls.resize(2, std::vector<uint64_t>(HIGHWAY_DIRECTION_NUM, 0));
+        m_injectFailCntAllOldCls.clear();
+        m_injectFailCntAllOldCls.resize(2, std::vector<uint64_t>(HIGHWAY_DIRECTION_NUM, 0));
+        m_injectFailCntAllAvgCls.clear();
+        m_injectFailCntAllAvgCls.resize(2, std::vector<uint32_t>(HIGHWAY_DIRECTION_NUM, 0));
+        m_injectFailCntAllSlideCls.clear();
+        m_injectFailCntAllSlideCls.resize(2);
+        for (uint32_t c = 0; c < 2; ++c) m_injectFailCntAllSlideCls.at(c).resize(HIGHWAY_DIRECTION_NUM);
+
         m_injectSuccCntSlide.clear();
         m_injectSuccCntSlide.resize(HIGHWAY_DIRECTION_NUM);
         m_injectSuccCntAvg.clear();
@@ -1314,10 +1489,39 @@ void TNetworkInterfaceBase::updateSwapState() {
         {
             m_injectFailCntNoFlowCtrlSlide.at(i).set_capacity( std::max((uint32_t)1, m_flowCtrlTimeOutLine / m_flowCtrlCntWindow) );
             m_injectFailCntAllSlide.at(i).set_capacity( std::max((uint32_t)1, m_flowCtrlTimeOutLine / m_flowCtrlCntWindow) );
+            for (uint32_t c = 0; c < 2; ++c)
+                m_injectFailCntAllSlideCls.at(c).at(i).set_capacity( std::max((uint32_t)1, m_flowCtrlTimeOutLine / m_flowCtrlCntWindow) );
             m_injectAttemptCntSlide.at(i).set_capacity( std::max((uint32_t)1, m_flowCtrlTimeOutLine / m_flowCtrlCntWindow) );
             m_injectSuccCntSlide.at(i).set_capacity( std::max((uint32_t)1, m_flowCtrlTimeOutLine / m_flowCtrlCntWindow) );
             m_injectFailNoFlowCtrlFlagWindow.at(i).set_capacity(m_flowCtrlCntWindow);
             m_injectFailAllFlagWindow.at(i).set_capacity(m_flowCtrlCntWindow);
+        }
+
+        m_injectFailByFcDir.assign(HIGHWAY_DIRECTION_NUM, false);
+        m_flowCtrlTableRw.clear();
+        m_flowCtrlTableRw.resize(HIGHWAY_DIRECTION_NUM);
+        for (uint32_t d = 0; d < HIGHWAY_DIRECTION_NUM; ++d) {
+            m_flowCtrlTableRw.at(d).resize(2);
+            for (uint32_t c = 0; c < 2; ++c) {
+                m_flowCtrlTableRw.at(d).at(c).resize(LOCAL_DIRECTION_NUM);
+                for (uint32_t p = 0; p < LOCAL_DIRECTION_NUM; ++p)
+                    m_flowCtrlTableRw.at(d).at(c).at(p).assign(ring_cfg ? ring_cfg->m_nodeNum : 0, 0);
+            }
+        }
+        for (uint32_t d = 0; d < 2; ++d) for (uint32_t c = 0; c < 2; ++c) m_flowCtrlHoldCnt[d][c] = 0;
+        m_rcvFcValueRw.assign(HIGHWAY_DIRECTION_NUM, std::vector<uint32_t>(2, 0));
+        m_ownFcValueRw.assign(HIGHWAY_DIRECTION_NUM, std::vector<uint32_t>(2, 0));
+        m_sendFcValueRw.assign(HIGHWAY_DIRECTION_NUM, std::vector<uint32_t>(2, 0));
+        m_tokenBucketRw.assign(2, std::vector<double>(HIGHWAY_DIRECTION_NUM, m_flowCtrlTokenCap));
+        m_flowCtrlCreditRateRw.assign(2, std::vector<double>(HIGHWAY_DIRECTION_NUM, 1.0));
+        m_ejectFailOldRw.assign(HIGHWAY_DIRECTION_NUM, std::vector<uint64_t>(2, 0));
+        m_ejectFailAvgRw.assign(HIGHWAY_DIRECTION_NUM, std::vector<uint32_t>(2, 0));
+        m_ejectFailSlideRw.clear();
+        m_ejectFailSlideRw.resize(HIGHWAY_DIRECTION_NUM);
+        for (uint32_t d = 0; d < HIGHWAY_DIRECTION_NUM; ++d) {
+            m_ejectFailSlideRw.at(d).resize(2);
+            for (uint32_t c = 0; c < 2; ++c)
+                m_ejectFailSlideRw.at(d).at(c).set_capacity(std::max((uint32_t)1, m_flowCtrlTimeOutLine / m_flowCtrlCntWindow));
         }
 
         return ;

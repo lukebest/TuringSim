@@ -206,8 +206,36 @@ void parseFile(RingParams &p, const std::string &path, bool mustExist) {
             need(2); p.fc.sharedBucket = toBool(t[1], ctx);
         } else if (key == "flowCtrlTokenBucketCap") {
             need(2); p.fc.tokenBucketCap = toDouble(t[1], ctx);
+        } else if (key == "flowCtrlHoldCycles") {
+            need(2); p.fc.holdCycles = toInt(t[1], ctx);
+        } else if (key == "flowCtrlCrossCouple") {
+            need(2); p.fc.crossCouple = toBool(t[1], ctx);
+        } else if (key == "flowCtrlWritePureOnly") {
+            need(2); p.fc.writePureOnly = toBool(t[1], ctx);
+        } else if (key == "flowCtrlClassIsolate") {
+            need(2); p.fc.classIsolate = toBool(t[1], ctx);
+        } else if (key == "flowCtrlMixedGateMask") {
+            need(2); p.fc.mixedGateMask = static_cast<std::uint32_t>(toInt(t[1], ctx));
+        } else if (key == "flowCtrlMixedBaseRate") {
+            need(2); p.fc.mixedBaseRate = toDouble(t[1], ctx);
+        } else if (key == "flowCtrlMixedSlope") {
+            need(2); p.fc.mixedSlope = toDouble(t[1], ctx);
+        } else if (key == "flowCtrlLocMask") {
+            need(2); p.fc.locMask = static_cast<std::uint32_t>(toInt(t[1], ctx));
         } else if (key == "flowCtrlSteadyEn") {
             need(2); p.fc.steadyEn = toBool(t[1], ctx);
+        } else if (key == "flowCtrlRWSplit") {
+            need(2); p.fc.rwSplit = toBool(t[1], ctx);
+        } else if (key == "flowCtrlEjectFeedback") {
+            need(2); p.fc.ejectFeedback = toBool(t[1], ctx);
+        } else if (key == "flowCtrlGateMask") {
+            need(2); p.fc.gateMask = static_cast<std::uint32_t>(toInt(t[1], ctx));
+        } else if (key == "flowCtrlBaseRate") {
+            need(2); p.fc.baseRate = toDouble(t[1], ctx);
+        } else if (key == "flowCtrlSlope") {
+            need(2); p.fc.slope = toDouble(t[1], ctx);
+        } else if (key == "flowCtrlWriteSlope") {
+            need(2); p.fc.writeSlope = toDouble(t[1], ctx);
         } else if (key == "flowCtrlEgrCreditRateMax_For_ALLCS" || key == "flowCtrlEgrCreditRateMax") {
             need(2); p.fc.egrCreditRateMax = toInt(t[1], ctx);
         } else if (key == "flowCtrlEgrCreditRateMin_For_ALLCS" || key == "flowCtrlEgrCreditRateMin") {

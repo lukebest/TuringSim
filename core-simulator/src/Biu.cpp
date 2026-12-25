@@ -188,6 +188,8 @@ bool Biu::tryMergeRead(ReadIt head, ReadIt &partner, MemOp &merged) const {
 void Biu::configureDfw(const srcfc_dfw::Params &p, ICoreNode::LinkGroupFn linkGroupFn, std::uint32_t coreId,
                        ICoreNode::LinkGroupFn laneGroupFn) {
     dfwParams_ = p;
+    dfwParams_.core_read_budget = static_cast<std::uint32_t>(std::max(0, cfg_.readOstd64B));
+    dfwParams_.core_write_budget = static_cast<std::uint32_t>(std::max(0, cfg_.stbDepth));
     linkGroupFn_ = std::move(linkGroupFn);
     laneGroupFn_ = std::move(laneGroupFn);
     coreId_ = coreId;
@@ -390,6 +392,13 @@ void Biu::issueReads(Tick now) {
         // window may be passed by a nearby read on another link that still has room,
         // so one saturated group does not stall every other destination of the core.
         const bool balance = dfwParams_.enabled && dfwParams_.balance && warmSchedOn_;
+        // L1.5-confirmed reads are served locally by the COC and keep their
+        // strict order; only 3DIO-window-blocked heads use the link lookahead.
+        const bool headL15 = dfwParams_.enabled && !readQ_.empty() &&
+            dfwCore_.read_kind(readQ_.begin()->link,
+                static_cast<uint32_t>(std::max(1, static_cast<int>((readQ_.begin()->op.size + 63) / 64)))) ==
+                srcfc_dfw::Kind::L15Read;
+        const bool allowAhead = dfwParams_.enabled && dfwParams_.read_ahead && warmSchedOn_ && !headL15;
         std::size_t scanned = 0;
         std::size_t visited = 0;
         std::uint32_t bestLoad = UINT32_MAX;
@@ -398,7 +407,7 @@ void Biu::issueReads(Tick now) {
             if (it != readQ_.begin()) {
                 if (balance) {
                     if (visited >= dfwParams_.balance) break;
-                } else if (!dfwParams_.enabled || !dfwParams_.read_ahead || scanned >= dfwParams_.read_ahead) {
+                } else if (!allowAhead || scanned >= dfwParams_.read_ahead) {
                     break;
                 }
             }
@@ -737,11 +746,15 @@ void Biu::issueDfwWrites(Tick now) {
                 continue;
             }
             // No partner queued yet: hold the head while the pairing window can still fill.
+            // In load-adaptive mode this batching only runs above the production request
+            // envelope; a core inside its normal budget issues writes immediately.
             bool hold = false;
-            if (dfwParams_.wmerge_wait && writeQ_.size() < dfwParams_.wmerge_wait) hold = true;
-            if (dfwParams_.wmerge_tmo && head->queuedAt &&
-                now - head->queuedAt < static_cast<Tick>(dfwParams_.wmerge_tmo) * corePeriod_)
-                hold = true;
+            if (!dfwCore_.write_gate_bypass() && !dfwCore_.read_issued()) {
+                if (dfwParams_.wmerge_wait && writeQ_.size() < dfwParams_.wmerge_wait) hold = true;
+                if (dfwParams_.wmerge_tmo && head->queuedAt &&
+                    now - head->queuedAt < static_cast<Tick>(dfwParams_.wmerge_tmo) * corePeriod_)
+                    hold = true;
+            }
             if (hold) break;
         }
         // A blocked head may only be passed by a later write to the same link. That keeps a run of

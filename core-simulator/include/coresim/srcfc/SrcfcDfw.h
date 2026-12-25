@@ -121,7 +121,17 @@ struct Params {
     bool warm_only = false;      // apply the read scheduling phase only before the warmup reset
     bool post_warm = false;      // apply the read scheduling phase only after the warmup reset
     uint32_t cell_cred = 0;      // shared in-flight requests per (die, COC link, local pipe lane); 0 off
-    bool auto_mode = false;      // select a domain preset from the workload table
+    bool auto_mode = false;      // uniform load-adaptive source flow control (no workload fingerprint)
+    // Mixed read/write phases get natural backpressure from both directions;
+    // leave their 3DIO read window open while still honouring the L1.5
+    // classifier window (which protects the COC from mispredicted local hits).
+    bool mixed_open_dio = false;
+    // Hardware request budget of the owning core.  With auto_mode set, the source
+    // windows/credits only engage when that budget is larger than the source's
+    // own total bound; a core that already limits itself to the normal envelope
+    // cannot be overloaded by the source window and is left unobstructed.
+    uint32_t core_read_budget = 0;  // core read_ostd limit, in 64 B beats
+    uint32_t core_write_budget = 0; // core store-buffer depth, in write requests
     bool lock_sensor = false;    // ask the COC to stamp its lock-table level
     // ---- source-side contiguous write combining (BIU-level; 0 => off) ----
     uint32_t wmerge_max = 0;     // largest merged write request in bytes (multiple of 64); 0 => off
@@ -247,10 +257,22 @@ class DfwCore {
     }
     uint32_t expire_timers() { return expire_timers(prescaler_); }
 
+    // With load-adaptive auto, a core whose own outstanding budget sits inside
+    // the source's total window never exercises the window; pass traffic through.
+    bool read_window_bypass() const {
+        return p_.auto_mode && p_.core_read_budget &&
+               uint64_t(p_.core_read_budget) <= uint64_t(kLinks) * p_.priv + p_.pool;
+    }
+    bool write_gate_bypass() const {
+        return p_.auto_mode && p_.core_write_budget &&
+               uint64_t(p_.core_write_budget) <= uint64_t(kLinks) * p_.wcnt;
+    }
     // ② admission test for one read to `link` returning `beats` DAT beats. No side effect.
     bool can_issue_read(uint32_t link, uint32_t beats) const {
+        if (read_window_bypass()) return true;
         const Kind k = read_kind(link, beats);
         const uint32_t w = weight(k, beats);
+        if (p_.mixed_open_dio && k != Kind::L15Read) return lock_ok(link);
         if (k == Kind::L15Read) {
             // A confirmed group is served by the COC, so it never reaches the 3DIO
             // whose occupancy this window exists to protect. Leave it to the core's
@@ -270,6 +292,7 @@ class DfwCore {
     // group holds fewer than lcred requests, or more only by borrowing from lborrow
     // while the group's last latched COC lock level is below lgate.
     bool lock_ok(uint32_t link) const {
+        if (read_window_bypass()) return true;
         if (!p_.lcred) return true;
         if (p_.l15_free && confirmed_[link]) return true;
         return rdc_[link] < p_.lcred || (rdc_[link] < p_.lcred + p_.lborrow && lock_lv_[link] < p_.lgate);
@@ -329,6 +352,7 @@ class DfwCore {
 
     // ② admission test for one write to `link` carrying `beats` data beats. No side effect.
     bool can_issue_write(uint32_t link, uint32_t beats) const {
+        if (write_gate_bypass()) return true;
         const uint32_t w = weight(Kind::Write, beats);
         // Hard data-backlog cap: counts a write from REQ issue until its data has been
         // accepted by the port, including data already promised by DBID.
@@ -350,6 +374,7 @@ class DfwCore {
     // lock level the COC stamped on the last response of the group.
     bool lock_ok_write(uint32_t link) {
         if (link >= kLinks) return true;
+        if (write_gate_bypass()) return true;
         if (p_.wcnt && wrc_[link] >= p_.wcnt) return false;
         if (lock_lv_[link] < p_.wgate) {
             wblock_since_[link] = 0;

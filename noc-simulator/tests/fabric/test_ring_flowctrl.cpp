@@ -208,6 +208,70 @@ TEST(ring_fc_esl_ni_work_xfer_and_gate) {
     }
 }
 
+TEST(ring_fc_for_all_cs_and_rw_split_config) {
+    // flowCtrl_For_ALLCS enables every NI without requiring a Static_CS mask.
+    const std::string fcReq =
+        "flowCtrl_En true\n"
+        "flowCtrl_For_ALLCS true\n"
+        "flowCtrlRate_For_ALLCS 49\n"
+        "flowCtrlWindow 16\n"
+        "flowCtrlTimeoutLine 32\n"
+        "flowCtrlSpreadCnt 4\n"
+        "flowCtrlLevel 4 8 12 16 20 24 28\n"
+        "flowCtrlRWSplit true\n"
+        "flowCtrlEjectFeedback true\n"
+        "flowCtrlGateMask 1\n"
+        "flowCtrlBaseRate 1.0\n"
+        "flowCtrlSlope 0.3\n"
+        "flowCtrlClassIsolate true\n"
+        "flowCtrlMixedGateMask 5\n"
+        "flowCtrlMixedBaseRate 0.55\n"
+        "flowCtrlMixedSlope 0.2\n";
+    const fs::path dir = writeSyntheticRing("for_all", 8, fcReq, "all,niFlowCtrl");
+    auto topo = ring::MultiDieTopology::load((dir / "system.cfg").string());
+    ring::Mechanisms mech;
+    mech.apply(topo->mechanisms);
+    CHECK(mech.niFlowCtrl);
+    ring::MultiRingFabric fab(topo, mech);
+    auto *net = fab.die(0).eslRing().m_ringList.at(0)->m_networkList.at(chi_interface::Req_CHANNEL).at(0);
+    int checked = 0;
+    for (auto *cs : net->m_csList) {
+        for (auto *ni : cs->m_niList) {
+            if (!ni) continue;
+            CHECK(ni->m_flowCtrlEn);
+            CHECK(ni->m_flowCtrlRwSplit);
+            CHECK(ni->m_flowCtrlEjectFeedback);
+            CHECK_EQ(ni->m_flowCtrlGateMask, 1u);
+            CHECK(ni->m_flowCtrlBaseRate == 1.0);
+            CHECK(ni->m_flowCtrlSlope == 0.3);
+            CHECK(ni->m_flowCtrlClassIsolate);
+            CHECK_EQ(ni->m_flowCtrlMixedGateMask, 5u);
+            CHECK(ni->m_flowCtrlMixedBaseRate == 0.55);
+            CHECK(ni->m_flowCtrlMixedSlope == 0.2);
+            checked++;
+        }
+    }
+    CHECK(checked > 0);
+
+    chi_interface::TSocCfg soc;
+    double socTime = 0.0;
+    soc.m_pSocTime = &socTime;
+    soc.m_cfgPath = dir.string() + "/";
+    soc.m_mechNiFlowCtrl = true;
+    totem_v2_chi_ring::TRingConfig cfg((dir / "ring_cfg/Network_parameter0.csv").string(), &soc, "Req");
+    CHECK(cfg.m_flowCtrlForAllCs);
+    CHECK_EQ(cfg.m_flowCtrlRateForAllCs, 49u);
+    CHECK(cfg.m_flowCtrlRwSplit);
+    CHECK(cfg.m_flowCtrlEjectFeedback);
+    CHECK_EQ(cfg.m_flowCtrlGateMask, 1u);
+    CHECK(cfg.m_flowCtrlBaseRate == 1.0);
+    CHECK(cfg.m_flowCtrlSlope == 0.3);
+    CHECK(cfg.m_flowCtrlClassIsolate);
+    CHECK_EQ(cfg.m_flowCtrlMixedGateMask, 5u);
+    CHECK(cfg.m_flowCtrlMixedBaseRate == 0.55);
+    CHECK(cfg.m_flowCtrlMixedSlope == 0.2);
+}
+
 TEST(ring_fc_12top_req_enabled_smoke) {
     // Enable top REQ flow control on the real 12top top-die ring topology
     // (2 rings x 21 CS, 20 AIC + 16 COC NIs) and verify no deadlock or flit loss.
@@ -458,4 +522,18 @@ TEST(ring_srcfc_pcb_unit) {
         }
     }
     CHECK(pcb.can_issue(0, 4));
+}
+
+TEST(ring_fc_shared_mix_state_wiring) {
+    const std::string fcReq =
+        "flowCtrl_En true\n"
+        "flowCtrl_For_ALLCS true\n"
+        "flowCtrlRWSplit true\n"
+        "flowCtrlClassIsolate true\n";
+    const fs::path dir = writeSyntheticRing("mix_state", 8, fcReq, "all,niFlowCtrl");
+    auto topo = ring::MultiDieTopology::load((dir / "system.cfg").string());
+    ring::Mechanisms mech;
+    mech.apply(topo->mechanisms);
+    ring::MultiRingFabric fab(topo, mech);
+    CHECK(fab.die(0).eslRing().m_fcMixState == &fab.fcTrafficMix());
 }

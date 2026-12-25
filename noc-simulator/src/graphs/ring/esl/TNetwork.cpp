@@ -191,18 +191,27 @@ void TNetwork::constructRing() {
         for(uint32_t i = 0; i < nodeNum; i++)
         {
             uint64_t mask = (1 << nodeNum)- 1;
-            uint32_t rate = m_pRingConfig->m_flowCtrlStaticRate;
+            uint32_t rate = m_pRingConfig->m_flowCtrlForAllCs
+                                ? m_pRingConfig->m_flowCtrlRateForAllCs
+                                : m_pRingConfig->m_flowCtrlStaticRate;
             uint32_t window = m_pRingConfig->m_flowCtrlWindow;
             uint32_t timeout = m_pRingConfig->m_flowCtrlTimeOutLine;
+            uint64_t upMask = mask;
+            uint64_t downMask = mask;
+            if (!m_pRingConfig->m_flowCtrlForAllCs) {
+                if (m_pRingConfig->m_flowCtrlStaticCs.size() < 2) continue;
+                upMask = m_pRingConfig->m_flowCtrlStaticCs.at(0);
+                downMask = m_pRingConfig->m_flowCtrlStaticCs.at(1);
+            }
             for (int i = 0; i < m_csList.size(); i ++){
-                if (BitValueInBool(m_pRingConfig->m_flowCtrlStaticCs.at(0), i)) m_csList.at(i)->setUpNiFlowCtrl(mask, mask, rate, window, timeout);
-                if (BitValueInBool(m_pRingConfig->m_flowCtrlStaticCs.at(1), i)) m_csList.at(i)->setDownNiFlowCtrl(mask, mask, rate, window, timeout);
+                if (BitValueInBool(upMask, i)) m_csList.at(i)->setUpNiFlowCtrl(mask, mask, rate, window, timeout);
+                if (BitValueInBool(downMask, i)) m_csList.at(i)->setDownNiFlowCtrl(mask, mask, rate, window, timeout);
             }
         }
 
     }
 
-    m_canSleep = !(m_pRingConfig->m_flowCtrl_en || m_pRingConfig->m_dyn_leaf_tag_en ||
+    m_canSleep = !(m_pRingConfig->m_dyn_leaf_tag_en ||
                    m_pRingConfig->m_etagFcEn || m_pRingConfig->m_reservedChangeRingSlotEn ||
                    !m_pRingConfig->m_sta_leaf_tag_cc_cs.empty() ||
                    !m_pRingConfig->m_sta_leaf_tag_cw_cs.empty());
@@ -257,7 +266,14 @@ bool TNetwork::isQuiescent() const {
         }
         for (const TNetworkInterfaceBase* ni : cs->m_niList) {
             if (!ni) continue;
-            if (ni->m_flowCtrlEn || ni->m_portConfig->m_ubDynRouting) return false;
+            if (ni->m_portConfig->m_ubDynRouting) return false;
+            // Flow control does not by itself keep the ring awake: once all
+            // data/credit/FC slots are empty the ring can sleep, and new
+            // traffic or a pending FC message wakes it again.
+            if (ni->m_sendFlowCtrlList[0] != nullptr || ni->m_sendFlowCtrlList[1] != nullptr)
+                return false;
+            if (!ni->m_outputFcBufList[0].empty() || !ni->m_outputFcBufList[1].empty())
+                return false;
             if (ni->m_portConfig->m_outBufDepth == 1 || ni->m_portConfig->m_outBufDepth == 3) return false;
             if (ni->m_currInputBufOccu[0] != 0 || ni->m_currInputBufOccu[1] != 0 ||
                 ni->m_currOutputBufOccu != 0) {

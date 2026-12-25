@@ -22,6 +22,7 @@
 
 #include "TSpdLogger.h"
 #include "chi_ring_common.h"
+#include "FcTrafficMixState.h"
 //=======================================================================================================================
 namespace totem_v2_chi_ring {
 class TRing;
@@ -60,6 +61,9 @@ class TMultiRing {
     uint32_t m_hRingCnt;
     vector<TConnectNode> m_connectList;
     vector<TRing *> m_ringList;
+    bool m_fcReadTrafficSeen = false;
+    bool m_fcWriteTrafficSeen = false;
+    FcTrafficMixState *m_fcMixState = nullptr;
     vector<TBridge *> m_manyBridgeList;  //to be accessed by SoC to schedule,since it does not belong to any ring
     vector<TBridge *> m_bridgeList;
     vector<TSchedulerBridge *> m_schedulerBridgeList;

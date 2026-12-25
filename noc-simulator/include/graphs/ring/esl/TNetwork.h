@@ -55,6 +55,8 @@ class TNetwork : public TUnit {
     SPD_LOGGER::p_logger_t m_perfLogger;
     void print_perf_log();
 
+    bool m_fcReadTrafficSeen = false;
+    bool m_fcWriteTrafficSeen = false;
     bool m_canSleep = false;
     bool m_sleeping = false;
     uint32_t m_idleStreak = 0;

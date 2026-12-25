@@ -16,6 +16,7 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include <array>
 
 #include "chi_ring_common.h"
 //=======================================================================================================================
@@ -156,6 +157,7 @@ class TCsHighWay {
     std::vector<uint64_t> m_efailedPassCnt;
     std::vector<std::vector<uint64_t>> m_inputFailCntList;
     std::vector<std::vector<uint64_t>> m_outputFailCntList;
+    std::vector<std::vector<std::array<uint64_t, 2>>> m_outputFailCntRwList;
 
     std::vector<uint64_t> m_niInputCnt;
     std::vector<uint64_t> m_niOutputCnt;

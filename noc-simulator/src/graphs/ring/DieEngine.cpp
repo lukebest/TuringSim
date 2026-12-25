@@ -194,6 +194,7 @@ DieEngine::DieEngine(MultiRingFabric &fab, const DieDef &d, const Mechanisms &m)
 
     const std::string dieName = "die" + std::to_string(def.id);
     esl_->multiRing = std::make_unique<totem_v2_chi_ring::TMultiRing>(dieName, mr.origin, &soc);
+    esl_->multiRing->m_fcMixState = &fab.fcTrafficMix();
 
     const std::vector<uint32_t> subCntVec = {
         static_cast<uint32_t>(mr.subCnt[0]),
@@ -705,6 +706,8 @@ void DieEngine::collect(fabric::Stats &s, const std::string &pre) const {
     std::uint64_t inj = 0, ej = 0, ejFail = 0, itagI = 0, itagR = 0, itagC = 0, etagT = 0, etagG = 0, etagH = 0,
                   etagTo = 0, l1E = 0, l1C = 0, l2E = 0, l2C = 0, cb = 0, fcB = 0, leafS = 0, leafC = 0, l2M = 0,
                   uturnS = 0, uturnF = 0;
+    std::uint64_t fcBR = 0, fcBW = 0, fcThrR = 0, fcThrW = 0;
+    std::uint32_t fcMaxR = 0, fcMaxW = 0;
     std::uint64_t busy = 0, vbusy = 0, slots = 0;
     std::uint64_t ringEjFail = 0, ringL1E = 0, ringL1C = 0, ringInj = 0;
 
@@ -746,6 +749,14 @@ void DieEngine::collect(fabric::Stats &s, const std::string &pre) const {
                         l2C += ni->m_l2SwapCyclesCnt;
                         cb += ni->m_cbusyMarksCnt;
                         fcB += ni->m_fcBlockedCnt;
+                        fcBR += ni->m_fcBlockedCntRw[0];
+                        fcBW += ni->m_fcBlockedCntRw[1];
+                        for (uint32_t d = 0; d < 2; ++d) {
+                            fcMaxR = std::max(fcMaxR, ni->m_fcMaxScoreRw[d][0]);
+                            fcMaxW = std::max(fcMaxW, ni->m_fcMaxScoreRw[d][1]);
+                            fcThrR += ni->m_fcThrottleCyclesRw[d][0];
+                            fcThrW += ni->m_fcThrottleCyclesRw[d][1];
+                        }
                         ringL1E += ni->m_l1SwapEntriesCnt;
                         ringL1C += ni->m_l1SwapCyclesCnt;
                     }
@@ -786,6 +797,12 @@ void DieEngine::collect(fabric::Stats &s, const std::string &pre) const {
     s.set(pre + "L2SwapMarkedFlits", static_cast<double>(l2M));
     s.set(pre + "CbusyMarks", static_cast<double>(cb));
     s.set(pre + "FlowCtrlBlocks", static_cast<double>(fcB));
+    s.set(pre + "FlowCtrlBlocksR", static_cast<double>(fcBR));
+    s.set(pre + "FlowCtrlBlocksW", static_cast<double>(fcBW));
+    s.set(pre + "FlowCtrlMaxScoreR", static_cast<double>(fcMaxR));
+    s.set(pre + "FlowCtrlMaxScoreW", static_cast<double>(fcMaxW));
+    s.set(pre + "FlowCtrlThrottleCyclesR", static_cast<double>(fcThrR));
+    s.set(pre + "FlowCtrlThrottleCyclesW", static_cast<double>(fcThrW));
     std::uint64_t detourF = 0;
     for (const auto &b : bridges_) detourF += b->detourFlits;
     s.set(pre + "LeafTagsSet", static_cast<double>(leafS));
@@ -831,6 +848,11 @@ void DieEngine::resetStats() {
                         ni->m_l2SwapCyclesCnt = 0;
                         ni->m_cbusyMarksCnt = 0;
                         ni->m_fcBlockedCnt = 0;
+                        ni->m_fcBlockedCntRw[0] = ni->m_fcBlockedCntRw[1] = 0;
+                        for (uint32_t d = 0; d < 2; ++d) for (uint32_t c = 0; c < 2; ++c) {
+                            ni->m_fcMaxScoreRw[d][c] = 0;
+                            ni->m_fcThrottleCyclesRw[d][c] = 0;
+                        }
                     }
                 }
             }

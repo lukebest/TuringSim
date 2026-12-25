@@ -105,9 +105,28 @@ class TRingConfig {
     uint32_t                                m_flowCtrlWindow;
     uint32_t                                m_flowCtrlTimeOutLine;
     uint32_t                                m_flowCtrlSpreadCnt;
+    bool                                    m_flowCtrlForAllCs;
+    uint32_t                                m_flowCtrlRateForAllCs;
     uint32_t                                m_flowCtrlStaticRate;
     std::vector<uint64_t>                   m_flowCtrlStaticCs;
     uint32_t                                m_flowCtrlCredit;
+    bool                                    m_flowCtrlSharedBucket;
+    double                                  m_flowCtrlTokenBucketCap;
+    uint32_t                                m_flowCtrlHoldCycles;
+    bool                                    m_flowCtrlRwSplit;
+    bool                                    m_flowCtrlEjectFeedback;
+    uint32_t                                m_flowCtrlGateMask;
+    double                                  m_flowCtrlBaseRate;
+    double                                  m_flowCtrlSlope;
+    double                                  m_flowCtrlWriteSlope;
+    bool                                    m_flowCtrlCrossCouple;
+    bool                                    m_flowCtrlWritePureOnly;
+    bool                                    m_flowCtrlClassIsolate;
+    uint32_t                                m_flowCtrlMixedGateMask;
+    double                                  m_flowCtrlMixedBaseRate;
+    double                                  m_flowCtrlMixedSlope;
+    uint32_t                                m_flowCtrlLocMask;
+    std::vector<uint32_t>                   m_flowCtrlMergeLevel;
     // flow ctrl end
     
    public:

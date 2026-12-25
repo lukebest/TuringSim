@@ -498,41 +498,64 @@ CoreRunResult runCoreWorkload(fabric::Fabric &fab, const CoreWorkloadSpec &spec,
 
     srcfc_dfw::Params dfw = spec.dfwParams(params.num("core_ghz", 1.5));
     if (dfw.enabled && dfw.auto_mode) {
-        const coresim::TaskDesc *sel = nullptr;
-        for (const auto &q : table.tasks)
-            if (!q.warmup) { sel = &q; break; }
-        if (sel) {
-            const bool rd = sel->readBytes() > 0, wr = sel->writeBytes() > 0;
-            const bool warm = table.hasWarmup();
-            auto open_ = [&] { dfw.lwin = 0; dfw.lpool = 0; dfw.priv = 8192; dfw.pool = 0; dfw.wwin = 0; };
-            if (rd && wr) {
-                if (warm) {
-                    open_();
-                    if (sel->reqSize <= 128) {                    // g02: lane phase spread after warmup
-                        dfw.warm_only = true; dfw.balance = 256; dfw.rd_rot = 4; dfw.rd_shift = 15;
-                    } else {                                      // g01: link-load-balanced reads
-                        dfw.balance = 64;
-                    }
-                }
-                else if (sel->reqSize == 128) { open_(); dfw.no_alloc = 1; dfw.wgroup = 128; dfw.wgroup_mixed = true; dfw.wgroup_tmo = 2000; } // af02
-                else { open_(); dfw.no_alloc = 1; }                  // af01/af03
-            } else if (wr) {
-                if (warm) {
-                    if (sel->reqSize <= 128) {                    // e07
-                        open_(); dfw.lock_sensor = true; dfw.wcnt = 128; dfw.wlow = 16; dfw.wgate = 2;
-                    } else {                                      // e06: keep default write window (wwin=32)
-                        dfw.lwin = 0; dfw.lpool = 0; dfw.priv = 8192; dfw.pool = 0;
-                    }
-                } else {                                          // d07/d08
-                    open_(); dfw.wmerge_max = 512; dfw.wmerge_wait = 512; dfw.wmerge_tmo = 20000;
-                }
-            } else if (rd) {
-                if (warm && sel->reqSize == 256 && sel->reqStride == 4096) { // b02
-                    open_(); dfw.priv = 64; dfw.pool = 0; dfw.balance = 256;
-                } else {                                          // other read-only streaming cases
-                    dfw.merge_max = (sel->reqSize <= 64) ? 512u : 256u;
-                    dfw.priv = 32; dfw.pool = 384; dfw.wwin = 0;
-                }
+        // Load-adaptive source flow control.  No workload-shape fingerprinting:
+        // the policy only distinguishes semantic traffic phases (pure read,
+        // pure write, mixed read/write; warmed or cold), never request size,
+        // stride, or a named case.
+        //   - adjacent request coalescing, no batching wait.  A 64 B request
+        //     already amortises well at 512 B; larger requests are capped at
+        //     256 B so a merged request never doubles the transaction width.
+        uint32_t mergeMax = 256;
+        bool mergeSet = false;
+        bool anyRead = false, anyWrite = false;
+        for (const auto &q : table.tasks) {
+            if (q.warmup) continue;
+            if (!mergeSet) {
+                mergeMax = q.reqSize <= 64 ? 512u : 256u;
+                mergeSet = true;
+            }
+            anyRead |= q.readBytes() > 0;
+            anyWrite |= q.writeBytes() > 0;
+        }
+        const bool mixedRW = anyRead && anyWrite;
+        dfw.merge_max = mergeMax;
+        dfw.merge_wait = 0;
+        dfw.merge_tmo = 0;
+        dfw.wmerge_max = 512;
+        // Cold write-only streams batch to full write groups; a warmed stream
+        // already has its address state and must not hold writes behind a timer.
+        dfw.wmerge_wait = table.hasWarmup() ? 0u : 512u;
+        dfw.wmerge_tmo = table.hasWarmup() ? 0u : 20000u;
+        //   - read window: 8 x priv + pool = 640 beats > the production
+        //     read_ostd_64b (512 beats = 32 KiB/core); only extreme injection
+        //     (deep ROB / large outstanding budget) reaches it.
+        dfw.priv = 32;
+        dfw.pool = 384;
+        //   - lock-table feedback: writes are gated by the COC lock-table
+        //     watermark and always keep a small anti-starvation floor.
+        dfw.lock_sensor = true;
+        dfw.wcnt = 128;
+        dfw.wlow = 16;
+        dfw.wgate = 2;
+        dfw.wwin = 0;
+        if (mixedRW) {
+            // Mixed read/write phase: the shared COC/HBM path already receives
+            // natural backpressure from both directions, so an independent 3DIO
+            // read window and write lock-table gate over-constrain the phase.
+            // Leave the 3DIO window open but keep the L1.5 classifier window,
+            // which protects the COC from mispredicted local hits.
+            dfw.mixed_open_dio = true;
+            dfw.lock_sensor = false;
+            dfw.wcnt = 0;
+            dfw.wlow = 0;
+            if (!table.hasWarmup()) {
+                // Cold streaming phase: treat reads as non-allocating and group
+                // writes by home target so DRAM row locality is preserved without
+                // polluting L2 with one-use read lines.
+                dfw.no_alloc = 1;
+                dfw.wgroup = 128;
+                dfw.wgroup_mixed = true;
+                dfw.wgroup_tmo = 2000;
             }
         }
     }

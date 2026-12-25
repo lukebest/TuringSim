@@ -8,6 +8,7 @@
 #include "graphs/ring/LinkGateway.h"
 #include "graphs/ring/MultiDieTopology.h"
 #include "graphs/ring/policies/Mechanisms.h"
+#include "graphs/ring/esl/FcTrafficMixState.h"
 #include <functional>
 #include <memory>
 #include <unordered_map>
@@ -41,6 +42,7 @@ class MultiRingFabric : public fabric::Fabric {
     using TopLinkSelect = std::function<bool(int topDie, std::uint64_t addr, int &link, int &member)>;
     void setTopLinkSelect(TopLinkSelect fn) { topLinkSelect_ = std::move(fn); }
     const TopLinkSelect &topLinkSelect() const { return topLinkSelect_; }
+    totem_v2_chi_ring::FcTrafficMixState &fcTrafficMix() { return fcTrafficMix_; }
     DieEngine &die(int id);
     fabric::SimKernel &kernel() const { return *kernel_; }
     const std::vector<Bridge *> &gateways(int d, int next) const;
@@ -72,6 +74,7 @@ class MultiRingFabric : public fabric::Fabric {
     std::int64_t inFlight_ = 0;
     double linkCostHint_ = 0;
     fabric::SimKernel *kernel_ = nullptr;
+    totem_v2_chi_ring::FcTrafficMixState fcTrafficMix_;
     void buildLink(const LinkDef &l);
     void buildDio3dLink(const LinkDef &l);
     void buildSllcLink(const LinkDef &l);

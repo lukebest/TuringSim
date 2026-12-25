@@ -22,6 +22,7 @@ jH4Arb+eTzTAbOsI# */
 #include "TCsConfig.h"
 #include "TDaw.h++"
 #include "TMultiRing.h"
+#include "FcTrafficMixState.h"
 #include "TNetwork.h"
 #include "TNetworkInterfaceBase.h"
 #include "TPortConfig.h"
@@ -29,8 +30,38 @@ jH4Arb+eTzTAbOsI# */
 #include "TRing.h"
 #include "TRingConfig.h"
 #include "chi_ring_common.h"
+#include "fabric/Transaction.h"
+#include "endpoints/Protocol.h"
 //=======================================================================================================================
 namespace totem_v2_chi_ring {
+// REQ opcode 0 is a read; all other REQ opcodes are treated as writes.  Other
+// channels carry a single class because their FLIT payload has no Reqflit.
+static inline uint32_t fcClassOfFlit(const NetworkFlit* f) {
+    if (!f) return 0;
+    const chi_interface::CHIFlitFields* fields = nullptr;
+    switch (f->Channel_type) {
+        case chi_interface::Req_CHANNEL: fields = f->Reqflit; break;
+        case chi_interface::Rsp_CHANNEL: fields = f->Rspflit; break;
+        case chi_interface::Snp_CHANNEL: fields = f->Snpflit; break;
+        case chi_interface::Dat_CHANNEL: fields = f->Datflit; break;
+        default: break;
+    }
+    const auto* txn = fields ? static_cast<const fabric::Transaction*>(fields->moonsim_txn) : nullptr;
+    if (txn) {
+        switch (txn->opcode) {
+            case endpoints::WriteNoSnp:
+            case endpoints::AtomicStore:
+            case endpoints::AtomicLoad:
+            case endpoints::MakeUnique:
+            case endpoints::WriteNoSnpFull:
+            case endpoints::WriteBackFull:
+                return 1u;
+            default:
+                return 0u;
+        }
+    }
+    return (f->Reqflit && f->Reqflit->flit_opcode != 0) ? 1u : 0u;
+}
 //=======================================================================================================================
 TCsHighWay::TCsHighWay(std::string moduleName, TCrossStation *csTop, uint32_t ccOutLatency, uint32_t cwOutLatency) {
     // TODO Auto-generated constructor stub
@@ -136,8 +167,11 @@ TCsHighWay::TCsHighWay(std::string moduleName, TCrossStation *csTop, uint32_t cc
 
     m_outputFailCntList.clear();
     m_outputFailCntList.resize(LOCAL_DIRECTION_NUM);
+    m_outputFailCntRwList.clear();
+    m_outputFailCntRwList.resize(LOCAL_DIRECTION_NUM);
     for (int i = 0; i < LOCAL_DIRECTION_NUM; i++) {
         m_outputFailCntList.at(i).resize(HIGHWAY_DIRECTION_NUM, 0);
+        m_outputFailCntRwList.at(i).resize(HIGHWAY_DIRECTION_NUM, {0, 0});
     }
 
     m_niSwapCntList.clear();
@@ -586,6 +620,7 @@ void TCsHighWay::tryWayToLocal(unsigned direction) {
                            *CurFlit);
 
             m_outputFailCntList.at(outputId - UP_PORT).at(direction)++;
+            m_outputFailCntRwList.at(outputId - UP_PORT).at(direction)[fcClassOfFlit(CurFlit)]++;
 
             if (tgtNI->getPortConfig()->m_ejectCbusyEn) {
                 // CurFlit->Datflit->flit_cbusy=3;
@@ -598,6 +633,7 @@ void TCsHighWay::tryWayToLocal(unsigned direction) {
         ESL_LOG_TRACEI(m_pBelongCS->m_pBelongRing->m_debugLogger, "Time : {:d} {:s} because of swap, fail eject to ni direction : {:d} .flit: {}", m_pBelongCS->m_currentTime, m_moduleName,
                        outputId - UP_PORT, *CurFlit);
         m_outputFailCntList.at(outputId - UP_PORT).at(direction)++;
+        m_outputFailCntRwList.at(outputId - UP_PORT).at(direction)[fcClassOfFlit(CurFlit)]++;
     }
     m_directToNi.at(outputId - UP_PORT) = NOT_ALLOW_DIRECT;
 }
@@ -624,16 +660,52 @@ void TCsHighWay::tryLocalToWay(uint32_t direction) {
             continue;
         }else{
             m_linkNi.at(inPort)->m_injectAttemptFlag.at(direction) = true;
+            if (direction < HIGHWAY_DIRECTION_NUM && inPort < m_linkNi.size()) {
+                const uint32_t cls = m_linkNi.at(inPort)->fcClass(candidateFlit);
+                if (cls < 2) m_linkNi.at(inPort)->m_injectAttemptClsCnt[cls][direction]++;
+                if (cls == 0) m_linkNi.at(inPort)->m_flowCtrlReadTrafficSeen = true;
+                else if (cls == 1) m_linkNi.at(inPort)->m_flowCtrlWriteTrafficSeen = true;
+                if (m_linkNi.at(inPort)->m_pBelongRing) {
+                    if (cls == 0) m_linkNi.at(inPort)->m_pBelongRing->m_fcReadTrafficSeen = true;
+                    else if (cls == 1) m_linkNi.at(inPort)->m_pBelongRing->m_fcWriteTrafficSeen = true;
+                    if (m_linkNi.at(inPort)->m_pBelongRing->m_top) {
+                        if (cls == 0) m_linkNi.at(inPort)->m_pBelongRing->m_top->m_fcReadTrafficSeen = true;
+                        else if (cls == 1) m_linkNi.at(inPort)->m_pBelongRing->m_top->m_fcWriteTrafficSeen = true;
+                        auto *mix = m_linkNi.at(inPort)->m_pBelongRing->m_top->m_fcMixState;
+                        if (mix) {
+                            if (cls == 0) {
+                                if (!mix->readSeen) {
+                                    mix->readSeen = true;
+                                    if (!mix->readTimeSet) {
+                                        mix->firstReadCycle = m_pBelongCS->m_currentTime;
+                                        mix->readTimeSet = true;
+                                    }
+                                }
+                            } else if (cls == 1) {
+                                if (!mix->writeSeen) {
+                                    mix->writeSeen = true;
+                                    if (!mix->writeTimeSet) {
+                                        mix->firstWriteCycle = m_pBelongCS->m_currentTime;
+                                        mix->writeTimeSet = true;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         assert(candidateFlit->m_nocRouterInfo.m_localDiePortId != 0xffff);
 
         m_linkNi.at(inPort)->printFlowCtrlCredit(direction);
 
-        if((m_linkNi.at(inPort)->m_flowCtrlEn && m_linkNi.at(inPort)->m_tokenBucketFc.at(0) < 1) && !(m_linkNi.at(inPort)->m_l1SwapState || m_linkNi.at(inPort)->m_l2SwapState) && !m_linkNi.at(inPort)->m_flowCtrlSteady)
+        if(!m_linkNi.at(inPort)->fcAllows(direction, candidateFlit))
         {
             m_linkNi.at(inPort)->m_injectFailByFc = true;
+            m_linkNi.at(inPort)->m_injectFailByFcDir.at(direction) = true;
             m_linkNi.at(inPort)->m_fcBlockedCnt++;
+            m_linkNi.at(inPort)->m_fcBlockedCntRw[m_linkNi.at(inPort)->fcClass(candidateFlit)]++;
             ESL_LOG_TRACEI(m_pBelongCS->m_pBelongRing->m_debugLogger, "Time : {:d} {:s} blocked by flow ctrl",
                     m_pBelongCS->m_currentTime, m_moduleName);
             continue;
@@ -671,13 +743,23 @@ void TCsHighWay::tryLocalToWay(uint32_t direction) {
     }
     if (m_linkNi.at(UP_DIRECTION) && m_linkNi.at(UP_DIRECTION)->isInjectFailed(direction)) {
         m_inputFailCntList.at(UP_DIRECTION).at(direction)++;
-        m_linkNi.at(UP_DIRECTION)->m_injectFailNoFlowCtrlFlag.at(direction) = !m_linkNi.at(inPort)->m_injectFailByFc;
+        m_linkNi.at(UP_DIRECTION)->m_injectFailNoFlowCtrlFlag.at(direction) = !m_linkNi.at(UP_DIRECTION)->m_injectFailByFcDir.at(direction);
         m_linkNi.at(UP_DIRECTION)->m_injectFailAllFlag.at(direction) = true;
+        {
+            NetworkFlit *failed = m_linkNi.at(UP_DIRECTION)->peekCandidate(direction);
+            uint32_t cls = failed ? m_linkNi.at(UP_DIRECTION)->fcClass(failed) : 0u;
+            m_linkNi.at(UP_DIRECTION)->m_injectFailCntAllCls.at(cls).at(direction)++;
+        }
     }
     if (m_linkNi.at(DOWN_DIRECTION) && m_linkNi.at(DOWN_DIRECTION)->isInjectFailed(direction)) {
         m_inputFailCntList.at(DOWN_DIRECTION).at(direction)++;
-        m_linkNi.at(DOWN_DIRECTION)->m_injectFailNoFlowCtrlFlag.at(direction) = !m_linkNi.at(inPort)->m_injectFailByFc;
+        m_linkNi.at(DOWN_DIRECTION)->m_injectFailNoFlowCtrlFlag.at(direction) = !m_linkNi.at(DOWN_DIRECTION)->m_injectFailByFcDir.at(direction);
         m_linkNi.at(DOWN_DIRECTION)->m_injectFailAllFlag.at(direction) = true;
+        {
+            NetworkFlit *failed = m_linkNi.at(DOWN_DIRECTION)->peekCandidate(direction);
+            uint32_t cls = failed ? m_linkNi.at(DOWN_DIRECTION)->fcClass(failed) : 0u;
+            m_linkNi.at(DOWN_DIRECTION)->m_injectFailCntAllCls.at(cls).at(direction)++;
+        }
     }
 }
 //=======================================================================================================================
@@ -921,14 +1003,17 @@ void TCsHighWay::tryItagProcess(unsigned direction) {
     if (CurFlit->sender_tagged && CurFlit->tagger_sender_ID.StationID == m_pBelongCS->m_csId && (CurFlit->sender_tagger_OutputPort == direction)) {
         uint32_t input = CurFlit->tagger_sender_ID.PortID;
 
-        if((m_linkNi.at(input)->m_flowCtrlEn && m_linkNi.at(input)->m_tokenBucketFc.at(0) < 1) && !(m_linkNi.at(input)->m_l1SwapState || m_linkNi.at(input)->m_l2SwapState) && !m_linkNi.at(input)->m_flowCtrlSteady)
+        NetworkFlit *candidate = m_linkNi.at(input)->peekCandidate(direction);
+        if(candidate && !m_linkNi.at(input)->fcAllows(direction, candidate))
         {
+            m_linkNi.at(input)->m_injectFailByFc = true;
+            m_linkNi.at(input)->m_injectFailByFcDir.at(direction) = true;
+            m_linkNi.at(input)->m_fcBlockedCnt++;
+            m_linkNi.at(input)->m_fcBlockedCntRw[m_linkNi.at(input)->fcClass(candidate)]++;
             ESL_LOG_TRACEI(m_pBelongCS->m_pBelongRing->m_debugLogger, "Time : {:d} {:s} blocked by flow ctrl",
                     m_pBelongCS->m_currentTime, m_moduleName);
             return;
         }
-
-        NetworkFlit *candidate = m_linkNi.at(input)->peekCandidate(direction);
         if (candidate && m_pBelongCS->isSameDirection(candidate->outport_id, direction) && m_linkNi.at(input)->isIntoWay()) {
             copyTagStatusToOther(CurFlit, candidate);
             if (CurFlit->m_canCancel == false) {

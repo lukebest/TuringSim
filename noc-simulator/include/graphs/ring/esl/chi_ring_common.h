@@ -621,6 +621,7 @@ public:
     uint32_t    m_csId;
     uint32_t    m_localPort;
     uint32_t    m_fcValue;
+    uint32_t    m_fcValueRw[2];
     uint32_t    m_fcSpreadCnt;
     tick        ready_time;
     void reset()
@@ -628,6 +629,8 @@ public:
         m_csId = 0;
         m_localPort = 0;
         m_fcValue = 0;
+        m_fcValueRw[0] = 0;
+        m_fcValueRw[1] = 0;
         m_fcSpreadCnt = 0;
         ready_time = 0;
     }

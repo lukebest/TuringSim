@@ -333,6 +333,84 @@ void TRingConfig::readConfigFile(std::string cfgFileName, bool fileMustExist) {
         {
             m_flowCtrl_en = stringTool.to<bool>(inputs.at(1));
         }
+        else if(key == "flowCtrl_For_ALLCS")
+        {
+            m_flowCtrlForAllCs = stringTool.to<bool>(inputs.at(1));
+        }
+        else if(key == "flowCtrlRate_For_ALLCS")
+        {
+            m_flowCtrlRateForAllCs = stringTool.to<uint32_t>(inputs.at(1));
+        }
+        else if(key == "flowCtrlSharedBucket")
+        {
+            m_flowCtrlSharedBucket = stringTool.to<bool>(inputs.at(1));
+        }
+        else if(key == "flowCtrlTokenBucketCap")
+        {
+            m_flowCtrlTokenBucketCap = stringTool.to<double>(inputs.at(1));
+        }
+        else if(key == "flowCtrlHoldCycles")
+        {
+            m_flowCtrlHoldCycles = stringTool.to<uint32_t>(inputs.at(1));
+        }
+        else if(key == "flowCtrlRWSplit")
+        {
+            m_flowCtrlRwSplit = stringTool.to<bool>(inputs.at(1));
+        }
+        else if(key == "flowCtrlEjectFeedback")
+        {
+            m_flowCtrlEjectFeedback = stringTool.to<bool>(inputs.at(1));
+        }
+        else if(key == "flowCtrlGateMask")
+        {
+            m_flowCtrlGateMask = stringTool.to<uint32_t>(inputs.at(1));
+        }
+        else if(key == "flowCtrlBaseRate")
+        {
+            m_flowCtrlBaseRate = stringTool.to<double>(inputs.at(1));
+        }
+        else if(key == "flowCtrlSlope")
+        {
+            m_flowCtrlSlope = stringTool.to<double>(inputs.at(1));
+        }
+        else if(key == "flowCtrlWriteSlope")
+        {
+            m_flowCtrlWriteSlope = stringTool.to<double>(inputs.at(1));
+        }
+        else if(key == "flowCtrlCrossCouple")
+        {
+            m_flowCtrlCrossCouple = stringTool.to<bool>(inputs.at(1));
+        }
+        else if(key == "flowCtrlWritePureOnly")
+        {
+            m_flowCtrlWritePureOnly = stringTool.to<bool>(inputs.at(1));
+        }
+        else if(key == "flowCtrlClassIsolate")
+        {
+            m_flowCtrlClassIsolate = stringTool.to<bool>(inputs.at(1));
+        }
+        else if(key == "flowCtrlMixedGateMask")
+        {
+            m_flowCtrlMixedGateMask = stringTool.to<uint32_t>(inputs.at(1));
+        }
+        else if(key == "flowCtrlMixedBaseRate")
+        {
+            m_flowCtrlMixedBaseRate = stringTool.to<double>(inputs.at(1));
+        }
+        else if(key == "flowCtrlMixedSlope")
+        {
+            m_flowCtrlMixedSlope = stringTool.to<double>(inputs.at(1));
+        }
+        else if(key == "flowCtrlLocMask")
+        {
+            m_flowCtrlLocMask = stringTool.to<uint32_t>(inputs.at(1));
+        }
+        else if(key == "flowCtrlMergeLevel")
+        {
+            m_flowCtrlMergeLevel.clear();
+            for(uint32_t i = 1; i < inputs.size(); i++)
+                m_flowCtrlMergeLevel.push_back(stringTool.to<uint32_t>(inputs.at(i)));
+        }
         else if(key == "flowCtrlLevel")
         {
             m_flowCtrlLevel.clear();
@@ -530,9 +608,28 @@ void TRingConfig::reset() {
     m_flowCtrlLevel.clear();
     m_flowCtrlWindow = 64;
     m_flowCtrlTimeOutLine = 128;
+    m_flowCtrlForAllCs = false;
+    m_flowCtrlRateForAllCs = 128;
     m_flowCtrlStaticRate = 128;
     m_flowCtrlStaticCs.clear();
     m_flowCtrlCredit = uint32_t(-1);
+    m_flowCtrlSharedBucket = true;
+    m_flowCtrlTokenBucketCap = 4.0;
+    m_flowCtrlHoldCycles = 0;
+    m_flowCtrlRwSplit = false;
+    m_flowCtrlEjectFeedback = false;
+    m_flowCtrlGateMask = 0xF;
+    m_flowCtrlBaseRate = 1.0;
+    m_flowCtrlSlope = 0.3;
+    m_flowCtrlWriteSlope = -1.0;
+    m_flowCtrlCrossCouple = false;
+    m_flowCtrlWritePureOnly = false;
+    m_flowCtrlClassIsolate = false;
+    m_flowCtrlMixedGateMask = 0xFFFFFFFFu;
+    m_flowCtrlMixedBaseRate = -1.0;
+    m_flowCtrlMixedSlope = -1.0;
+    m_flowCtrlLocMask = 0xF;
+    m_flowCtrlMergeLevel.clear();
     // flow ctrl end
 }
 //======================================================================================================================
