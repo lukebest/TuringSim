@@ -222,8 +222,19 @@ MoonSim 在内核与端口层原生支持 **Cycle-Accurate（周期精确）** �
 
 ## 4. 后续演进路线图 (Roadmap)
 
-1. **Wafer-Scale Engine (WSE) 平台**：在统一的 `fabric/` 可组合底座上扩展晶圆级多 reticle / 2D 拓扑与片间互连建模，打通 WSE 通信与片上存储/计算协同仿真。
-2. **Superscalar / Cycle-Accurate Core 接入**：基于 `CORESIM_DIR` + `fabric::CycleEndpoint` + 必选复用的 `coresim::Biu` / `coresim::ICoreNode` 对接确定的 NoC 基础设施，刻画乱序发射、ROB/LSQ 依赖、核内缓存层次与核-片上反压闭环。
-3. **调度器 (Scheduler) 接入**：从当前轻量级 `RoundRobinDispatcher` 演进为硬件/系统级任务调度器，支持多流依赖图、动态核组与 Die 亲和映射、抢占/优先级策略及真实派发延迟建模。
-4. **Workload 适配与接入**：在现有 GEMM、MicroBench 与 BIU CSV 激励之外，完善 LLM Prefill/Decode、MoE、Attention 与集合通信等真实算子及端到端 workload 适配（打通 `wse-workload-generator` 与 `CoreProtocol`）。
-5. **Runtime 与 PTO (Parallel Tile Operations) 支持**：建设 Runtime 执行层与 PTO 编程抽象支持（Tile 级任务拆分、同步原语、片上/全局内存布局与调度协同），支撑软硬件协同探索。
+1. **Wafer-Scale Engine (WSE) 平台**：将现有 WSE 2D Mesh/TileGraph 通信仿真与统一 `fabric/` 底座（多 Die 链路、片上存储/计算节点）整合，支持晶圆级拓扑与片间通信协同仿真。
+2. **Superscalar / Cycle-Accurate Core 接入**：基于 `-DCORESIM_DIR` + `fabric::CycleEndpoint` + 必选复用的 `coresim::Biu` / `coresim::ICoreNode` 对接确定的 NoC 基础设施，替换当前解析型 TLM `AiCore`，刻画周期精确/超标量发射、执行流水线与核-片上反压闭环。
+3. **调度器 (Scheduler) 接入**：从当前轻量级 `RoundRobinDispatcher` 演进为更贴近硬件的块/任务调度器，支持多任务依赖编排、核组与 Die 亲和映射及派发延迟建模。
+4. **Workload 适配与接入**：在现有 GEMM、MicroBench 与 BIU CSV 激励基础上，完善典型 AI 算子（Attention、MoE、GEMM、集合通信等）与真实访存/通信轨迹的统一导入适配（打通 `wse-workload-generator` 与 `CoreProtocol`）。
+
+---
+
+## 5. 与内部 ESL 对齐收敛曲线（`align` 分支）
+
+![DV2xx SoC 对齐收敛曲线](docs/alignment_convergence.svg)
+
+基于 `align` 分支历史提交（`4e98ff0..70a3765`，2026-12-15 R8 → 2026-12-25 R32，BIU 激励回放 / 不含 Core 流水线与收尾耗时）：
+
+- **三用例同步最优最大误差包络**（Running-Best Max `|Δ%|`）随时间单调收敛：`257% (R9) → 34.0% (R10) → 12.6% (R12) → 10.4% (R26) → 7.7% (R30) → 4.80% (R32)`。
+- **R32 封版指标**：`ll17 -4.33%`、`d07 -4.73%`、`af01 +4.80%`（三用例平均 `|Δ%| = 4.62%`，全部 `drained=1 / inFlight=0 / leaked=0`；可选 `af01:hbm_q512` 为 `+2.41%`）。
+- 完整对齐表格、冻结配置栈与残差分析见 [docs/calibration/STATUS.md](docs/calibration/STATUS.md) 与 [docs/calibration/MICROARCH_CALIB_MAP_R27.md](docs/calibration/MICROARCH_CALIB_MAP_R27.md)；图表可由 `python3 docs/generate_alignment_convergence.py` 复现。
