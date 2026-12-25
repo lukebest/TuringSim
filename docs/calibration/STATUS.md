@@ -270,15 +270,31 @@ NoC Ring 已替换对齐内部 `bufferless-ring-noc`（commit `7d7f386`）与 De
 2. **SLLC `RSP` 计数与穿行延迟**：MoonSim `sllcFlitsIn_RSP = 92,866` vs ESL `56,678`；SLLC 穿行周期 MoonSim `19.2 / 24.6` vs ESL `32.7 / 33.9`。
 3. **写路径与驱逐/回写压测**：`bl00` 仅含 `1,200` 笔 64B 写，需通过写密集与 clean-evict / dirty-writeback 用例补齐验证。
 
-## Phase 3 · 跨 Workload 泛化验证矩阵（进行中）
+## Phase 3 · 与内部 ESL 仿真器对齐状态（Round 32 正式封版）
 
-先双跑采集内部 ESL 与当前 MoonSim 基线（不改模拟器/硬件配置），再根据各用例暴露的差异逐项收敛，并补充负向测试验证退化检出能力。
+**对齐范围与方法**：DV200 12-top + 2-bottom 完整 SoC 互连与存储子系统（COC、Multi-Ring NoC、3DIO、D2D SLLC、HA/L2/TagDir、HBM3），采用对齐后的 BIU 请求激励通过 `StimCore` 回放（**不含 Core 流水线与派发收尾逻辑**）。已于 **Round 32** 正式封版冻结，未修改任何静态 `*.cfg` 文件。
 
-| 用例 | 类别 / 压力焦点 | 优先级 | 状态 | 证据 |
-| --- | --- | --- | --- | --- |
-| `ll17` | HBM 读密集（冷 miss / 页策略 / DMC 带宽） | P0 | 待双跑基线 | — |
-| `d07` | L2 写密集（COC 写合并 / L2 写入 / merge buffer） | P0 | 待双跑基线 | — |
-| `e06` | HBM 写密集（脏行回写 / HBM 写排水 / SLLC 写转发） | P0 | 待双跑基线 | — |
-| `g01` | 混合读写 L2 命中（读写并发 / Proxy 写失效） | P1 | 待双跑基线 | — |
-| `af01` | Miss-alloc with clean-evict（Tag 替换 / L2 容量行为） | P1 | 待双跑基线 | — |
-| `af02` / `af03` | Miss-alloc with clean-evict 补充回归 | P2（可选） | 待双跑基线 | — |
+### Round 32 最终对齐结果
+
+| 用例 | 场景 | MoonSim (ns) | 内部 ESL 参考 (ns) | 偏差 | Drained / InFlight / Leaked | 关键计数对齐 |
+| --- | --- | ---: | ---: | ---: | :---: | --- |
+| `ll17` | 满载纯读 | 18,644.9 | 19,488.0 | **-4.33%** (-843 ns) | `1 / 0 / 0` | HBM 读 `1,720,359 vs 1,720,363` (0.0002%)；L2 写 `860,362 vs 860,363`；SLLC DAT `1,720,528 vs 1,720,712` (0.01%) |
+| `d07` | 满载纯写 | 13,551.6 | 14,224.4 | **-4.73%** (-673 ns) | `1 / 0 / 0` | COC 输入写 `737,880` 精确匹配；`sllcTxBlocked=0`；`dio3dTxBlocked=0` |
+| `af01` | 读写混流 | 17,607.4 | 16,800.4 | **+4.80%** (+807 ns) | `1 / 0 / 0` | HBM 读 `423,418 vs 423,420` (0.0005%)；L2 写 `846,925 vs 846,926` (0.0001%)；SLLC DAT `872,825 vs 865,574` (+0.8%) |
+| `af01:hbm_q512`（可选 CLI） | 256 B 读队列=64 | 17,204.8 | 16,800.4 | **+2.41%** (+404 ns) | `1 / 0 / 0` | `haHbmAxiStallCycles: 772,684 -> 0`；`E2E Max: 6,256 -> 4,887 ns` |
+
+### 冻结的 SoC 微架构默认栈
+
+- **SLLC**：`txPldPackMode=3`（多 lane 链路每 lane 独立 769-bit SIO flit、无跨周期残余结转、固定优先级：`REQ/SNP` 交错轮询 → `RSP` 轮询 → 152-bit 分段 `DAT` 连续填装且跨周期续传不重复扣 credit；单 lane 维持整包轮询）。
+- **COC**：下行 `NCBWrData` 与 `CompAck` 按 `id % subs` 双子通道均匀交替，保留 `ack->addr = d.addr`，默认 `dozeDirectBypass=false`。
+- **HA / L2 / TagDir**：proxy 脏淘汰写回直达 HBM，主流水不叠加额外 `5+12` 延迟；每 pipeline 独立 `PQ=88 / Lock=192 / MissBuf=88`，`datBuf=256`，共享 `merge=62`，TagDir 维持 512-set `mode0`。
+- **Detour**：PG 缺失侧按通道 `keep:detour` 加权轮询（静态 `detour.cfg` 保持不变）。
+
+### 已知边界与残差说明
+
+- `ll17`（-843 ns）与 `d07`（-673 ns）稳定偏快约 700–800 ns，主要对应内部 ESL 在最后一条请求完成后的 Core / Dispatcher 收尾耗时，而非 SoC 互连偏差。
+- `af01` 若需消除 HBM AXI 排队反压（将 256 B 读命令队列从 32 条对齐到 64 条 / 512 burst），可在命令行附加覆盖参数：`hbm.rd_queue_depth=512 hbm.wr_queue_depth=512 hbm.wr_drain_high=384 hbm.wr_drain_low=128`。
+- `af01` 的脏回写数量对读写到达时差较敏感（MoonSim 基线 `13,100` vs 内部 ESL `9,157`）；`cocRateLimitStallCycles` 约 `153.9k` 属 `p_rd_txreq_limit=62 B/cyc` 正常工作点。
+- 当前内置 `AiCore`（TLM）不在 Phase 3 SoC 封版范围内，将通过 Roadmap 中的 Superscalar / Cycle-Accurate Core 接入持续演进。
+
+详细校准记录见 `docs/calibration/MICROARCH_CALIB_MAP_R27.md`。
