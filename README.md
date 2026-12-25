@@ -8,7 +8,7 @@
 
 **简体中文** · [English](README.en.md)
 
-[框架与模块](#framework) · [混合精度架构](#co-sim) · [Core BIU 接口](#biu) · [演进路线图](#roadmap) · [对齐里程碑](#milestones)
+[框架与模块](#framework) · [混合精度架构](#co-sim) · [Core BIU 接口](#biu) · [演进路线图](#roadmap)
 
 </div>
 
@@ -239,27 +239,3 @@ TuringSim 在内核与端口层原生支持 **Cycle-Accurate（周期精确）**
 | **2. Superscalar / Cycle-Accurate Core 接入** | 基于 `-DCORESIM_DIR` + `fabric::CycleEndpoint` + 必选复用的 `coresim::Biu` / `coresim::ICoreNode` 对接确定的 NoC 基础设施，替换当前解析型 TLM `AiCore`，刻画周期精确/超标量发射、执行流水线与核-片上反压闭环 |
 | **3. 调度器 (Scheduler) 接入** | 从轻量级 `RoundRobinDispatcher` 演进为更贴近硬件的块/任务调度器，支持多任务依赖编排、核组与 Die 亲和映射及派发延迟建模 |
 | **4. Workload 适配与接入** | 在现有 GEMM、MicroBench 与 BIU CSV 激励基础上，完善典型 AI 算子（Attention、MoE、GEMM、集合通信等）与真实访存/通信轨迹的统一导入适配（打通 `wse-workload-generator` 与 `CoreProtocol`） |
-
----
-
-<a id="milestones"></a>
-## 5. 与内部 ESL 对齐里程碑（`align` 分支）
-
-<p align="center">
-  <img src="docs/alignment_timeline.svg" alt="TuringSim DV2xx SoC 内部 ESL 对齐里程碑时间线" width="100%" />
-</p>
-
-基于 `align` 分支真实提交日期轴（`b34c155..2fb970d`，2026-12-12 → 2026-12-25，采用事件里程碑展示，非曲线图）：
-
-| 日期 | 阶段 / 轮次 | 对齐事件里程碑 | 关键结果 |
-| --- | --- | --- | --- |
-| **12-12** | Phase 0–1 | 静态参数审计与首次 `bl00` BIU 回放 | **7/7 模块静态配置 0 差异**；打通规范事件 Schema 与差分审计链路 |
-| **12-14** | Phase 2 · R1–R7 | 无死锁 Proxy HA L2 + 精确 3DIO 选路 | `bl00`（1.02M 请求）`15,789 ns`（~1%），底环回程拥塞 −98.6%，3DIO `92,790/92,790` |
-| **12-15** | Phase 3 · R8–R10 | 切入 `ll17` / `d07` / `af01` 三用例压测并解除阻塞 | 修复 `d07`（`+53.7% → -5.1%`）与 `af01` 超时（`+257% → +4.2%`） |
-| **12-16** | R12 | HHA TX DAT 反压与 miss-buffer credit 调整 | 首次多用例平台期：`ll17 +12.6%`、`d07 -4.6%`、`af01 +5.7%` |
-| **12-18** | R18–R21 | 每 pipeline HA 池拆分与 `txDat=0` 默认化 | `ll17` 从 `+42%` 降至 `+10.2%`，`af01` 降至 `+6.7%` |
-| **12-22** | R22–R24 | 恢复 512-set TagDir hash 与 PG NIXbar 修复 | 消除 COC `lockWaiters` 饥饿，最大偏差维持 `~11.3%` |
-| **12-23..24** | R26–R30 | HA/COC 微架构对齐与定位 SLLC 双 lane 打包瓶颈 | `dozeDirectBypass=false`、proxy 脏回写直达 HBM、`ll17 +24.0% → +7.7%` |
-| **12-25** | **R32（封版）** | SLLC 152b 分段（`mode 3`）+ COC 双子通道均衡 | **`ll17 -4.33%`、`d07 -4.73%`、`af01 +4.80%`**（`drained=1 / inFlight=0 / leaked=0`；可选 `af01:hbm_q512`: `+2.41%`） |
-
-完整对齐表格、冻结配置栈与残差说明见 [docs/calibration/STATUS.md](docs/calibration/STATUS.md) 与 [docs/calibration/MICROARCH_CALIB_MAP_R27.md](docs/calibration/MICROARCH_CALIB_MAP_R27.md)；时间线图可由 `python3 docs/generate_alignment_timeline.py` 一键复现。

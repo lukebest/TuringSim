@@ -8,7 +8,7 @@
 
 [简体中文](README.md) · **English**
 
-[Framework & Modules](#framework) · [Mixed CA/TLM Co-Sim](#co-sim) · [Core BIU Interface](#biu) · [Roadmap](#roadmap) · [Alignment Timeline](#milestones)
+[Framework & Modules](#framework) · [Mixed CA/TLM Co-Sim](#co-sim) · [Core BIU Interface](#biu) · [Roadmap](#roadmap)
 
 </div>
 
@@ -239,27 +239,3 @@ For standalone SoC verification, `coresim::StimCore` (`core-simulator/include/co
 | **2. Superscalar / Cycle-Accurate Core Integration** | Plug cycle-accurate / superscalar cores onto the fixed NoC infrastructure via `-DCORESIM_DIR` + `fabric::CycleEndpoint` + mandatory `coresim::Biu` / `coresim::ICoreNode`, replacing the analytic TLM `AiCore` to model issue pipelines and core–fabric backpressure |
 | **3. Scheduler Integration** | Evolve from the lightweight `RoundRobinDispatcher` to a hardware-oriented task/block scheduler supporting multi-task dependency orchestration, core-group / die affinity mapping, and dispatch latency modeling |
 | **4. Workload Adaptation & Integration** | Extend beyond GEMM, MicroBench, and BIU CSV stimuli to unified ingestion of representative AI operators (Attention, MoE, GEMM, collectives) and real memory/communication traces (bridging `wse-workload-generator` and `CoreProtocol`) |
-
----
-
-<a id="milestones"></a>
-## 5. Internal ESL Alignment Timeline & Milestones (`align` Branch)
-
-<p align="center">
-  <img src="docs/alignment_timeline.svg" alt="TuringSim DV2xx SoC internal ESL alignment milestones timeline" width="100%" />
-</p>
-
-Built from `align` branch commit dates (`b34c155..2fb970d`, 2026-12-12 → 2026-12-25), presented as chronological event milestones along a calendar-date axis rather than a curve:
-
-| Date | Phase / Rounds | Alignment Milestone | Key Outcome |
-| --- | --- | --- | --- |
-| **12-12** | Phase 0–1 | Static config audit & first `bl00` BIU replay | **7/7 module configs at 0 diff**; canonical schema & diff/audit pipeline live |
-| **12-14** | Phase 2 · R1–R7 | Deadlock-free Proxy HA L2 + exact 3DIO routing | `bl00` (1.02M reqs) `15,789 ns` (~1%); bot-ring stall −98.6%; 3DIO `92,790/92,790` |
-| **12-15** | Phase 3 · R8–R10 | Expanded to `ll17` / `d07` / `af01` stress & unblocked | Fixed `d07` (`+53.7% → -5.1%`) & `af01` timeout (`+257% → +4.2%`) |
-| **12-16** | R12 | HHA TX DAT backpressure & miss-buffer credits | First multi-case plateau: `ll17 +12.6%`, `d07 -4.6%`, `af01 +5.7%` |
-| **12-18** | R18–R21 | Per-pipeline HA pool split & `txDat=0` default | `ll17` dropped `+42% → +10.2%`; `af01` at `+6.7%` |
-| **12-22** | R22–R24 | Restored 512-set TagDir hash & PG NIXbar fix | Eliminated COC `lockWaiters` starvation; max delta `~11.3%` |
-| **12-23..24** | R26–R30 | HA/COC alignment & SLLC dual-lane packing fix | `dozeDirectBypass=false`, direct HBM proxy WB, `ll17 +24.0% → +7.7%` |
-| **12-25** | **R32 (Sign-Off)** | SLLC 152b segmented (`mode 3`) + balanced COC subch | **`ll17 -4.33%`, `d07 -4.73%`, `af01 +4.80%`** (`drained=1 / inFlight=0 / leaked=0`; optional `af01:hbm_q512`: `+2.41%`) |
-
-See [docs/calibration/STATUS.md](docs/calibration/STATUS.md) and [docs/calibration/MICROARCH_CALIB_MAP_R27.md](docs/calibration/MICROARCH_CALIB_MAP_R27.md) for the full alignment table, frozen configuration stack, and residual notes. Regenerate the SVG with `python3 docs/generate_alignment_timeline.py`.
