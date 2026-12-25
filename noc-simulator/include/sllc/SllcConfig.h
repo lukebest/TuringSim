@@ -54,10 +54,11 @@ struct SllcConfig {
     bool txPldDatMixEnable = true;
     // txPLD packing policy:
     //   0 = legacy per-flit round-robin (fragments 2-lane DAT pairs under mixed traffic)
-    //   1 = whole-flit DAT-pair coalescing + 1-cycle control aging (default; <= pldBitsPerCycle)
-    //   2 = continuous payload-unit stream across PHY cycles (carries unused bits only when a
-    //       ready flit is budget-blocked; models multi-unit txPLD framing across 769-bit lanes)
-    int txPldPackMode = 1;
+    //   1 = whole-flit DAT-pair coalescing + 1-cycle control aging (<= pldBitsPerCycle)
+    //   2 = continuous payload-unit stream across PHY cycles (default; laneCnt > 1 streams
+    //       with carry only when a ready flit is budget-blocked, while 1-lane links remain
+    //       strictly whole-flit <= pldBitsPerCycle())
+    int txPldPackMode = 2;
 
     int pldBitsPerCycle() const { return txPldBits * laneCnt; }
 

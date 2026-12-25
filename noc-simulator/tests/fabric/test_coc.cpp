@@ -889,3 +889,138 @@ TEST(coc_protocol_shipped_files) {
               << r.stats.get("cocReadsIn") << " core reads -> " << r.stats.get("cocReadsOut") << " HA reads"
               << std::endl;
 }
+
+TEST(coc_ncbwr_compack_uses_daw_ioport_subchannel) {
+    const auto intlv = memsim::makeInterleaver(
+        memsim::MemParams::load(std::string(MEMSIM_DATA_DIR) + "/dv200_12top_daw.cfg"), 188);
+    std::vector<std::uint64_t> port0Addrs, port1Addrs;
+    for (std::uint64_t i = 0; i < 65536 && (port0Addrs.size() < 4 || port1Addrs.size() < 4); ++i) {
+        const std::uint64_t a = 0x90C0000000ULL + i * 512ULL;
+        try {
+            const memsim::DawResult d = intlv->daw(a, 1);
+            if (d.cobSuperPipeId != 0) continue;
+            if (d.ioPortId == 0 && port0Addrs.size() < 4) port0Addrs.push_back(a);
+            else if (d.ioPortId == 1 && port1Addrs.size() < 4) port1Addrs.push_back(a);
+        } catch (const std::out_of_range &) {
+        }
+    }
+    CHECK_EQ(port0Addrs.size(), std::size_t(4));
+    CHECK_EQ(port1Addrs.size(), std::size_t(4));
+
+    struct CoreResponder : TlmEndpoint {
+        GlobalPortId dst;
+        explicit CoreResponder(std::string n, GlobalPortId d) : TlmEndpoint(std::move(n)), dst(d) {}
+        void send(TxnPtr t, Tick at) { submit(std::move(t), at); }
+        const GlobalPortId &id() const { return ports_.at(0)->info().id; }
+        void onReceive(TxnPtr t, Tick now) override {
+            if (t->opcode == endpoints::DBIDResp || t->opcode == endpoints::CompDBIDResp) {
+                auto wd = endpoints::makeTxn(Channel::DAT, endpoints::NCBWrData, id(), t->src, t->tag, 256);
+                submit(std::move(wd), now);
+            }
+        }
+        bool busy() const override { return pendingSends() > 0; }
+    };
+
+    struct Record {
+        std::uint64_t addr;
+        std::uint8_t subChannel;
+    };
+    std::vector<Record> ncbwrGot, compackGot;
+
+    struct MemRecorder : TlmEndpoint {
+        std::vector<Record> &ncbwr;
+        std::vector<Record> &compack;
+        MemRecorder(std::string n, std::vector<Record> &w, std::vector<Record> &a)
+            : TlmEndpoint(std::move(n)), ncbwr(w), compack(a) {}
+        void onReceive(TxnPtr t, Tick now) override {
+            auto info = std::static_pointer_cast<endpoints::ReqInfo>(t->payload);
+            switch (t->opcode) {
+            case endpoints::WriteNoSnpFull:
+            case endpoints::WriteNoSnp:
+                submit(endpoints::makeTxn(Channel::RSP, endpoints::CompDBIDResp, t->dst, t->src, t->tag, 0), now);
+                break;
+            case endpoints::ReadNoSnp:
+                submit(endpoints::makeTxn(Channel::DAT, endpoints::CompData, t->dst, t->src, t->tag,
+                                          info ? info->size : 256),
+                       now);
+                break;
+            case endpoints::NCBWrData: ncbwr.push_back({t->addr, t->subChannel}); break;
+            case endpoints::CompAck: compack.push_back({t->addr, t->subChannel}); break;
+            default: break;
+            }
+        }
+        bool busy() const override { return pendingSends() > 0; }
+    };
+
+    ring::MultiRingFabric fab(dv200(), ring::Mechanisms::none());
+    SimKernel k;
+    fab.elaborate(k);
+    endpoints::NodeSet nodes(fab);
+    const auto mems = memoryIds(fab);
+    NocPort *reqPort = nullptr;
+    for (auto *p : fab.portsWithRole(Role::Requester)) {
+        if (p->info().id.die == 1) {
+            reqPort = p;
+            break;
+        }
+    }
+    CHECK(reqPort != nullptr);
+    auto &core = nodes.add<CoreResponder>("core", mems[0]);
+    nodes.bind(core, *reqPort);
+    for (auto *m : fab.portsWithRole(Role::Memory))
+        nodes.bind(nodes.add<MemRecorder>("mem_" + m->info().name, ncbwrGot, compackGot), *m);
+
+    const MemParams cocParams = MemParams::parse("p_strict_order_en=true p_top_use_snp_channel_for_req=true");
+    std::uint32_t cocIdx = 0;
+    for (const ring::LinkDef &l : fab.topology().links) {
+        if (!l.ioPort || l.die[l.topSide] != 1) continue;
+        auto &e = nodes.adopt(memsim::createCocNode(cocParams, cocIdx++, nullptr, intlv, 1));
+        for (std::uint32_t port : l.ports[l.topSide]) nodes.bind(e, *fab.port(GlobalPortId{1, port}));
+        nodes.bind(e, *fab.port(GlobalPortId{1, *l.ioPort}));
+    }
+    nodes.finalize(k);
+
+    std::uint64_t tag = 1;
+    auto sendWrite = [&](std::uint64_t addr, Tick at) {
+        auto info = std::make_shared<endpoints::ReqInfo>();
+        info->requestId = tag;
+        info->size = 256;
+        info->kind = endpoints::ReqKind::Write;
+        info->addr = addr;
+        core.send(endpoints::makeTxn(Channel::REQ, endpoints::WriteNoSnpFull, core.id(), mems[0], tag++, 0, info), at);
+    };
+    Tick at = 0;
+    for (std::uint64_t a : port0Addrs) {
+        sendWrite(a, at);
+        at += nsToTicks(10);
+    }
+    for (std::uint64_t a : port1Addrs) {
+        sendWrite(a, at);
+        at += nsToTicks(10);
+    }
+    for (std::uint64_t a : port0Addrs) {
+        core.send(readReq(core.id(), mems[0], tag++, a, 256), at);
+        at += nsToTicks(10);
+    }
+    for (std::uint64_t a : port1Addrs) {
+        core.send(readReq(core.id(), mems[0], tag++, a, 256), at);
+        at += nsToTicks(10);
+    }
+
+    int steps = 0;
+    k.runUntil([&] {
+        return ++steps % 64 == 0 && ncbwrGot.size() == 8 && compackGot.size() == 8 && !nodes.busy() &&
+               fab.quiescent();
+    }, nsToTicks(20000));
+
+    CHECK_EQ(ncbwrGot.size(), std::size_t(8));
+    CHECK_EQ(compackGot.size(), std::size_t(8));
+    for (const auto &r : ncbwrGot) {
+        CHECK(r.addr != 0);
+        CHECK_EQ(r.subChannel, static_cast<std::uint8_t>(intlv->daw(r.addr, 1).ioPortId % 2));
+    }
+    for (const auto &r : compackGot) {
+        CHECK(r.addr != 0);
+        CHECK_EQ(r.subChannel, static_cast<std::uint8_t>(intlv->daw(r.addr, 1).ioPortId % 2));
+    }
+}

@@ -271,3 +271,28 @@ R29 的 P1a 与 P1b 文字仍然存在自检矛盾：按 P1b 给出的 b 高位�
 - 本地单元与冒烟：`sllc_` 单测 8/8 通过（`mode 1` @ 175 GB/s 实测 `174.962 GB/s`，`avgDAT=19.04`；`mode 2` @ 195 GB/s 实测 `194.88 GB/s`，`avgDAT=19.45`；`mode 0` @ 175 GB/s 跌至 `160.627 GB/s`，`avgDAT=27.77`）。
 - 选取选项 A 的原因：虽然本地 `mode 2` 将 `botEjectFailures` 进一步压至 `31`（较 `mode 1` 的 `100,711` 更接近 `sllc2x`/`nopg32`），但在 `R31-1` 确认内部硬件是否支持跨周期流式拼装之前，保持 `mode 1` 默认并在 Round 30 一次跑齐 `ll17 d07 af01` 基线（`mode 1`）与 `ll17:sllc_stream` / `af01:sllc_stream`（`mode 2`），可直接拿到两模式对 ESL 的实测对比而无需额外重编。
 - 已新增极简 2 项定性确认表 `docs/calibration/MICROARCH_CLARIFY_R31.md`（`R31-1` `txPLD` 跨周期拼装与仲裁、`R31-2` V-ring detour 触发侧与权重）。
+
+## 11. R30 实测突破与 R31 校准（SLLC 流式默认 + COC NCBWrData/CompAck 3DIO 端口对齐）
+
+### 11.1 R30 实测结果与流式行为确认
+
+| Case | R29 Moon ns | R30 mode 1 ns | R30 mode 2 (`sllc_stream`) ns | ESL ns | R30 最终偏差 | 关键变化 |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| `ll17` | 24,170.4 | 20,993.2 (+7.72%) | 18,680.0 | 19,488.0 | -4.15% (-808 ns) | `botEjectFailures`: `1.69M -> 536,773 -> 107` (-99.994%)，`s6a Bot Mean`: `1,822.3 -> 262.9 -> 47.6 ns`，`sllcAvgDatCyc=19.43` |
+| `d07` | 13,525.2 | 13,554.4 | — | 14,224.4 | -4.71% (-670 ns) | 与 `ll17` 呈现相同的约 700–800 ns 尾段偏快偏移 |
+| `af01` | 18,300.7 | 18,050.0 (+7.44%) | 17,802.4 | 16,800.4 | +5.96% (+1,002 ns) | 仍存在 `botEjectFailures=446,870`、`dio3dTxBlocked=222,710`、`sllcTxBlocked=40,714`、`haHbmAxiStallCycles=772,687`（对 ESL `Total_bp=3,165`，244x） |
+
+- 跨周期流式确认：ESL `SllcLog` 的 `Total_DAT_LAT` 在满载 `ll17` 为 `2015.96`，在轻载 `d07` 为 `2011.02`（仅 +0.25%，几乎零排队），直接支持双通道多 lane 跨 PHY 周期连续流式拼装（`txPldPackMode=2`）。
+- 废弃 `docs/calibration/MICROARCH_CLARIFY_R31.md`：该填表结果读取了 MoonSim 自身同步仓库而非参考模拟器，不作为校准依据，本轮不新增澄清表。
+
+### 11.2 `af01` Die 0 底环拥塞根因定位（`Coc.cpp` 子通道错配）
+
+- `CoreProtocol.cpp` 中配置的 `Dio3d::bottomPortSelect_` 对 `REQ/SNP` 按 `daw(addr, src.die).ioPortId % numTargets` 选择底部 3DIO 端口，而对 `RSP/DAT`（含 `NCBWrData`、`CompAck`）按 `txn.subChannel % numTargets` 选择（对应 `p_3dio_has_xbar=false`：`sub 0 -> bottom port 0 / H-ring`，`sub 1 -> bottom port 1 / V-ring`）。
+- `memory-simulator/src/coc/Coc.cpp` 的 `maybeSendWriteData()` 与 `fromHome()`（`CompAck`）此前仍按 `id % subs` 分配 `subChannel`，使约 50% 的 `NCBWrData` 与 `CompAck` 从错误的底部 3DIO 端口出站，在 Die 0 上触发额外的 `V->H->V` 2 跳 RBRG 绕行拥塞。
+- 改为 `daw(addr, routeDie).ioPortId % subs`（并在 `intlv_ && intlv_->top3dioRoute() && subs > 1` 条件下启用，保持非 12top 配置原有行为）后，既保持 `sub 0/1` 约 50/50 均衡分布，又确保本地与代理远端写回（`daw` 内部已处理 `remotePairedHaId`）走最短出口。同时在 `CompAck` 构造处显式回填 `ack->addr = d.addr`。
+
+### 11.3 R31 代码改动与快速验证计划
+
+- **SLLC 默认升级（多 lane 门控）**：`SllcConfig::txPldPackMode` 默认值从 `1` 升为 `2`；`SllcLink::rx2pipe()` 以 `streamMode = (mode == 2) && (cfg_.laneCnt > 1)` 同时门控初始 `budget` 与跨周期结转分支，保证 1 lane 链路维持严格整包行为。
+- **COC 下行子通道对齐**：在 `Coc` 中新增私有辅助方法 `ioSubChannel(addr, fallbackId, subCount)`，应用于 `NCBWrData` 与 `CompAck`，并为 `CompAck` 设置 `ack->addr = d.addr`；新增单测 `coc_ncbwr_compack_uses_daw_ioport_subchannel`。
+- **R31 内部执行计划**：重编后跑 `ll17 d07 af01` 三个基线（复用 ESL 缓存），外加 1 个纯 Moon 快速对照变体 `af01:hbm_q512`（`hbm.rd_queue_depth=512 hbm.wr_queue_depth=512 hbm.wr_drain_high=384 hbm.wr_drain_low=128`），验证 HBM AXI 排队反压是否是 `af01` 剩余偏差的主要来源。

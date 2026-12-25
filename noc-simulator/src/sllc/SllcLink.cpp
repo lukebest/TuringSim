@@ -205,10 +205,11 @@ void SllcLink::rx2pipe() {
     const bool twoDatFits =
         (cycBudget >= 2 * datBits) && (cfg_.maxFlitsPerCycle[datIdx] == 0 || cfg_.maxFlitsPerCycle[datIdx] >= 2);
     const int mode = cfg_.txPldPackMode;
+    const bool streamMode = (mode == 2) && (cfg_.laneCnt > 1);
     for (int srcIdx = 0; srcIdx < 2; srcIdx++) {
         Port &in = *ports_[srcIdx];
         Port &out = *ports_[srcIdx ^ 1];
-        int budget = (mode == 2) ? (in.pldCarry + cycBudget) : cycBudget;
+        int budget = streamMode ? (in.pldCarry + cycBudget) : cycBudget;
         std::array<int, kChannelCount> packed{};
         bool packedAny = false;
         bool packedDat = false;
@@ -298,7 +299,7 @@ void SllcLink::rx2pipe() {
                 packFill(ctrlStreams_, in.rrCtrl);
             }
             in.pldCarry = 0;
-        } else if (mode == 2) {
+        } else if (streamMode) {
             packFill(streams_, in.rrStream);
             bool blockedByBudget = false;
             if (budget > 0 && cfg_.txPldDatMixEnable) {

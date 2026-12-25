@@ -539,7 +539,8 @@ MixedRunResult runMixedLl17Stream(const sllc::SllcConfig &cfg, double datOffered
 TEST(sllc_12top_mixed_ll17_dat_throughput_whole_flit) {
     CHECK_EQ(sllc::SllcConfig::parse("tx_pld_pack_mode 2\n", "test").txPldPackMode, 2);
     auto cfg1 = sllc::SllcConfig::load(ft::dataDir() + "/dv200_12top/sllc_d2d_12top.cfg");
-    CHECK_EQ(cfg1.txPldPackMode, 1);
+    CHECK_EQ(cfg1.txPldPackMode, 2);
+    cfg1.txPldPackMode = 1;
 
     const auto r1 = runMixedLl17Stream(cfg1, 175.0, 1200);
     std::cout << "   SLLC mixed ll17 mode1 @175GB/s: delivered=" << r1.datGbps
@@ -564,7 +565,7 @@ TEST(sllc_12top_mixed_ll17_dat_throughput_whole_flit) {
 
 TEST(sllc_12top_mixed_ll17_dat_throughput_stream) {
     auto cfg2 = sllc::SllcConfig::load(ft::dataDir() + "/dv200_12top/sllc_d2d_12top.cfg");
-    cfg2.txPldPackMode = 2;
+    CHECK_EQ(cfg2.txPldPackMode, 2);
 
     const auto spec = CoreWorkloadSpec::parse("stim=x sllcPackMode=2");
     CHECK(spec.tag().find("_sllcpack2") != std::string::npos);

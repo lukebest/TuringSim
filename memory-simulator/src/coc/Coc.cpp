@@ -117,6 +117,19 @@ std::size_t Coc::bestRingPort(const fabric::GlobalPortId &dst) const {
     return best;
 }
 
+std::uint8_t Coc::ioSubChannel(std::uint64_t addr, std::uint64_t fallbackId, int subCount) const {
+    const int subs = std::max(1, subCount);
+    if (intlv_ && intlv_->top3dioRoute() && subs > 1) {
+        const int routeDie = topDie_ >= 0 ? topDie_ : die_;
+        try {
+            return static_cast<std::uint8_t>(intlv_->daw(addr, routeDie).ioPortId %
+                                             static_cast<std::uint32_t>(subs));
+        } catch (const std::exception &) {
+        }
+    }
+    return static_cast<std::uint8_t>(fallbackId % static_cast<std::uint64_t>(subs));
+}
+
 void Coc::requestIn(const TxnPtr &t, Tick now) {
     auto info = std::static_pointer_cast<ReqInfo>(t->payload);
     ASSERT(info, name() << ": request from " << t->src.str() << " carries no ReqInfo");
@@ -318,8 +331,7 @@ void Coc::maybeSendWriteData(DownState &st, Tick base) {
     const fabric::PortInfo &io = ports_[io_]->info();
     auto d = endpoints::makeTxn(Channel::DAT, endpoints::NCBWrData, io.id, st.dbidSrc, st.down->id, st.down->size,
                                 st.info);
-    d->subChannel = static_cast<std::uint8_t>(st.down->id %
-                                              static_cast<std::uint64_t>(io.subChannels[fabric::idx(Channel::DAT)]));
+    d->subChannel = ioSubChannel(st.down->addr, st.down->id, io.subChannels[fabric::idx(Channel::DAT)]);
     const Tick at = datSlot(downDatFree_, base, st.down->size) + lat(cfg_.txDatLat);
     ctr_.ioTx[fabric::idx(Channel::DAT)]++;
     st.dataSent = true;
@@ -369,7 +381,8 @@ void Coc::fromHome(const TxnPtr &t, Tick now) {
         (localBottomDie_ < 0 || t->src.die == localBottomDie_)) {
         const int rspSubs = std::max(1, ports_[io_]->info().subChannels[fabric::idx(Channel::RSP)]);
         auto ack = endpoints::makeTxn(Channel::RSP, endpoints::CompAck, ports_[io_]->info().id, t->src, d.id, 0);
-        ack->subChannel = static_cast<std::uint8_t>(d.id % static_cast<std::uint64_t>(rspSubs));
+        ack->addr = d.addr;
+        ack->subChannel = ioSubChannel(d.addr, d.id, rspSubs);
         ctr_.ioTx[fabric::idx(Channel::RSP)]++;
         submit(std::move(ack), base + lat(cfg_.txRspLat), io_);
     }
