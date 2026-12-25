@@ -424,6 +424,11 @@ std::uint32_t DieEngine::localTarget(std::uint32_t srcPort, const fabric::Global
                       [](const RingRep &a, const RingRep &b) { return a.ring < b.ring; });
             int maxW = 1;
             for (const auto &b : buckets) maxW = std::max(maxW, b.weight);
+            if (fabric.topology().detour.pgVringBoost && buckets.size() > 1) {
+                // Opt-in: blend 1:1 highway capacity with w0:w1 SLLC capacity (2:3 on a PG pair).
+                for (auto &b : buckets) b.weight++;
+                maxW++;
+            }
             std::vector<std::size_t> sched;
             sched.reserve(cands.size() + buckets.size());
             for (int layer = 0; layer < maxW; layer++)
@@ -613,12 +618,60 @@ void DieEngine::evaluate(fabric::Cycle cycle) {
     for (auto *sb : esl_->multiRing->m_schedulerBridgeList) sb->work();
 }
 
+void DieEngine::addXbarGroup(std::vector<Bridge *> bridges, std::vector<LinkGateway *> gateways) {
+    if (bridges.empty() || gateways.empty()) return;
+    XbarGroup grp;
+    grp.bridges = std::move(bridges);
+    grp.gateways = std::move(gateways);
+    xbarGroups_.push_back(std::move(grp));
+}
+
+void DieEngine::forwardXbarGroups() {
+    for (XbarGroup &grp : xbarGroups_) {
+        const std::size_t nb = grp.bridges.size();
+        const std::size_t ng = grp.gateways.size();
+        for (int ch = 0; ch < fabric::kChannelCount; ch++) {
+            const int subs = mr.subCnt[ch];
+            for (int sub = 0; sub < subs; sub++) {
+                while (true) {
+                    std::size_t bi = nb;
+                    const fabric::Transaction *peek = nullptr;
+                    const std::size_t bStart = grp.brRr[ch][sub] % nb;
+                    for (std::size_t k = 0; k < nb; k++) {
+                        const std::size_t cand = (bStart + k) % nb;
+                        if (const fabric::Transaction *t = grp.bridges[cand]->peekToLink(ch, sub)) {
+                            bi = cand;
+                            peek = t;
+                            break;
+                        }
+                    }
+                    if (!peek) break;
+                    std::size_t gi = ng;
+                    const std::size_t gStart = grp.gwRr[ch][sub] % ng;
+                    for (std::size_t k = 0; k < ng; k++) {
+                        const std::size_t cand = (gStart + k) % ng;
+                        if (grp.gateways[cand]->canTake(*peek)) {
+                            gi = cand;
+                            break;
+                        }
+                    }
+                    if (gi == ng) break;
+                    grp.gateways[gi]->take(grp.bridges[bi]->popToLink(ch, sub));
+                    grp.brRr[ch][sub] = (bi + 1) % nb;
+                    grp.gwRr[ch][sub] = (gi + 1) % ng;
+                }
+            }
+        }
+    }
+}
+
 void DieEngine::commit(fabric::Cycle cycle) {
     for (auto *ring : esl_->multiRing->m_ringList) ring->xfer();
     for (auto *bridge : esl_->multiRing->m_manyBridgeList) bridge->xfer();
     for (auto *sb : esl_->multiRing->m_schedulerBridgeList) sb->xfer();
     for (auto &b : bridges_) b->commitBridgeOut();
     for (auto &b : bridges_) b->drain(cycle);
+    forwardXbarGroups();
     for (LinkGateway *g : gateways_) g->commit(now());
     for (auto &b : bridges_) b->inject(cycle);
     for (auto &b : bridges_) b->commitDevOut();

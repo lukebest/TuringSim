@@ -27,6 +27,7 @@ const std::set<std::string> kKeys = {
     "p_dat_flit_throughput",
     "p_schdbuf_full_policy",
     "p_doze_req_bypass_en",
+    "p_doze_direct_bypass",
     "p_coalesce_buffer_rd_txreq_limit_en",
     "p_coalesce_buffer_rd_txreq_limit_bytes_per_cycle",
     "p_coalesce_buffer_rd_txreq_limit_threshold",
@@ -108,6 +109,7 @@ CocConfig CocConfig::from(const MemParams &p) {
     c.datFlitsPerCycle = positiveInt(p, "p_dat_flit_throughput", c.datFlitsPerCycle);
     c.schdBufFullPolicy = nonNegativeInt(p, "p_schdbuf_full_policy", c.schdBufFullPolicy);
     c.dozeBypass = p.flag("p_doze_req_bypass_en", c.dozeBypass);
+    c.dozeDirectBypass = p.flag("p_doze_direct_bypass", c.dozeDirectBypass);
     c.rdReqLimit = p.flag("p_coalesce_buffer_rd_txreq_limit_en", c.rdReqLimit);
     c.rdReqLimitBytesPerCycle =
         positive(p, "p_coalesce_buffer_rd_txreq_limit_bytes_per_cycle", c.rdReqLimitBytesPerCycle);

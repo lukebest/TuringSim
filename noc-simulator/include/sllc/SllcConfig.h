@@ -52,6 +52,15 @@ struct SllcConfig {
     PerChannel flitBits{{159, 70, 159, 760}};
     PerChannel maxFlitsPerCycle{{0, 0, 0, 0}};
     bool txPldDatMixEnable = true;
+    // txPLD packing policy:
+    //   0 = legacy per-flit round-robin (fragments 2-lane DAT pairs under mixed traffic)
+    //   1 = whole-flit DAT-pair coalescing + 1-cycle control aging (<= pldBitsPerCycle)
+    //   2 = continuous payload-unit stream across PHY cycles (laneCnt > 1 streams with carry
+    //       only when a ready flit is budget-blocked; 1-lane links stay whole-flit)
+    //   3 = per-lane 769-bit SIO flit with no cross-cycle residual-bit carry and fixed priority
+    //       REQ/SNP interleaved RR -> RSP RR -> 152-bit segmented DAT RR (default for laneCnt > 1;
+    //       1-lane links remain strictly whole-flit RR)
+    int txPldPackMode = 3;
 
     int pldBitsPerCycle() const { return txPldBits * laneCnt; }
 

@@ -145,6 +145,10 @@ TEST(ha_config_defaults_and_shipped_file) {
     CHECK_EQ(f.dirSets, 512);
     CHECK_EQ(f.tagWays, 10);
     CHECK_EQ(f.l2Count, 3);
+    CHECK(f.dirGlobalSets);
+    CHECK(!HaConfig::from(MemParams::parse("p_dir_global_set_en=0")).dirGlobalSets);
+    CHECK_EQ(f.lockCapacity, 0);
+    CHECK_EQ(f.lockTablePoolCount(), 192);
     CHECK_EQ(f.txDatLimitBytesPerCycle, 44.0);
     CHECK_EQ(f.txDatLimitThreshold, 1024.0);
     CHECK_EQ(f.dmcGhz, 1.6);
@@ -299,7 +303,7 @@ TEST(ha_capacity_back_pressure_and_drain) {
     CHECK(r.run(1e6));
     CHECK_EQ(r.received(), std::size_t(320));
     const HaCounters c = r.total();
-    CHECK_EQ(c.pqPeak, 88);
+    CHECK_EQ(c.pqPeak, 88); // p_protocol_que_depth=88 per HHA shared by both pipelines (Round 20)
     CHECK(c.rxFull > 0);
     CHECK(c.lockConflicts > 0);
     CHECK_EQ(c.lockPeak, 1);
@@ -422,8 +426,10 @@ TEST(ha_protocol_shipped_file) {
 }
 
 TEST(ha_12top_spec_calibration) {
-    // Calibrated 12top HHA + L2Buffer + HBM: idle read hit = 48 +/- 1 HHA cycles,
-    // idle write completion (CompDBIDResp) = 34 +/- 1 HHA cycles.
+    // Round 29 (P5): the main pipeline does not add p_pipelineDepth or
+    // p_pipeline2_delay (the latter belongs to the disabled extended-directory
+    // pipeline). Idle read hit and write CompDBIDResp therefore drop by 17 HHA
+    // cycles from the old 48/34 targets to about 31/16 cycles.
     const std::string mem = MEMSIM_DATA_DIR;
     MemParams p = MemParams::load(mem + "/dv200_12top_hha.cfg");
     const MemParams l2p = MemParams::load(mem + "/dv200_12top_l2buffer.cfg");
@@ -454,10 +460,10 @@ TEST(ha_12top_spec_calibration) {
     const auto spec = measure(true);
     const double rdHitCyc = (spec.second - ref.second) * 1.8;
     const double wrCyc = (spec.first - ref.first) * 1.8;
-    std::cout << "   12top HA spec idle: read hit " << rdHitCyc << " cyc (target 48), write CompDBIDResp " << wrCyc
-              << " cyc (target 34)" << std::endl;
-    CHECK(rdHitCyc >= 47.0 && rdHitCyc <= 49.0);
-    CHECK(wrCyc >= 33.0 && wrCyc <= 35.0);
+    std::cout << "   12top HA spec idle: read hit " << rdHitCyc << " cyc (target 31), write CompDBIDResp " << wrCyc
+              << " cyc (target 16)" << std::endl;
+    CHECK(rdHitCyc >= 30.0 && rdHitCyc <= 32.0);
+    CHECK(wrCyc >= 15.0 && wrCyc <= 17.0);
 
     // Capacity caps (p_miss_buf_capacity / p_datbuf_size) drain cleanly without deadlock.
     Rig capped(2, true, flat + " p_miss_buf_capacity=2 p_datbuf_size=4");
@@ -467,6 +473,176 @@ TEST(ha_12top_spec_calibration) {
                                                            static_cast<std::uint64_t>(i) * 256ULL, 256, 0);
     CHECK(capped.run());
     CHECK_EQ(capped.received(), std::size_t(16));
+}
+
+TEST(ha_tagdir_slice_capacity_and_global_set_override) {
+    // Default (globalSets=false): 3 independent L2 slices x sets. With sets=1,
+    // slice = (line >> 0) % 3, so lines 0/1/2 hit three different slices.
+    memsim::ha::TagDir sliced(3, 1, 1, 4, 1, 9, 8, false);
+    CHECK(!sliced.fill(0, 0xf, false).valid);
+    CHECK(!sliced.fill(1, 0xf, false).valid);
+    CHECK(!sliced.fill(2, 0xf, false).valid);
+    CHECK(sliced.contains(0));
+    CHECK(sliced.contains(1));
+    CHECK(sliced.contains(2));
+    CHECK(sliced.fill(3, 0xf, true).valid); // reuses slice 0
+    // globalSets=true keeps the legacy collapsed 512-set mode for A/B only.
+    memsim::ha::TagDir global(3, 1, 1, 4, 1, 9, 8, true);
+    CHECK(!global.fill(0, 0xf, false).valid);
+    CHECK(global.fill(1, 0xf, false).valid);
+}
+
+TEST(ha_tagdir_internal_slice_set_hash) {
+    // Internal 3-slice hash: set = fold9(line bits 0..8), slice = (line >> 9) % 3.
+    memsim::ha::TagDir t(3, 512, 1, 4, 1, 9, 8, false);
+    // L4=1 contributes set bit 0 and bit 4 => set 0x11, slice 0.
+    CHECK(!t.fill(1ULL << 4, 0xf, false).valid);
+    CHECK(t.contains(1ULL << 4));
+    // Same low-9 fold, slice 0 again after adding 3 slices (3 << 9).
+    CHECK(t.fill((1ULL << 4) | (3ULL << 9), 0xf, false).valid);
+    CHECK(!t.contains(1ULL << 4));
+    // Different slice with the same set index must not evict slice 0 line.
+    CHECK(!t.fill(1ULL << 9, 0xf, false).valid); // slice 1, set 0
+    CHECK(!t.fill(2ULL << 9, 0xf, false).valid); // slice 2, set 0
+    CHECK(!t.fill(3ULL << 9, 0xf, false).valid); // slice 0, set 0
+}
+
+TEST(ha_tagdir_global_set_hash_bits) {
+    // Global set index: localSet bits 0..3 XOR p[b], p[b+8], p[b+16];
+    // bits 4..7 XOR only p[b], p[b+8] (p[20..23] must not affect the set).
+    const std::uint64_t line20 = 1ULL << 20;
+    const std::uint64_t line16 = 1ULL << 16;
+    const std::uint64_t line12 = 1ULL << 12;
+
+    memsim::ha::TagDir t20(1, 512, 1, 4, 1, 9, 8, true);
+    CHECK(!t20.fill(0, 0xf, false).valid);
+    const auto v20 = t20.fill(line20, 0xf, false); // same set 0 in fixed hash
+    CHECK(v20.valid);
+    CHECK_EQ(v20.line, std::uint64_t(0));
+
+    memsim::ha::TagDir t16(1, 512, 1, 4, 1, 9, 8, true);
+    CHECK(!t16.fill(0, 0xf, false).valid);
+    CHECK(!t16.fill(line16, 0xf, false).valid); // p[16] hits localSet bit 0
+    CHECK(t16.contains(0));
+
+    memsim::ha::TagDir t12(1, 512, 1, 4, 1, 9, 8, true);
+    CHECK(!t12.fill(0, 0xf, false).valid);
+    CHECK(!t12.fill(line12, 0xf, false).valid); // p[12] hits localSet bit 4
+    CHECK(t12.contains(0));
+
+    memsim::ha::TagDir tPipe(1, 512, 1, 4, 1, 9, 8, true);
+    CHECK(!tPipe.fill(0, 0xf, false).valid);
+    CHECK(!tPipe.fill(2, 0xf, false).valid); // pipeBit selects set 1
+    CHECK(tPipe.contains(0));
+}
+
+namespace {
+std::uint64_t expectedTagDirBucket(int mode, int msbBit, int dmcCount, std::uint64_t line,
+                                   const memsim::Interleaver *intlv) {
+    constexpr int lineLog = 8;
+    constexpr int intlvLog = 9;
+    const std::uint64_t pa = line << lineLog;
+    const std::uint64_t lin = intlv ? intlv->linearize(pa) : pa;
+    std::uint64_t x = lin;
+    if (mode == 2) {
+        x = memsim::deinterleaveAddr(lin, static_cast<std::uint64_t>(intlv->hhaNum()), intlvLog);
+    } else if (mode == 3) {
+        x = memsim::deinterleaveAddr(lin, static_cast<std::uint64_t>(intlv->hhaNum()) * dmcCount, intlvLog);
+    } else if (mode == 4) {
+        x = (lin & 0x1ffULL) | ((lin >> 10) << 9);
+    } else if (mode == 5) {
+        x = (lin & ~(1ULL << 9)) | (((lin >> msbBit) & 1ULL) << 9);
+    } else if (mode == 6) {
+        x = memsim::deinterleaveAddr(lin, std::max<std::uint64_t>(1, static_cast<std::uint64_t>(intlv->hhaNum()) / 2),
+                                     intlvLog);
+    } else if (mode == 7) {
+        const int b0 = msbBit;
+        const int b1 = (b0 + 1 < 64) ? (b0 + 1) : b0;
+        const std::uint64_t repl = (((lin >> b0) & 1ULL) << 9) | (((lin >> b1) & 1ULL) << 10);
+        const std::uint64_t t = (lin & ~(3ULL << 9)) | repl;
+        x = (t & 0x7ffULL) | ((t >> 12) << 11);
+    }
+    const std::uint64_t p = x >> lineLog;
+    std::uint64_t localSet = 0;
+    for (int b = 0; b < 8; ++b) {
+        std::uint64_t bit = ((p >> b) ^ (p >> (b + 8))) & 1ULL;
+        if (b < 4) bit ^= (p >> (b + 16)) & 1ULL;
+        localSet |= (bit << b);
+    }
+    int pipeBit = static_cast<int>((p >> 1) & 1ULL);
+    if (intlv && mode != 1) {
+        try {
+            pipeBit = intlv->daw(pa).haPipId & 1;
+        } catch (const std::exception &) {
+        }
+    }
+    return ((localSet << 1) | static_cast<std::uint64_t>(pipeBit)) % 512ULL;
+}
+} // namespace
+
+TEST(ha_tagdir_set_modes) {
+    memsim::MemParams daw = memsim::MemParams::load(std::string(MEMSIM_DATA_DIR) + "/dv200_12top_daw.cfg");
+    memsim::Interleaver intlv(daw, 188);
+    auto verifyMode = [&](int mode, int msbBit, bool useIntlv) {
+        const memsim::Interleaver *ip = useIntlv ? &intlv : nullptr;
+        memsim::ha::TagDir t(1, 512, 1, 4, useIntlv ? 188 : 0, 9, 8, true, ip, mode, msbBit, 2);
+        const std::uint64_t b0 = expectedTagDirBucket(mode, msbBit, 2, 0, ip);
+        std::uint64_t same = 0, diff = 0;
+        for (std::uint64_t line = 1; line < 200000 && (!same || !diff); ++line) {
+            const std::uint64_t b = expectedTagDirBucket(mode, msbBit, 2, line, ip);
+            if (b == b0 && !same) same = line;
+            else if (b != b0 && !diff) diff = line;
+        }
+        CHECK(same != 0);
+        CHECK(diff != 0);
+        CHECK(!t.fill(0, 0xf, false).valid);
+        CHECK(!t.fill(diff, 0xf, false).valid);
+        CHECK(t.contains(0));
+        const auto v = t.fill(same, 0xf, false);
+        CHECK(v.valid);
+        CHECK_EQ(v.line, std::uint64_t(0));
+        CHECK(t.contains(same));
+    };
+    for (int mode = 0; mode <= 7; ++mode) verifyMode(mode, 37, true);
+    verifyMode(1, 37, false);
+    verifyMode(4, 37, false);
+    verifyMode(5, 21, false);
+    verifyMode(5, 37, false);
+    verifyMode(7, 37, false);
+    bool msbDiffers = false;
+    for (std::uint64_t line = 0; line < 200000 && !msbDiffers; ++line) {
+        msbDiffers = expectedTagDirBucket(5, 21, 2, line, &intlv) !=
+                     expectedTagDirBucket(5, 37, 2, line, &intlv);
+    }
+    CHECK(msbDiffers);
+    CHECK_THROWS(memsim::ha::TagDir(1, 512, 1, 4, 0, 9, 8, true, nullptr, 2, 37, 2));
+    CHECK_THROWS(memsim::ha::TagDir(1, 512, 1, 4, 0, 9, 8, true, nullptr, 3, 37, 2));
+    CHECK_THROWS(memsim::ha::TagDir(1, 512, 1, 4, 0, 9, 8, true, nullptr, 6, 37, 2));
+    CHECK_THROWS(memsim::ha::TagDir(1, 512, 1, 4, 0, 9, 8, true, nullptr, 8, 37, 2));
+    CHECK_THROWS(memsim::ha::TagDir(1, 512, 1, 4, 0, 9, 8, true, nullptr, -1, 37, 2));
+    CHECK_THROWS(memsim::ha::TagDir(1, 512, 1, 4, 0, 9, 8, true, nullptr, 5, 64, 2));
+}
+
+TEST(ha_config_dir_set_mode_validation) {
+    const HaConfig d;
+    CHECK_EQ(d.dirSetMode, 0);
+    CHECK_EQ(d.dirSetMsbBit, 37);
+    const HaConfig m = HaConfig::from(MemParams::parse("p_dir_set_mode=5 p_dir_set_msb_bit=21"));
+    CHECK_EQ(m.dirSetMode, 5);
+    CHECK_EQ(m.dirSetMsbBit, 21);
+    CHECK_EQ(HaConfig::from(MemParams::parse("p_dir_set_mode=6")).dirSetMode, 6);
+    CHECK_EQ(HaConfig::from(MemParams::parse("p_dir_set_mode=7")).dirSetMode, 7);
+    CHECK_THROWS(HaConfig::from(MemParams::parse("p_dir_set_mode=8")));
+    CHECK_THROWS(HaConfig::from(MemParams::parse("p_dir_set_mode=-1")));
+    CHECK_THROWS(HaConfig::from(MemParams::parse("p_dir_set_msb_bit=64")));
+}
+
+TEST(core_protocol_pg_vring_boost_parse) {
+    CHECK_EQ(CoreWorkloadSpec::parse("stim=a.csv pgVringBoost=0").str("pgVringBoost", ""), "0");
+    CHECK_EQ(CoreWorkloadSpec::parse("stim=a.csv pgVringBoost=1").str("pgVringBoost", ""), "1");
+    CHECK_EQ(CoreWorkloadSpec::parse("stim=a.csv pgVringBoost=false").str("pgVringBoost", ""), "false");
+    CHECK_EQ(CoreWorkloadSpec::parse("stim=a.csv pgVringBoost=true").str("pgVringBoost", ""), "true");
+    CHECK_THROWS(CoreWorkloadSpec::parse("stim=a.csv pgVringBoost=2"));
 }
 
 TEST(ha_tagdir_invalidate) {
@@ -603,7 +779,7 @@ TEST(ha_proxy_remote_dirty_eviction_writeback_over_sllc) {
 
     const std::string specStr = "stim=" + tmpStim.string() + " stimBypassBiu=on trace=off corecfg=" + core +
                                 "/dv200_12top_aicore.cfg cores=0 mem=ha haExclude=0x254,0x255 haProxy=auto "
-                                "ha.p_dirSetCntPerL2=1 ha.p_l2CacheTagWayCnt=2 hacfg=" +
+                                "ha.p_dirSetCntPerL2=1 ha.p_l2CacheTagWayCnt=2 ha.p_dir_global_set_en=1 hacfg=" +
                                 mem + "/dv200_12top_hha.cfg l2cfg=" + mem + "/dv200_12top_l2buffer.cfg hbmcfg=" + mem +
                                 "/dv200_12top_hbm.cfg coc=on coccfg=" + mem + "/dv200_12top_coc.cfg intlv=daw dawcfg=" +
                                 mem + "/dv200_12top_daw.cfg maxNs=50000";
@@ -617,6 +793,8 @@ TEST(ha_proxy_remote_dirty_eviction_writeback_over_sllc) {
     CHECK_EQ(res.stats.get("stimResponses"), 3.0);
     CHECK_EQ(res.stats.get("haEvictions"), 1.0);
     CHECK_EQ(res.stats.get("haDirtyWritebacks"), 1.0);
+    // Round 29 (P3): the remote home keeps only tag/dir state, so the proxy
+    // dirty-victim data goes directly to the HBM write path (one HBM write).
     CHECK_EQ(res.stats.get("haHbmWrReqs"), 1.0);
     // Only the 1 dirty victim WriteBackFull transfers 4 DAT flits across SLLC; the 3 writes transfer 0 SLLC DAT.
     CHECK_EQ(res.stats.get("sllcFlitsIn_DAT"), 4.0);
@@ -877,9 +1055,11 @@ TEST(ha_per_pipeline_buffer_capacities) {
     CHECK_EQ(p0Addrs.size(), std::size_t(4));
     CHECK_EQ(p1Addrs.size(), std::size_t(4));
 
+    // p_miss_buf_capacity is per L2 slice, so the per-pipeline credit count this test wants
+    // (2) is set directly through p_miss_buf_per_pipe.
     const std::string cfg =
         "dmc_model=stub dmc_latency_ns=120 l2_model=stub l2_latency=5 "
-        "p_pipelineCnt=2 p_miss_buf_capacity=2 p_protocol_que_depth=4 "
+        "p_ha_shared_pools=0 p_pipelineCnt=2 p_miss_buf_per_pipe=2 p_protocol_que_depth=4 "
         "p_merge_buffer_capacity=2 p_datbuf_size=8";
 
     auto runReads = [&](const std::vector<std::uint64_t> &addrs) {
@@ -948,6 +1128,127 @@ TEST(ha_tx_dat_buffer_backpressure_bounds_queue_and_drains) {
     // Every response still leaves the HA: no response is stranded behind a full buffer.
     CHECK_EQ(capped.second.chiTx[0] + capped.second.chiTx[1] + capped.second.chiTx[2] + capped.second.chiTx[3],
              open.second.chiTx[0] + open.second.chiTx[1] + open.second.chiTx[2] + open.second.chiTx[3]);
+}
+
+TEST(ha_miss_buf_per_pipe_derivation) {
+    // Round 28 (Q4): per-pipeline pools use the full configured depth instead of
+    // splitting the HHA capacity across pipelines. Per-pipeline overrides remain
+    // available for A/B.
+    const HaConfig f = HaConfig::from(MemParams::load(std::string(MEMSIM_DATA_DIR) + "/dv200_12top_hha.cfg"));
+    CHECK_EQ(f.missBufCapacity, 88);
+    CHECK_EQ(f.l2Count, 3);
+    CHECK_EQ(f.missBufPerPipeCount(), 88);
+    CHECK_EQ(HaConfig::from(MemParams::parse("p_miss_buf_capacity=16 p_l2_cnt_per_hha=2")).missBufPerPipeCount(), 16);
+    CHECK_EQ(HaConfig::from(MemParams::parse("p_miss_buf_per_pipe=64")).missBufPerPipeCount(), 64);
+    CHECK_EQ(HaConfig::from(MemParams::parse("p_miss_buf_capacity=0")).missBufPerPipeCount(), 0);
+    CHECK_EQ(f.lockTable, 192);
+    CHECK_EQ(f.lockTablePerPipeCount(), 192);
+    CHECK_EQ(HaConfig::from(MemParams::parse("p_lock_table_capacity=16 p_l2_cnt_per_hha=2")).lockTablePerPipeCount(), 16);
+    CHECK_EQ(HaConfig::from(MemParams::parse("p_lock_table_per_pipe=64")).lockTablePerPipeCount(), 64);
+    CHECK_EQ(f.protocolQueue, 88);
+    CHECK_EQ(f.protocolQueuePerPipeCount(), 88);
+    CHECK_EQ(HaConfig::from(MemParams::parse("p_pipelineCnt=1 p_protocol_que_depth=8")).protocolQueuePerPipeCount(), 8);
+    CHECK_EQ(HaConfig{}.txDatBufDepth, 0);
+}
+
+TEST(ha_shared_pool_derivation) {
+    // Round 28 (Q4): protocol queue, data buffer and lock table are per-pipeline
+    // with full configured depth; sharedPools=1 restores the legacy shared pool.
+    const HaConfig f = HaConfig::from(MemParams::load(std::string(MEMSIM_DATA_DIR) + "/dv200_12top_hha.cfg"));
+    CHECK(!f.sharedPools);
+    CHECK_EQ(f.protocolQueuePoolCount(), 88);
+    CHECK_EQ(f.lockTablePoolCount(), 192);
+    CHECK_EQ(f.missBufPoolCount(), 88);
+    CHECK_EQ(HaConfig::from(MemParams::parse("p_ha_shared_pools=1 p_ha_lock_capacity=192")).lockTablePoolCount(), 192);
+    CHECK_EQ(HaConfig::from(MemParams::parse("p_ha_shared_pools=1 p_ha_lock_capacity=0")).lockTablePoolCount(), 192);
+    CHECK_EQ(HaConfig::from(MemParams::parse("p_ha_shared_pools=1 p_ha_lock_capacity=256")).lockTablePoolCount(), 256);
+    const HaConfig split = HaConfig::from(MemParams::parse(
+        "p_ha_shared_pools=0 p_protocol_que_depth=88 p_lock_table_capacity=192 p_miss_buf_capacity=88"));
+    CHECK(!split.sharedPools);
+    CHECK_EQ(split.protocolQueuePoolCount(), 88);
+    CHECK_EQ(split.lockTablePoolCount(), 192);
+    CHECK_EQ(split.missBufPoolCount(), 88);
+    const HaConfig per = HaConfig::from(MemParams::parse("p_lock_table_per_pipe=64 p_miss_buf_per_pipe=5"));
+    CHECK(!per.lockPoolsShared());
+    CHECK_EQ(per.lockTablePoolCount(), 64);
+    CHECK(!per.missPoolsShared());
+    CHECK_EQ(per.missBufPoolCount(), 5);
+}
+
+TEST(ha_shared_pool_capacities_across_pipes) {
+    // Find one line hashing to each of the two standalone HomeAgent pipelines.
+    std::vector<std::uint64_t> p0Addrs, p1Addrs;
+    for (std::uint64_t line = 0; line < 256 && (p0Addrs.size() < 2 || p1Addrs.size() < 2); ++line) {
+        const std::uint64_t h = (line * 0x9E3779B97F4A7C15ULL) >> 32;
+        if ((h % 2) == 0 && p0Addrs.size() < 2) p0Addrs.push_back(line * 256ULL);
+        else if ((h % 2) == 1 && p1Addrs.size() < 2) p1Addrs.push_back(line * 256ULL);
+    }
+    CHECK_EQ(p0Addrs.size(), std::size_t(2));
+    CHECK_EQ(p1Addrs.size(), std::size_t(2));
+    const std::string base = "dmc_model=stub dmc_latency_ns=120 l2_model=stub l2_latency=5 p_pipelineCnt=2 ";
+
+    auto runReads = [&](const std::string &cfg, const std::vector<std::uint64_t> &addrs) {
+        Rig r(1, true, cfg);
+        const GlobalPortId h = r.mems[0];
+        for (std::size_t i = 0; i < addrs.size(); ++i)
+            r.reqs[0]->send(endpoints::ReadNoSnp, h, static_cast<std::uint64_t>(i + 1), addrs[i], 256, 0);
+        CHECK(r.run(1e6));
+        CHECK_EQ(r.received(), addrs.size());
+        Tick lastDone = 0;
+        for (const auto &t : r.reqs[0]->got) lastDone = std::max(lastDone, t->delivered);
+        return std::make_pair(ticksToNs(lastDone), r.total());
+    };
+
+    // Total miss credits = 2 shared by both pipes: 4 mixes take 2 waves, while split 2/pipe
+    // (p_miss_buf_capacity=4 / 2) runs all 4 concurrently in 1 wave.
+    const auto sharedMiss = runReads(base + "p_ha_shared_pools=1 p_miss_buf_capacity=2", {p0Addrs[0], p0Addrs[1], p1Addrs[0], p1Addrs[1]});
+    const auto splitMiss =
+        runReads(base + "p_ha_shared_pools=0 p_miss_buf_capacity=4", {p0Addrs[0], p0Addrs[1], p1Addrs[0], p1Addrs[1]});
+    std::cout << "   shared miss=2: " << sharedMiss.first << " ns, split 2/pipe: " << splitMiss.first << " ns" << std::endl;
+    CHECK(sharedMiss.first > splitMiss.first + 80.0);
+
+    // Total lock entries = 1 shared by both pipes: two lines on different pipes serialise.
+    // p_ha_lock_capacity=0 falls back to p_lock_table_capacity for this A/B knob.
+    const auto sharedLock = runReads(base + "p_ha_shared_pools=1 p_lock_table_capacity=1 p_ha_lock_capacity=0", {p0Addrs[0], p1Addrs[0]});
+    const auto splitLock = runReads(base + "p_ha_shared_pools=0 p_lock_table_capacity=2", {p0Addrs[0], p1Addrs[0]});
+    std::cout << "   shared lock=1: " << sharedLock.first << " ns, split 1/pipe: " << splitLock.first << " ns" << std::endl;
+    CHECK(sharedLock.first > splitLock.first + 80.0);
+
+    // Total merge entries = 1 shared by both pipes: both writes complete with shared peak 1.
+    auto runWrites = [&](const std::string &cfg) {
+        Rig r(1, true, cfg);
+        const GlobalPortId h = r.mems[0];
+        r.reqs[0]->send(endpoints::WriteNoSnp, h, 1, p0Addrs[0], 256, 0);
+        r.reqs[0]->send(endpoints::WriteNoSnp, h, 2, p1Addrs[0], 256, 0);
+        CHECK(r.run(1e6));
+        CHECK_EQ(r.received(), std::size_t(2));
+        return r.total();
+    };
+    const HaCounters sharedMerge = runWrites(base + "p_ha_shared_pools=1 p_merge_buffer_capacity=1");
+    const HaCounters splitMerge = runWrites(base + "p_ha_shared_pools=0 p_merge_buffer_capacity=2");
+    CHECK_EQ(sharedMerge.writesIn, 2);
+    CHECK_EQ(sharedMerge.mergePeak, 1);
+    CHECK(sharedMerge.mergeFull > 0);
+    CHECK_EQ(splitMerge.writesIn, 2);
+    CHECK(splitMerge.mergePeak <= 2);
+}
+
+TEST(ha_data_buffer_absorbs_responses_before_tx) {
+    // The data buffer (p_datbuf_size) is the only buffer that may stall the pipeline: a read
+    // whose data has come back releases its miss-buffer credit, lock and pipeline slot even
+    // while its CompData waits for a TX DAT entry.
+    Rig r(8, true, "dmc_model=stub p_miss_buf_per_pipe=1 p_datbuf_size=32 p_tx_dat_buffer_depth=1 "
+                   "p_txdat_limit_byte_per_cycle=8");
+    const GlobalPortId h = r.mems[0];
+    std::uint64_t tag = 0;
+    for (auto *q : r.reqs)
+        for (int i = 0; i < 8; i++, tag++) q->send(endpoints::ReadNoSnp, h, tag, tag * 256, 256, 0);
+    CHECK(r.run(1e6));
+    CHECK_EQ(r.received(), r.reqs.size() * 8);
+    const HaCounters c = r.total();
+    std::cout << "   data buffer: datBufFull=" << c.datBufFull << " txDatFull=" << c.txDatFull << std::endl;
+    CHECK_EQ(c.datBufFull, 0); // a 32-deep data buffer absorbs a one-credit pipeline
+    CHECK(c.txDatFull > 0);    // the TX DAT bound is what throttled the ring side
 }
 
 TEST(ha_d2d_respsepdata_skips_compack_by_default) {

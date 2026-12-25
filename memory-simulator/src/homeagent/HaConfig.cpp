@@ -32,7 +32,10 @@ const std::set<std::string> kKeys = {
     "p_l2CacheTagWayCnt",
     "p_protocol_que_depth",
     "p_lock_table_capacity",
+    "p_ha_lock_capacity",
+    "p_lock_table_per_pipe",
     "p_merge_buffer_capacity",
+    "p_ha_shared_pools",
     "p_dmc_cnt_per_pipe",
     "p_txdat_limit_en",
     "p_txdat_limit_byte_per_cycle",
@@ -51,6 +54,8 @@ const std::set<std::string> kKeys = {
     "p_d2d_use_snp_channel",
     "p_proxy_l2_cache_en",
     "p_dir_global_set_en",
+    "p_dir_set_mode",
+    "p_dir_set_msb_bit",
     "p_d2d_resp_comp_ack",
     "p_req_lat_ring_to_rxReqBuf",
     "p_dat_lat_ring_to_rxDatBuf",
@@ -59,6 +64,7 @@ const std::set<std::string> kKeys = {
     "p_tx_lat_direct_l2",
     "p_ingress_buf_depth",
     "p_miss_buf_capacity",
+    "p_miss_buf_per_pipe",
     "p_datbuf_size",
     "p_tx_dat_dispatch_gate",
 };
@@ -163,7 +169,10 @@ HaConfig HaConfig::from(const MemParams &p) {
     c.tagWays = positiveInt(p, "p_l2CacheTagWayCnt", c.tagWays);
     c.protocolQueue = positiveInt(p, "p_protocol_que_depth", c.protocolQueue);
     c.lockTable = positiveInt(p, "p_lock_table_capacity", c.lockTable);
+    c.lockCapacity = nonNegativeInt(p, "p_ha_lock_capacity", c.lockCapacity);
+    c.lockTablePerPipe = nonNegativeInt(p, "p_lock_table_per_pipe", c.lockTablePerPipe);
     c.mergeBuffer = positiveInt(p, "p_merge_buffer_capacity", c.mergeBuffer);
+    c.sharedPools = p.flag("p_ha_shared_pools", c.sharedPools);
     c.dmcPerPipe = positive(p, "p_dmc_cnt_per_pipe", c.dmcPerPipe);
     c.txDatLimit = p.flag("p_txdat_limit_en", c.txDatLimit);
     c.txDatLimitBytesPerCycle = positive(p, "p_txdat_limit_byte_per_cycle", c.txDatLimitBytesPerCycle);
@@ -181,6 +190,10 @@ HaConfig HaConfig::from(const MemParams &p) {
     c.d2dUseSnpChannel = p.flag("p_d2d_use_snp_channel", c.d2dUseSnpChannel);
     c.proxyL2Cache = p.flag("p_proxy_l2_cache_en", c.proxyL2Cache);
     c.dirGlobalSets = p.flag("p_dir_global_set_en", c.dirGlobalSets);
+    c.dirSetMode = nonNegativeInt(p, "p_dir_set_mode", c.dirSetMode);
+    if (c.dirSetMode > 7) throw std::runtime_error("ha param 'p_dir_set_mode' must be in 0..7");
+    c.dirSetMsbBit = nonNegativeInt(p, "p_dir_set_msb_bit", c.dirSetMsbBit);
+    if (c.dirSetMsbBit > 63) throw std::runtime_error("ha param 'p_dir_set_msb_bit' must be in 0..63");
     c.d2dRespCompAck = p.flag("p_d2d_resp_comp_ack", c.d2dRespCompAck);
     c.reqLatRingToRx = nonNegativeInt(p, "p_req_lat_ring_to_rxReqBuf", c.reqLatRingToRx);
     c.datLatRingToRx = nonNegativeInt(p, "p_dat_lat_ring_to_rxDatBuf", c.datLatRingToRx);
@@ -189,6 +202,7 @@ HaConfig HaConfig::from(const MemParams &p) {
     c.txLatDirectL2 = nonNegativeInt(p, "p_tx_lat_direct_l2", c.txLatDirectL2);
     c.ingressBufDepth = nonNegativeInt(p, "p_ingress_buf_depth", c.ingressBufDepth);
     c.missBufCapacity = nonNegativeInt(p, "p_miss_buf_capacity", c.missBufCapacity);
+    c.missBufPerPipe = nonNegativeInt(p, "p_miss_buf_per_pipe", c.missBufPerPipe);
     c.datBufSize = nonNegativeInt(p, "p_datbuf_size", c.datBufSize);
     c.txDatDispatchGate = p.flag("p_tx_dat_dispatch_gate", c.txDatDispatchGate);    const std::string model = p.str("l2_model", "l2buffer");
     if (model == "l2buffer") c.l2Model = L2Model::L2Buffer;

@@ -4,6 +4,7 @@
 #include "memsim/api/MemParams.h"
 #include "memsim/hbm/HbmConfig.h"
 #include "memsim/l2buffer/L2BufferConfig.h"
+#include <algorithm>
 #include <array>
 #include <cstdint>
 
@@ -27,7 +28,7 @@ struct HaConfig {
     int reqMemSize = 512;              // p_req_mem_size (informational; unit to be confirmed)
     int rxReqDepth = 10;               // p_rx_req_buffer_depth (full -> NoC back-pressure)
     int txReqDepth = 17;               // p_tx_req_buffer_depth (informational: the HA sends no REQ)
-    int txDatBufDepth = 20;            // p_tx_dat_buffer_depth (0 = unlimited; DAT tx stalls -> HBM back-pressure)
+    int txDatBufDepth = 0;             // p_tx_dat_buffer_depth (0 = unlimited; calibrated: 20 choked HA egress on ll17)
     int l2Count = 3;                   // p_l2_cnt_per_hha
     int pipelines = 2;                 // p_pipelineCnt
     int hardens = 1;                   // p_hardenCnt (informational)
@@ -37,9 +38,15 @@ struct HaConfig {
     int dirSets = 512;                 // p_dirSetCntPerL2
     int dirWays = 10;                  // p_l2CacheDirWayCnt (informational: no snoopers in CHI-lite)
     int tagWays = 10;                  // p_l2CacheTagWayCnt
-    int protocolQueue = 88;            // p_protocol_que_depth
-    int lockTable = 192;               // p_lock_table_capacity
-    int mergeBuffer = 62;              // p_merge_buffer_capacity
+    int protocolQueue = 88;            // p_protocol_que_depth (Q4: 88 slots per pipeline, no cross-pipe borrowing)
+    int lockTable = 192;               // p_lock_table_capacity (Q4: 192 entries per pipeline, 384 total)
+    int lockCapacity = 0;              // p_ha_lock_capacity: effective shared-pool cap (0 = use lockTable)
+    int lockTablePerPipe = 0;          // p_lock_table_per_pipe: direct per-pipeline override (0 = lockTable)
+    int mergeBuffer = 62;              // p_merge_buffer_capacity (shared chain table across pipelines)
+    // Round 28 (Q4): protocol queue, data buffer and lock table are per-pipeline
+    // and do not borrow across pipelines. Set p_ha_shared_pools=1 for the legacy
+    // shared-per-HHA behaviour used by earlier calibration sweeps.
+    bool sharedPools = false;          // p_ha_shared_pools
     double dmcPerPipe = 1.0;           // p_dmc_cnt_per_pipe
     bool txDatLimit = true;            // p_txdat_limit_en
     double txDatLimitBytesPerCycle = 44; // p_txdat_limit_byte_per_cycle (per DAT flit period)
@@ -70,7 +77,10 @@ struct HaConfig {
     bool strictOrderEn = false;        // p_strict_order_en
     bool d2dUseSnpChannel = true;      // p_d2d_use_snp_channel
     bool proxyL2Cache = true;          // p_proxy_l2_cache_en
-    bool dirGlobalSets = true;         // p_dir_global_set_en (global_set 0..dirSets-1 across slices)
+    bool dirGlobalSets = true;         // p_dir_global_set_en (true = 512-set HHA directory; false = legacy 3-slice experiment)
+    // Round 23 experimental TagDir set mapping (0 = Round 22 behavior).
+    int dirSetMode = 0;                // p_dir_set_mode (0..7)
+    int dirSetMsbBit = 37;             // p_dir_set_msb_bit (0..63, used by mode 5)
     // The remote HA drops the CompAck a proxy HA would send back on RespSepData, so by
     // default it is not emitted at all (it would only burn SLLC RSP bandwidth).
     bool d2dRespCompAck = false;       // p_d2d_resp_comp_ack
@@ -83,13 +93,44 @@ struct HaConfig {
     int pipeline2Delay = 0;            // p_pipeline2_delay (spec 12)
     int txLatDirectL2 = 0;             // p_tx_lat_direct_l2 (spec 5)
     int ingressBufDepth = 0;           // p_ingress_buf_depth (spec 31; 0 = unlimited)
-    int missBufCapacity = 0;           // p_miss_buf_capacity (spec 88; 0 = unlimited)
+    int missBufCapacity = 0;           // p_miss_buf_capacity (spec 88) per HHA: split across pipelines
+    int missBufPerPipe = 0;            // p_miss_buf_per_pipe: direct per-pipeline override (0 = derive)
     int datBufSize = 0;                // p_datbuf_size (spec 256; 0 = unlimited)
     // Model knob: besides holding a response in the TX DAT buffer (ESL behaviour), also
     // pause read dispatch while the buffer is full. Off = only the response stage stalls.
     bool txDatDispatchGate = false;     // p_tx_dat_dispatch_gate
 
     std::uint32_t sectorBytes() const { return cachelineBytes / static_cast<std::uint32_t>(sectors); }
+    // Per-pipeline capacities (Round 28, Q4): each pipeline owns the full
+    // configured depth; no cross-pipeline borrowing.
+    int protocolQueuePerPipeCount() const { return std::max(1, protocolQueue); }
+    // Miss-buffer credits one pipeline owns (proxy and home share each pipe's pool).
+    int missBufPerPipeCount() const {
+        if (missBufPerPipe > 0) return missBufPerPipe;
+        if (missBufCapacity <= 0) return 0;
+        return std::max(1, missBufCapacity);
+    }
+    // Line-lock entries one pipeline owns.
+    int lockTablePerPipeCount() const {
+        if (lockTablePerPipe > 0) return lockTablePerPipe;
+        return std::max(1, lockTable);
+    }
+    // Effective pool capacities after Round 20 shared-pool selection. A direct
+    // p_*_per_pipe override keeps that resource split per pipeline so existing
+    // per-pipeline A/B knobs and tests stay meaningful.
+    bool lockPoolsShared() const { return sharedPools && lockTablePerPipe <= 0; }
+    bool missPoolsShared() const { return sharedPools && missBufPerPipe <= 0; }
+    int protocolQueuePoolCount() const {
+        return sharedPools ? std::max(1, protocolQueue) : protocolQueuePerPipeCount();
+    }
+    int lockTablePoolCount() const {
+        if (!lockPoolsShared()) return lockTablePerPipeCount();
+        const int cap = lockCapacity > 0 ? lockCapacity : lockTable;
+        return std::max(1, cap);
+    }
+    int missBufPoolCount() const {
+        return missPoolsShared() ? missBufCapacity : missBufPerPipeCount();
+    }
     std::uint32_t dmcBytesPerCycle() const { return dmcBusBits / 8; }
     // Total DMCs of the HA (pipelines * p_dmc_cnt_per_pipe, at least 1).
     int dmcCount() const;

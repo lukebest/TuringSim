@@ -91,7 +91,7 @@ class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
         int pending = 0;                    // outstanding L2 / DMC accesses
         fabric::Tick ready = 0;             // latest completion of those accesses
         bool holdsMissBuf = false;          // counts against p_miss_buf_capacity
-        bool noAlloc = false;               // source streaming hint: no L2 fill on miss
+        bool released = false;              // pipeline resources already returned (data buffered)
     };
     struct ProxyReq {
         fabric::GlobalPortId remoteHome;
@@ -115,7 +115,6 @@ class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
     ha::ProtocolQueue pq_;
     ha::ProtocolQueue d2dPq_;                     // Class-1 incoming D2D requests (deadlock-free)
     std::vector<ha::LockTable> lock_;
-    std::vector<ha::LockTable> proxyLock_;        // disjoint remote-home lines locked by proxy HA
     std::vector<ha::MergeBuffer> merge_;
     ha::TagDir tags_;
     std::unique_ptr<IL2Buffer> l2_;
@@ -135,6 +134,11 @@ class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
     std::vector<fabric::Tick> rspFree_, datFree_; // TX slots per sub-channel
     // Reads waiting for a free TX DAT buffer entry (p_tx_dat_buffer_depth).
     std::deque<std::uint64_t> txDatWait_;
+    // Data buffer (p_datbuf_size, shared by the pipelines by default): read data that
+    // came back but whose CompData the ring has not accepted yet. Holding it here frees
+    // the miss-buffer entry, the line lock and the pipeline slot, exactly like the ESL
+    // HHA (06_hha_l2buf.md 3.3).
+    std::vector<std::deque<std::uint64_t>> datBuf_;
     bool txDatGated_ = false;   // a pipeline paused read dispatch on a full TX DAT buffer
     std::size_t rspRr_ = 0;
     fabric::Tick reqFree_ = 0, snpFree_ = 0;      // TX slots for D2D proxy REQ/SNP forwarding
@@ -142,14 +146,23 @@ class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
     std::set<fabric::Cycle> wakeups_;             // scheduled pump cycles
     fabric::Cycle lastPump_ = -1;
     int writebacks_ = 0;                          // victim writebacks in flight
-    std::vector<int> missInFlight_;               // per-pipe outstanding local-home read misses (p_miss_buf_capacity)
-    std::vector<int> proxyMissInFlight_;          // per-pipe outstanding proxy D2D read misses
+    std::vector<int> missInFlight_;               // outstanding read misses (shared local/proxy pool)
     std::vector<int> localInFlight_;              // per-pipe reqs_ count for Class-0 rx_/local/proxy
     std::vector<int> d2dInFlight_;                // per-pipe reqs_ count for Class-1 d2dRx_
     std::vector<int> localActive_;                // per-pipe admitted past rx_ into pq_/pipeline
     std::vector<int> d2dActive_;                  // per-pipe admitted past d2dRx_ into d2dPq_/pipeline
 
     bool multiDieD2d() const { return intlv_ && intlv_->memDieNum() > 1; }
+
+    // Shared per-HHA pools use slot 0, split mode uses one slot per pipeline.
+    std::size_t lockIdx(std::size_t pu) const { return cfg_.lockPoolsShared() ? 0 : pu; }
+    std::size_t missIdx(std::size_t pu) const { return cfg_.missPoolsShared() ? 0 : pu; }
+    std::size_t mergeIdx(std::size_t) const { return 0; }
+    std::size_t datBufUsed() const {
+        std::size_t n = 0;
+        for (const auto &q : datBuf_) n += q.size();
+        return n;
+    }
 
     fabric::Cycle cycleOf(fabric::Tick t) const { return (t + period_ - 1) / period_; }
     fabric::Tick edge(fabric::Tick t) const { return cycleOf(t) * period_; }
@@ -180,12 +193,14 @@ class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
     void accessDone(std::uint64_t id, fabric::Tick at, Next next);
     void fillLine(std::uint64_t line, std::uint32_t mask, bool dirty, fabric::Tick when,
                   fabric::GlobalPortId remoteHome = {});
-    void writeBackDmc(std::uint64_t id, fabric::Tick when);
+    void writeBackToHbm(std::uint64_t id);
     void dmcIssue(IDmc::Op op, std::uint64_t addr, std::uint32_t bytes, fabric::Tick when, IDmc::Done done);
     void l2Read(std::uint64_t addr, std::uint32_t bytes, fabric::Tick when, IL2Buffer::Done done);
     void l2Write(std::uint64_t addr, std::uint32_t bytes, fabric::Tick when, IL2Buffer::Done done);
     void readReady(std::uint64_t id);
     void emitReadReady(std::uint64_t id);
+    void releasePipelineResources(std::uint64_t id);
+    void drainDatBuf(bool &again);
     void writeL2(std::uint64_t id);
     void writeDone(std::uint64_t id);
     void finish(std::uint64_t id);

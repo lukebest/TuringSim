@@ -27,7 +27,8 @@ class TagDir {
     // instead of a hash of the line.
     // `globalSets`: global_set = local_set*2 + haPipId in [0, sets) across slices.
     TagDir(int l2Count, int sets, int ways, int sectors, int deintlvWays = 0, int intlvLog = 9,
-           int lineLog = 8, bool globalSets = false, const Interleaver *intlv = nullptr);
+           int lineLog = 8, bool globalSets = false, const Interleaver *intlv = nullptr,
+           int setMode = 0, int setMsbBit = 37, int dmcCount = 1);
 
     // Sectors of `mask` not valid in `line` (all of them if the line is not
     // present). A present line becomes most recently used.
@@ -54,6 +55,9 @@ class TagDir {
     int deintlv_, intlvLog_, lineLog_;
     bool globalSets_ = false;
     const Interleaver *intlv_ = nullptr;
+    int setMode_ = 0;
+    int setMsbBit_ = 37;
+    int dmcCount_ = 1;
     std::uint64_t stamp_ = 0;
     std::vector<Way> w_; // [set][way] or [l2][set][way]
 
