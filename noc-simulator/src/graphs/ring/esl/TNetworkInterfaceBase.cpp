@@ -811,6 +811,16 @@ void TNetworkInterfaceBase::updateSwapState() {
     {
         return ((m_flowCtrlLocMask >> fcLocationCat()) & 1u) != 0;
     }
+    bool TNetworkInterfaceBase::fcStartDelayActive() const
+    {
+        if (m_flowCtrlStartDelay == 0) return false;
+        uint64_t start = 0;
+        if (m_pBelongRing && m_pBelongRing->m_top && m_pBelongRing->m_top->m_fcMixState) {
+            const auto *mix = m_pBelongRing->m_top->m_fcMixState;
+            if (mix->readTimeSet) start = mix->firstReadCycle;
+        }
+        return m_pBelongCS->m_currentTime < start + m_flowCtrlStartDelay;
+    }
     uint32_t TNetworkInterfaceBase::fcEffectiveGateMask() const
     {
         return (fcMixedAdapt() && m_flowCtrlMixedGateMask != 0xFFFFFFFFu)
@@ -858,6 +868,7 @@ void TNetworkInterfaceBase::updateSwapState() {
     bool TNetworkInterfaceBase::fcAllows(uint32_t direction, const NetworkFlit* flit) const
     {
         if (!m_flowCtrlEn || m_flowCtrlSteady || m_l1SwapState || m_l2SwapState) return true;
+        if (fcStartDelayActive()) return true;
         if (m_flowCtrlRwSplit) {
             const uint32_t cls = fcClass(flit);
             if (m_flowCtrlWritePureOnly && cls == 1 && fcReadTrafficSeen()) return true;
@@ -872,6 +883,7 @@ void TNetworkInterfaceBase::updateSwapState() {
     void TNetworkInterfaceBase::fcConsume(uint32_t direction, const NetworkFlit* flit)
     {
         if (!m_flowCtrlEn || m_flowCtrlSteady || m_l1SwapState || m_l2SwapState) return;
+        if (fcStartDelayActive()) return;
         if (m_flowCtrlRwSplit) {
             const uint32_t cls = fcClass(flit);
             if (m_flowCtrlWritePureOnly && cls == 1 && fcReadTrafficSeen()) return;
@@ -1356,6 +1368,7 @@ void TNetworkInterfaceBase::updateSwapState() {
             m_flowCtrlMixedBaseRate = ring_cfg->m_flowCtrlMixedBaseRate;
             m_flowCtrlMixedSlope = ring_cfg->m_flowCtrlMixedSlope;
             m_flowCtrlLocMask = ring_cfg->m_flowCtrlLocMask;
+            m_flowCtrlStartDelay = ring_cfg->m_flowCtrlStartDelay;
             m_flowCtrlHoldCycles = ring_cfg->m_flowCtrlHoldCycles;
         }
 

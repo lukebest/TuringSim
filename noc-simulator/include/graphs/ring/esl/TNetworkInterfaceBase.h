@@ -293,6 +293,7 @@ class TNetworkInterfaceBase {
     double                                      m_flowCtrlMixedBaseRate = -1.0;
     double                                      m_flowCtrlMixedSlope = -1.0;
     uint32_t                                    m_flowCtrlLocMask = 0xF;
+    uint32_t                                    m_flowCtrlStartDelay = 0;
     std::vector<bool>                           m_injectFailAllFlag;
     std::vector<uint64_t>                       m_injectFailCntAllOld;
     std::vector<uint64_t>                       m_injectFailCntAll;
@@ -337,6 +338,7 @@ class TNetworkInterfaceBase {
     bool fcHasMixedOverride() const;
     uint32_t fcLocationCat() const;
     bool fcLocAllowed() const;
+    bool fcStartDelayActive() const;
     uint32_t fcEffectiveGateMask() const;
     double fcEffectiveBaseRate() const;
     double fcEffectiveSlope(uint32_t cls) const;

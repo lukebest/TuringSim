@@ -126,6 +126,7 @@ class TRingConfig {
     double                                  m_flowCtrlMixedBaseRate;
     double                                  m_flowCtrlMixedSlope;
     uint32_t                                m_flowCtrlLocMask;
+    uint32_t                                m_flowCtrlStartDelay;
     std::vector<uint32_t>                   m_flowCtrlMergeLevel;
     // flow ctrl end
     

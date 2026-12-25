@@ -222,6 +222,8 @@ void parseFile(RingParams &p, const std::string &path, bool mustExist) {
             need(2); p.fc.mixedSlope = toDouble(t[1], ctx);
         } else if (key == "flowCtrlLocMask") {
             need(2); p.fc.locMask = static_cast<std::uint32_t>(toInt(t[1], ctx));
+        } else if (key == "flowCtrlStartDelay") {
+            need(2); p.fc.startDelay = static_cast<std::uint32_t>(toInt(t[1], ctx));
         } else if (key == "flowCtrlSteadyEn") {
             need(2); p.fc.steadyEn = toBool(t[1], ctx);
         } else if (key == "flowCtrlRWSplit") {

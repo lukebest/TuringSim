@@ -56,6 +56,7 @@ struct RingFlowCtrlConfig {
     double mixedBaseRate = -1.0;         // flowCtrlMixedBaseRate
     double mixedSlope = -1.0;            // flowCtrlMixedSlope
     std::uint32_t locMask = 0xF;         // flowCtrlLocMask
+    std::uint32_t startDelay = 0;        // flowCtrlStartDelay
 
     int egrCreditRateMax = 128;          // flowCtrlEgrCreditRateMax[_For_ALLCS]
     int egrCreditRateMin = 2;            // flowCtrlEgrCreditRateMin[_For_ALLCS]

@@ -81,6 +81,7 @@ class HomeAgent final : public fabric::TlmEndpoint, public IHaNode {
         fabric::GlobalPortId remoteHome; // valid iff this HA is acting as local Proxy HA for `r`
         std::shared_ptr<endpoints::ReqInfo> reqInfo;
         bool isD2d = false;            // forwarded from remote proxy HA (ReadShared / MakeUnique / WriteBackFull)
+        bool noAlloc = false;          // source streaming hint carried to the home
         bool waitD2dRsp = false;       // proxy write waiting on MakeUnique Comp from remoteHome
         bool waitL2Write = false;      // proxy write waiting on local L2 write completion
         int datSlot = -1;

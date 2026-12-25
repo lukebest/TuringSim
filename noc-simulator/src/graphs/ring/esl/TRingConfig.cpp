@@ -405,6 +405,10 @@ void TRingConfig::readConfigFile(std::string cfgFileName, bool fileMustExist) {
         {
             m_flowCtrlLocMask = stringTool.to<uint32_t>(inputs.at(1));
         }
+        else if(key == "flowCtrlStartDelay")
+        {
+            m_flowCtrlStartDelay = stringTool.to<uint32_t>(inputs.at(1));
+        }
         else if(key == "flowCtrlMergeLevel")
         {
             m_flowCtrlMergeLevel.clear();
@@ -629,6 +633,7 @@ void TRingConfig::reset() {
     m_flowCtrlMixedBaseRate = -1.0;
     m_flowCtrlMixedSlope = -1.0;
     m_flowCtrlLocMask = 0xF;
+    m_flowCtrlStartDelay = 0;
     m_flowCtrlMergeLevel.clear();
     // flow ctrl end
 }
