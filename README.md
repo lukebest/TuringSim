@@ -1,20 +1,20 @@
 <div align="center">
 
-# MoonSim
+# TuringSim
 
-**模块化 C++17 多 Die AI SoC 与 Wafer-Scale Engine 体系结构仿真平台**
+**面向 N/N+1 架构研究的模块化 C++17 多 Die AI SoC 与 Wafer-Scale Engine 仿真平台**
 
 *C++17 · CMake ≥ 3.14 · Multi-Ring NoC · 3DIO · D2D SLLC · COC / HA / L2 / HBM3 · WSE*
 
 **简体中文** · [English](README.en.md)
 
-[框架与模块](#framework) · [混合精度架构](#co-sim) · [Core BIU 接口](#biu) · [演进路线图](#roadmap) · [对齐收敛曲线](#convergence)
+[框架与模块](#framework) · [混合精度架构](#co-sim) · [Core BIU 接口](#biu) · [演进路线图](#roadmap) · [对齐里程碑](#milestones)
 
 </div>
 
 ---
 
-MoonSim 面向多 Die AI SoC（DV2xx 12-top + 2-bottom Multi-Ring NoC、3DIO、D2D SLLC、COC、HA/L2/HBM3）以及 Wafer-Scale Engine（WSE）工作负载与晶圆级互连探索，提供统一、可扩展、支持混合精度协同仿真的基础设施。
+TuringSim 是面向 **N/N+1** 架构研究的仿真平台，覆盖多 Die AI SoC（DV2xx 12-top + 2-bottom Multi-Ring NoC、3DIO、D2D SLLC、COC、HA/L2/HBM3）以及 Wafer-Scale Engine（WSE）工作负载与晶圆级互连探索，提供统一、可扩展、支持混合精度协同仿真的基础设施。
 
 <a id="framework"></a>
 ## 1. 仿真器代码框架与内部模块介绍
@@ -92,7 +92,7 @@ python3 noc-simulator/scripts/run_tests.py
 <a id="co-sim"></a>
 ## 2. 混合精度架构：Cycle-Accurate 与 TLM 模型的灵活对接
 
-MoonSim 在内核与端口层原生支持 **Cycle-Accurate（周期精确）** 与 **TLM（事务级）** 模型在同一仿真中混合运行与自由替换，便于在仿真速度与建模精度之间按需权衡。
+TuringSim 在内核与端口层原生支持 **Cycle-Accurate（周期精确）** 与 **TLM（事务级）** 模型在同一仿真中混合运行与自由替换，便于在仿真速度与建模精度之间按需权衡。
 
 ### 2.1 统一的多时钟域 + 离散事件内核 (`fabric::SimKernel`)
 
@@ -242,21 +242,24 @@ MoonSim 在内核与端口层原生支持 **Cycle-Accurate（周期精确）** �
 
 ---
 
-<a id="convergence"></a>
-## 5. 与内部 ESL 对齐收敛曲线（`align` 分支）
+<a id="milestones"></a>
+## 5. 与内部 ESL 对齐里程碑（`align` 分支）
 
 <p align="center">
-  <img src="docs/alignment_convergence.svg" alt="DV2xx SoC 对齐收敛曲线" width="100%" />
+  <img src="docs/alignment_timeline.svg" alt="TuringSim DV2xx SoC 内部 ESL 对齐里程碑时间线" width="100%" />
 </p>
 
-基于 `align` 分支历史提交（`4e98ff0..70a3765`，2026-12-15 R8 → 2026-12-25 R32，BIU 激励回放 / 不含 Core 流水线与收尾耗时）：
+基于 `align` 分支真实提交日期轴（`b34c155..2fb970d`，2026-12-12 → 2026-12-25，采用事件里程碑展示，非曲线图）：
 
-| 里程碑 | 日期 | `ll17` | `d07` | `af01` | 同步最优最大 `\|Δ%\|` | 备注 |
-| --- | --- | ---: | ---: | ---: | ---: | --- |
-| **R8–R9** | 12-15 | +16.06% | +53.66% → -4.77% | +257.14% | 257.14% | 初始基线，`af01` 超时 |
-| **R12** | 12-16 | +12.61% | -4.64% | +5.72% | 12.61% | 初步收敛至 ~12% |
-| **R26** | 12-23 | +10.36% | -4.90% | -1.02% | 10.36% | COC 直接旁路默认关闭 |
-| **R30** | 12-24 | +7.72% | -4.71% | +7.44% | 7.72% | 定位 SLLC 打包带宽瓶颈 |
-| **R32（封版）** | 12-25 | **-4.33%** | **-4.73%** | **+4.80%** | **4.80%** | 三用例平均 `\|Δ%\| = 4.62%`；`drained=1 / inFlight=0 / leaked=0`（可选 `af01:hbm_q512`: `+2.41%`） |
+| 日期 | 阶段 / 轮次 | 对齐事件里程碑 | 关键结果 |
+| --- | --- | --- | --- |
+| **12-12** | Phase 0–1 | 静态参数审计与首次 `bl00` BIU 回放 | **7/7 模块静态配置 0 差异**；打通规范事件 Schema 与差分审计链路 |
+| **12-14** | Phase 2 · R1–R7 | 无死锁 Proxy HA L2 + 精确 3DIO 选路 | `bl00`（1.02M 请求）`15,789 ns`（~1%），底环回程拥塞 −98.6%，3DIO `92,790/92,790` |
+| **12-15** | Phase 3 · R8–R10 | 切入 `ll17` / `d07` / `af01` 三用例压测并解除阻塞 | 修复 `d07`（`+53.7% → -5.1%`）与 `af01` 超时（`+257% → +4.2%`） |
+| **12-16** | R12 | HHA TX DAT 反压与 miss-buffer credit 调整 | 首次多用例平台期：`ll17 +12.6%`、`d07 -4.6%`、`af01 +5.7%` |
+| **12-18** | R18–R21 | 每 pipeline HA 池拆分与 `txDat=0` 默认化 | `ll17` 从 `+42%` 降至 `+10.2%`，`af01` 降至 `+6.7%` |
+| **12-22** | R22–R24 | 恢复 512-set TagDir hash 与 PG NIXbar 修复 | 消除 COC `lockWaiters` 饥饿，最大偏差维持 `~11.3%` |
+| **12-23..24** | R26–R30 | HA/COC 微架构对齐与定位 SLLC 双 lane 打包瓶颈 | `dozeDirectBypass=false`、proxy 脏回写直达 HBM、`ll17 +24.0% → +7.7%` |
+| **12-25** | **R32（封版）** | SLLC 152b 分段（`mode 3`）+ COC 双子通道均衡 | **`ll17 -4.33%`、`d07 -4.73%`、`af01 +4.80%`**（`drained=1 / inFlight=0 / leaked=0`；可选 `af01:hbm_q512`: `+2.41%`） |
 
-完整对齐表格、冻结配置栈与残差说明见 [docs/calibration/STATUS.md](docs/calibration/STATUS.md) 与 [docs/calibration/MICROARCH_CALIB_MAP_R27.md](docs/calibration/MICROARCH_CALIB_MAP_R27.md)；图表可由 `python3 docs/generate_alignment_convergence.py` 一键复现。
+完整对齐表格、冻结配置栈与残差说明见 [docs/calibration/STATUS.md](docs/calibration/STATUS.md) 与 [docs/calibration/MICROARCH_CALIB_MAP_R27.md](docs/calibration/MICROARCH_CALIB_MAP_R27.md)；时间线图可由 `python3 docs/generate_alignment_timeline.py` 一键复现。
