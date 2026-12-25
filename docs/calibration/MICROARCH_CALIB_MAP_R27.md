@@ -322,3 +322,31 @@ R29 的 P1a 与 P1b 文字仍然存在自检矛盾：按 P1b 给出的 b 高位�
 - **回退 `Coc::ioSubChannel`**：删除 `Coc.h`/`Coc.cpp` 中 `ioSubChannel`，恢复 `NCBWrData` 与 `CompAck` 的 `id % subs`，保留 `ack->addr = d.addr`；将单测替换为 `coc_ncbwr_compack_alternates_subchannel`。
 - **新增 `SLLC` `txPldPackMode = 3` 并设为多 lane 默认**：在 `SllcConfig.h`/`SllcConfig.cpp`/`CoreProtocol.cpp` 开放模式 `3`（`sllcPackMode=0..3`），在 `SllcLink.h`/`SllcLink.cpp` 中按 `segLaneMode = (mode == 3) && (cfg_.laneCnt > 1)` 实现每 lane 独立 769 bit、无残余结转、固定优先级（`REQ/SNP` 交错轮询 -> `RSP` 轮询 -> `152 bit` 分段 `DAT` 连续填装且跨周期续传不重复扣 credit）。1 lane 链路维持原有整包轮询。
 - **R32 内部执行计划**：重编后跑 `ll17 d07 af01` 三个基线（复用 ESL 缓存）外加 1 个干净对照变体 `af01:hbm_q512`（对应 64 个 256 B 命令 / 512 burst，验证 `haHbmAxiStallCycles` 清零后 `af01` 的实际收敛位置）。
+
+## 13. R32 最终验证结果与 Phase 3 SoC 校准封版结论
+
+### 13.1 R32 最终对比表
+
+| 用例 | 场景 | Moon R32 ns | ESL 参考 ns | 有符号偏差 | Drained/InFlight/Leaked | 关键计数对齐与状态 |
+| --- | --- | ---: | ---: | ---: | --- | --- |
+| `ll17` | 满载纯读 | 18,644.9 | 19,488.0 | -4.33%（-843 ns） | `1/0/0` | HBM 读 `1,720,359 vs 1,720,363`（0.0002%），SLLC DAT `1,720,528 vs 1,720,712`（0.01%），`botEjectFailures=152`，`sllcAvgDatCyc=19.76` |
+| `d07` | 满载纯写 | 13,551.6 | 14,224.4 | -4.73%（-673 ns） | `1/0/0` | `haLockFull=78,801`，`botEjectFailures=5,977`，`sllcTxBlocked=0`，`dio3dTxBlocked=0` |
+| `af01` | 读写混流 | 17,607.4 | 16,800.4 | +4.80%（+807 ns） | `1/0/0` | HBM 读 `423,418 vs 423,420`（0.0005%），L2 写 `846,925 vs 846,926`（0.0001%），SLLC DAT `872,825 vs 865,574`（+0.8%），`botEjectFailures=340,807`，`sllcTxBlocked=20,896`，`sllcAvgDatCyc=21.09` |
+| `af01:hbm_q512`（可选 CLI） | 256B 读队列=64 | 17,204.8 | 16,800.4 | +2.41%（+404 ns） | `1/0/0` | 静态 `dv200_12top_hbm.cfg` 保持不变；`haHbmAxiStallCycles`: `772,684 -> 0`，`E2E Max`: `6,256 -> 4,887 ns` |
+
+### 13.2 封版状态
+
+- **Phase 3 SoC 校准（不含 Core）正式封版冻结**：三大代表用例基线总时长全部进入 ±5% 收敛区间，核心流量计数误差在 ±1% 以内，全部用例 `drained=1 / inFlightAtEnd=0 / leakedFlits=0`，且未修改任何静态 `*.cfg` 文件。
+
+### 13.3 冻结的 SoC 默认配置栈
+
+- **SLLC**：`txPldPackMode=3`（多 lane 链路每 lane 独立 769 bit、无残余结转、固定优先级 `REQ/SNP` 交错轮询 -> `RSP` 轮询 -> `152 bit` 分段 `DAT` 连续填装且跨周期续传不重复扣 credit；单 lane 维持整包轮询）。
+- **COC**：下行 `NCBWrData` 与 `CompAck` 按 `id % subs` 双子通道均匀交替，保留 `ack->addr = d.addr`，默认 `dozeDirectBypass=false`。
+- **HA / TagDir**：proxy 脏淘汰写回直达 HBM，主流水不叠加 `5+12`，每 pipeline 独立协议队列 `88` / 锁表 `192` / 缺失缓冲 `88`，数据缓冲 `256`，合并缓冲共享 `62`，TagDir 维持 512 set `mode0`。
+- **Detour**：PG 缺失侧按通道 `keep:detour` 加权轮询（`detour.cfg` 维持不变）。
+
+### 13.4 已知残差说明
+
+- `ll17`（-843 ns）与 `d07`（-673 ns）稳定偏快约 700–800 ns，主要对应 ESL 最后一条请求完成后的 Core/Dispatcher 收尾耗时，并非 SoC 链路偏差。
+- `af01` 若后续需要进一步消除 HBM AXI 排队反压（将 `256B` 读命令队列从 32 条对齐到 64 条 / 512 burst），可直接使用 CLI 覆盖 `hbm.rd_queue_depth=512 hbm.wr_queue_depth=512 hbm.wr_drain_high=384 hbm.wr_drain_low=128`（实测 `17,204.8 ns`，+2.41%）。
+- `af01` 的脏回写比例对读写到达时差较敏感（R32 基线 `13,100` 对 ESL `9,157`），`cocRateLimitStallCycles` 约 `153.9k` 属 `p_rd_txreq_limit=62 B/cyc` 正常工作点，不视为异常。
