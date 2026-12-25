@@ -890,7 +890,7 @@ TEST(coc_protocol_shipped_files) {
               << std::endl;
 }
 
-TEST(coc_ncbwr_compack_uses_daw_ioport_subchannel) {
+TEST(coc_ncbwr_compack_alternates_subchannel) {
     const auto intlv = memsim::makeInterleaver(
         memsim::MemParams::load(std::string(MEMSIM_DATA_DIR) + "/dv200_12top_daw.cfg"), 188);
     std::vector<std::uint64_t> port0Addrs, port1Addrs;
@@ -908,8 +908,7 @@ TEST(coc_ncbwr_compack_uses_daw_ioport_subchannel) {
     CHECK_EQ(port1Addrs.size(), std::size_t(4));
 
     struct CoreResponder : TlmEndpoint {
-        GlobalPortId dst;
-        explicit CoreResponder(std::string n, GlobalPortId d) : TlmEndpoint(std::move(n)), dst(d) {}
+        explicit CoreResponder(std::string n) : TlmEndpoint(std::move(n)) {}
         void send(TxnPtr t, Tick at) { submit(std::move(t), at); }
         const GlobalPortId &id() const { return ports_.at(0)->info().id; }
         void onReceive(TxnPtr t, Tick now) override {
@@ -965,7 +964,7 @@ TEST(coc_ncbwr_compack_uses_daw_ioport_subchannel) {
         }
     }
     CHECK(reqPort != nullptr);
-    auto &core = nodes.add<CoreResponder>("core", mems[0]);
+    auto &core = nodes.add<CoreResponder>("core");
     nodes.bind(core, *reqPort);
     for (auto *m : fab.portsWithRole(Role::Memory))
         nodes.bind(nodes.add<MemRecorder>("mem_" + m->info().name, ncbwrGot, compackGot), *m);
@@ -1015,12 +1014,25 @@ TEST(coc_ncbwr_compack_uses_daw_ioport_subchannel) {
 
     CHECK_EQ(ncbwrGot.size(), std::size_t(8));
     CHECK_EQ(compackGot.size(), std::size_t(8));
+    int wrSub[2] = {0, 0};
+    int wrPort0Sub[2] = {0, 0};
     for (const auto &r : ncbwrGot) {
         CHECK(r.addr != 0);
-        CHECK_EQ(r.subChannel, static_cast<std::uint8_t>(intlv->daw(r.addr, 1).ioPortId % 2));
+        CHECK(r.subChannel < 2);
+        wrSub[r.subChannel]++;
+        if (intlv->daw(r.addr, 1).ioPortId == 0) wrPort0Sub[r.subChannel]++;
     }
+    CHECK_EQ(wrSub[0], 4);
+    CHECK_EQ(wrSub[1], 4);
+    CHECK_EQ(wrPort0Sub[0], 2);
+    CHECK_EQ(wrPort0Sub[1], 2);
+
+    int ackSub[2] = {0, 0};
     for (const auto &r : compackGot) {
         CHECK(r.addr != 0);
-        CHECK_EQ(r.subChannel, static_cast<std::uint8_t>(intlv->daw(r.addr, 1).ioPortId % 2));
+        CHECK(r.subChannel < 2);
+        ackSub[r.subChannel]++;
     }
+    CHECK_EQ(ackSub[0], 4);
+    CHECK_EQ(ackSub[1], 4);
 }

@@ -67,8 +67,8 @@ CoreWorkloadSpec CoreWorkloadSpec::parse(const std::string &text) {
     }
     if (s.kv.count("sllcPackMode")) {
         const std::string pm = s.str("sllcPackMode", "");
-        if (pm != "0" && pm != "1" && pm != "2")
-            throw std::runtime_error("CoreProtocol: sllcPackMode must be 0, 1 or 2");
+        if (pm != "0" && pm != "1" && pm != "2" && pm != "3")
+            throw std::runtime_error("CoreProtocol: sllcPackMode must be 0, 1, 2 or 3");
     }
     const std::string dfw = s.str("dfw", "off");
     if (dfw != "on" && dfw != "off") throw std::runtime_error("CoreProtocol: dfw must be on or off");

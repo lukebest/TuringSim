@@ -66,6 +66,10 @@ class SllcLink::Port : public fabric::LinkPort {
     std::size_t rrStream = 0;
     std::size_t rrCtrl = 0;
     std::size_t rrDat = 0;
+    std::size_t rrReqSnp = 0;
+    std::size_t rrRsp = 0;
+    std::array<int, kMaxSub> datBitsRem{};
+    std::array<int, kMaxSub> datReserved{};
     int pldCarry = 0;
 };
 
@@ -74,6 +78,9 @@ SllcLink::SllcLink(std::string name, const SllcConfig &cfg) : name_(std::move(na
     ports_[0] = std::make_unique<Port>(*this, 0);
     ports_[1] = std::make_unique<Port>(*this, 1);
     const int datIdx = fabric::idx(Channel::DAT);
+    const int reqIdx = fabric::idx(Channel::REQ);
+    const int rspIdx = fabric::idx(Channel::RSP);
+    const int snpIdx = fabric::idx(Channel::SNP);
     for (int c = 0; c < kChannelCount; c++) {
         for (int sub = 0; sub < cfg_.subChannels[c]; sub++) {
             streams_.push_back({c, sub});
@@ -83,6 +90,12 @@ SllcLink::SllcLink(std::string name, const SllcConfig &cfg) : name_(std::move(na
                 ctrlStreams_.push_back({c, sub});
         }
     }
+    const int reqSnpMax = std::max(cfg_.subChannels[reqIdx], cfg_.subChannels[snpIdx]);
+    for (int sub = 0; sub < reqSnpMax; sub++) {
+        if (sub < cfg_.subChannels[reqIdx]) reqSnpStreams_.push_back({reqIdx, sub});
+        if (sub < cfg_.subChannels[snpIdx]) reqSnpStreams_.push_back({snpIdx, sub});
+    }
+    for (int sub = 0; sub < cfg_.subChannels[rspIdx]; sub++) rspStreams_.push_back({rspIdx, sub});
 }
 
 SllcLink::~SllcLink() = default;
@@ -204,11 +217,128 @@ void SllcLink::rx2pipe() {
     const int datBits = cfg_.flitBits[datIdx];
     const bool twoDatFits =
         (cycBudget >= 2 * datBits) && (cfg_.maxFlitsPerCycle[datIdx] == 0 || cfg_.maxFlitsPerCycle[datIdx] >= 2);
+    constexpr int kDatSegBits = 152;
     const int mode = cfg_.txPldPackMode;
+    const bool segLaneMode = (mode == 3) && (cfg_.laneCnt > 1);
     const bool streamMode = (mode == 2) && (cfg_.laneCnt > 1);
     for (int srcIdx = 0; srcIdx < 2; srcIdx++) {
         Port &in = *ports_[srcIdx];
         Port &out = *ports_[srcIdx ^ 1];
+        if (segLaneMode) {
+            in.pldCarry = 0;
+            std::array<int, kChannelCount> packed{};
+            auto tryPackWhole = [&](const Stream &st, int &laneBudget, bool &lanePackedAny, bool &lanePackedDat) -> bool {
+                const int c = st.ch;
+                const int sub = st.sub;
+                Fifo &rq = in.rx[c][sub];
+                if (rq.empty()) return false;
+                if (cfg_.maxFlitsPerCycle[c] > 0 && packed[c] >= cfg_.maxFlitsPerCycle[c]) return false;
+                if (!cfg_.txPldDatMixEnable && lanePackedDat) return false;
+                const int bits = cfg_.flitBits[c];
+                if (bits > laneBudget) return false;
+                Fifo &pq = out.pipe[c][sub];
+                if (static_cast<int>(pq.size() + out.tx[c][sub].size()) >= cfg_.remoteCredit[c]) return false;
+
+                Entry e = std::move(rq.front());
+                rq.pop_front();
+                e.ready = cycle_ + lat;
+                pq.push_back(std::move(e));
+                stats_[out.index][c].pipePeak = std::max(stats_[out.index][c].pipePeak, static_cast<int>(pq.size()));
+                stats_[srcIdx][c].pldBitsUsed += static_cast<std::uint64_t>(bits);
+                in.returning[c][sub]++;
+                pendingCredits_++;
+                laneBudget -= bits;
+                packed[c]++;
+                lanePackedAny = true;
+                return true;
+            };
+
+            for (int lane = 0; lane < cfg_.laneCnt; lane++) {
+                int laneBudget = cfg_.txPldBits;
+                bool lanePackedAny = false;
+                bool lanePackedDat = false;
+
+                // Priority 2: REQ + SNP interleaved RR (at most 1 per lane).
+                if (!reqSnpStreams_.empty()) {
+                    const std::size_t n = reqSnpStreams_.size();
+                    for (std::size_t k = 0; k < n; k++) {
+                        const std::size_t si = (in.rrReqSnp + k) % n;
+                        if (tryPackWhole(reqSnpStreams_[si], laneBudget, lanePackedAny, lanePackedDat)) {
+                            in.rrReqSnp = (si + 1) % n;
+                            break;
+                        }
+                    }
+                }
+
+                // Priority 3: RSP subchannel RR (at most 1 per lane).
+                if (!rspStreams_.empty()) {
+                    const std::size_t n = rspStreams_.size();
+                    for (std::size_t k = 0; k < n; k++) {
+                        const std::size_t si = (in.rrRsp + k) % n;
+                        if (tryPackWhole(rspStreams_[si], laneBudget, lanePackedAny, lanePackedDat)) {
+                            in.rrRsp = (si + 1) % n;
+                            break;
+                        }
+                    }
+                }
+
+                // Priority 4: DAT 152-bit segmented packing (continuous fill without break).
+                if (!datStreams_.empty() && (cfg_.txPldDatMixEnable || !lanePackedAny)) {
+                    const std::size_t n = datStreams_.size();
+                    while (laneBudget > 0) {
+                        bool progressed = false;
+                        for (std::size_t k = 0; k < n; k++) {
+                            const std::size_t si = (in.rrDat + k) % n;
+                            const int sub = datStreams_[si].sub;
+                            if (in.datBitsRem[sub] == 0) {
+                                if (in.rx[datIdx][sub].empty()) continue;
+                                if (cfg_.maxFlitsPerCycle[datIdx] > 0 &&
+                                    packed[datIdx] >= cfg_.maxFlitsPerCycle[datIdx])
+                                    continue;
+                                Fifo &pq = out.pipe[datIdx][sub];
+                                if (static_cast<int>(pq.size() + out.tx[datIdx][sub].size()) + in.datReserved[sub] >=
+                                    cfg_.remoteCredit[datIdx])
+                                    continue;
+                                if (laneBudget < std::min(kDatSegBits, datBits)) continue;
+                                in.datBitsRem[sub] = datBits;
+                                in.datReserved[sub] = 1;
+                                packed[datIdx]++;
+                            }
+                            if (in.datBitsRem[sub] > 0 &&
+                                laneBudget >= std::min(kDatSegBits, in.datBitsRem[sub])) {
+                                while (in.datBitsRem[sub] > 0 &&
+                                       laneBudget >= std::min(kDatSegBits, in.datBitsRem[sub])) {
+                                    const int take = std::min(kDatSegBits, in.datBitsRem[sub]);
+                                    laneBudget -= take;
+                                    in.datBitsRem[sub] -= take;
+                                    stats_[srcIdx][datIdx].pldBitsUsed += static_cast<std::uint64_t>(take);
+                                    lanePackedAny = true;
+                                    lanePackedDat = true;
+                                }
+                                if (in.datBitsRem[sub] == 0) {
+                                    Fifo &rq = in.rx[datIdx][sub];
+                                    Fifo &pq = out.pipe[datIdx][sub];
+                                    Entry e = std::move(rq.front());
+                                    rq.pop_front();
+                                    in.datReserved[sub] = 0;
+                                    e.ready = cycle_ + lat;
+                                    pq.push_back(std::move(e));
+                                    stats_[out.index][datIdx].pipePeak =
+                                        std::max(stats_[out.index][datIdx].pipePeak, static_cast<int>(pq.size()));
+                                    in.returning[datIdx][sub]++;
+                                    pendingCredits_++;
+                                }
+                                in.rrDat = (si + 1) % n;
+                                progressed = true;
+                                break;
+                            }
+                        }
+                        if (!progressed) break;
+                    }
+                }
+            }
+            continue;
+        }
         int budget = streamMode ? (in.pldCarry + cycBudget) : cycBudget;
         std::array<int, kChannelCount> packed{};
         bool packedAny = false;

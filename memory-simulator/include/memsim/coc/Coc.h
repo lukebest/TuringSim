@@ -98,7 +98,6 @@ class Coc final : public fabric::TlmEndpoint, public ICocNode, private ICoalesce
     fabric::Tick respond(const CocReq &m, endpoints::Opcode op, fabric::Tick base, std::uint8_t cbusy,
                          std::uint8_t dfwLevel = 0, std::uint8_t dfwSrc = 0);
     std::size_t bestRingPort(const fabric::GlobalPortId &dst) const;
-    std::uint8_t ioSubChannel(std::uint64_t addr, std::uint64_t fallbackId, int subCount) const;
     bool isRingPort(const fabric::GlobalPortId &id) const;
     fabric::Tick edge(fabric::Tick t) const { return (t + period_ - 1) / period_ * period_; }
     fabric::Tick lat(int cycles) const { return cycles * period_; }

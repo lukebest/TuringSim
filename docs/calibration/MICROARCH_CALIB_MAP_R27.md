@@ -296,3 +296,29 @@ R29 的 P1a 与 P1b 文字仍然存在自检矛盾：按 P1b 给出的 b 高位�
 - **SLLC 默认升级（多 lane 门控）**：`SllcConfig::txPldPackMode` 默认值从 `1` 升为 `2`；`SllcLink::rx2pipe()` 以 `streamMode = (mode == 2) && (cfg_.laneCnt > 1)` 同时门控初始 `budget` 与跨周期结转分支，保证 1 lane 链路维持严格整包行为。
 - **COC 下行子通道对齐**：在 `Coc` 中新增私有辅助方法 `ioSubChannel(addr, fallbackId, subCount)`，应用于 `NCBWrData` 与 `CompAck`，并为 `CompAck` 设置 `ack->addr = d.addr`；新增单测 `coc_ncbwr_compack_uses_daw_ioport_subchannel`。
 - **R31 内部执行计划**：重编后跑 `ll17 d07 af01` 三个基线（复用 ESL 缓存），外加 1 个纯 Moon 快速对照变体 `af01:hbm_q512`（`hbm.rd_queue_depth=512 hbm.wr_queue_depth=512 hbm.wr_drain_high=384 hbm.wr_drain_low=128`），验证 HBM AXI 排队反压是否是 `af01` 剩余偏差的主要来源。
+
+## 12. R31 复盘、R31-1/R31-2 真值确认与 R32 校准（回退 COC 子通道 + SLLC 152b 分段默认）
+
+### 12.1 R31 实测结果与 `af01` 退化根因
+
+| Case | R30 Moon ns | R31 Moon ns | ESL ns | R31 偏差 | 关键观察 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| `ll17` | 20,993.2 (mode 1) / 18,680.0 (mode 2) | 18,675.2 | 19,488.0 | -4.17% | mode 2 默认后与 R30 `sllc_stream` 一致，`botEjectFailures=121`，`sllcTxBlocked=0` |
+| `d07` | 13,554.4 | 13,672.8 | 14,224.4 | -3.88% | `haLockFull`: `79,093 -> 177,585`（2.25x），`botEjectFailures`: `6,002 -> 12,290`（2.05x） |
+| `af01` | 18,050.0 (mode 1) / 17,802.4 (mode 2) | 27,140.8 | 16,800.4 | +61.55% | `botEjectFailures`: `501,662 -> 2,339,201`，`die7_EjectFailures`: `110,767 -> 1,275,697`（11.5x），`dio3dTxBlocked`: `284k -> 1.28M`，`sllcTxBlocked`: `65k -> 159k`，`haLockFull`: `1.34M -> 3.99M` |
+| `af01:hbm_q512` | — | 25,500.0 | 16,800.4 | +51.78% | `haHbmAxiStallCycles`: `768,994 -> 0`（清零），`simulatedNs` 降低 `1,640.8 ns`，`haHbmRdQueuePeak=477` |
+
+- `af01` 退化与 `d07` `haLockFull` 翻倍根因：R31 把 `Coc` 下行 `NCBWrData`/`CompAck` 的 `subChannel` 从 `id % subs` 改为 `daw(addr, routeDie).ioPortId % subs`。在 12top 非 xbar 配置下，`manyring.csv` 的底环 `sub 0/1` 对应偶数/奇数独立环（如 `R12/R13`、`R0/R1`），且每个 top die 的 `ioPortId` 按 HA partition 上下半区固定（如 Group A partition `0..7` 恒为 `ioPortId=1`，partition `8..15` 恒为 `ioPortId=0`）。因此同一组目标 HA 的所有下行写数据与 `CompAck` 全被钉死到单条子通道（`sub 0` 或 `sub 1`），另一半子通道带宽闲置，引发 `die0`/`die7` 环网严重拥塞并反压至 `s6a` / `s5`。
+- 此外，`cocRateLimitStallCycles` 在 R30 与 R31 均为约 `153.5k`（并非由 0 跳升），证实退化源于子通道失衡而非限流器。
+- 决定：回退 `Coc::ioSubChannel`，恢复 `NCBWrData` 与 `CompAck` 的 `id % subs` 双子通道均匀轮换，仅保留 `ack->addr = d.addr`。
+
+### 12.2 R31-1 / R31-2 真值确认（来自真实的 `MICROARCH_CLARIFY_R31.md`）
+
+- **R31-1（`SLLC txPLD` 打包与仲裁）**：每个 PHY 周期、每个方向、每个 lane 独立构建 769 bit SIO flit，不跨周期结转残余 bit。固定优先级为：1) `HSCB`（模型无流量，不建模）；2) `REQ` 与 `SNP` 子通道交错轮询（`REQ0, SNP0, ...`，每拍每 lane 至多 1 个）；3) `RSP` 子通道轮询（每拍每 lane 至多 1 个）；4) `DAT` 按 152 bit 分段连续填装至预算耗尽（同一 DAT 报文允许跨 PHY 周期续传且非首段不再消耗新 credit）。
+- **R31-2（PG 缺失侧 `V-ring detour`）**：绕行判定落在目标 D2D SLLC 所在 PG 缺失侧 V-ring，采用按通道配置的 `keep:detour` 加权轮询（`HA->HA` 为 `4:1`，`HA->Top` 为 `3:2`，`3DIO->HA` 为 `3:2` 或 `2:1`）。当前 `Bridge.cpp` 与静态 `detour.cfg`（`22 / 44 / 44,10`）已与之对齐，无需改动。
+
+### 12.3 R32 代码改动与内部验证计划
+
+- **回退 `Coc::ioSubChannel`**：删除 `Coc.h`/`Coc.cpp` 中 `ioSubChannel`，恢复 `NCBWrData` 与 `CompAck` 的 `id % subs`，保留 `ack->addr = d.addr`；将单测替换为 `coc_ncbwr_compack_alternates_subchannel`。
+- **新增 `SLLC` `txPldPackMode = 3` 并设为多 lane 默认**：在 `SllcConfig.h`/`SllcConfig.cpp`/`CoreProtocol.cpp` 开放模式 `3`（`sllcPackMode=0..3`），在 `SllcLink.h`/`SllcLink.cpp` 中按 `segLaneMode = (mode == 3) && (cfg_.laneCnt > 1)` 实现每 lane 独立 769 bit、无残余结转、固定优先级（`REQ/SNP` 交错轮询 -> `RSP` 轮询 -> `152 bit` 分段 `DAT` 连续填装且跨周期续传不重复扣 credit）。1 lane 链路维持原有整包轮询。
+- **R32 内部执行计划**：重编后跑 `ll17 d07 af01` 三个基线（复用 ESL 缓存）外加 1 个干净对照变体 `af01:hbm_q512`（对应 64 个 256 B 命令 / 512 burst，验证 `haHbmAxiStallCycles` 清零后 `af01` 的实际收敛位置）。
