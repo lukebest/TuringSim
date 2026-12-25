@@ -40,6 +40,7 @@ class LockTable {
     Lookup lookup(const CocReq &r) const;
     bool full() const { return size() >= cap_ * static_cast<int>(pipeCount_.size()); }
     bool full(int lane) const { return pipeCount_[static_cast<std::size_t>(lane)] >= cap_; }
+    int freeSlots(int lane) const { return std::max(0, cap_ - pipeCount_[static_cast<std::size_t>(lane)]); }
     int totalFreeSlots() const { return std::max(0, cap_ * static_cast<int>(pipeCount_.size()) - size()); }
     int size() const { return static_cast<int>(entries_.size()); }
     LockEntry &insert(const DownReqPtr &d, int lane = 0);

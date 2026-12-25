@@ -46,6 +46,9 @@ class Bridge : public fabric::NocPort {
     LinkGateway *gateway() const { return gateway_; }
     void setXbarGateways(std::vector<LinkGateway *> gws) { xbarGateways_ = std::move(gws); }
     const std::vector<LinkGateway *> &xbarGateways() const { return xbarGateways_; }
+    bool hasToLink(int ch, int sub) const;
+    const fabric::Transaction *peekToLink(int ch, int sub) const;
+    fabric::TxnPtr popToLink(int ch, int sub);
     bool canAcceptForward(fabric::Channel ch, int sub) const;
     void acceptForward(fabric::TxnPtr txn);
 
@@ -91,7 +94,6 @@ class Bridge : public fabric::NocPort {
     std::array<std::deque<fabric::TxnPtr>, fabric::kChannelCount> toLink_;
     LinkGateway *gateway_ = nullptr;
     std::vector<LinkGateway *> xbarGateways_;
-    std::array<std::array<int, kMaxSub>, fabric::kChannelCount> xbarRr_{};
     fabric::NocPort::FlitInjectHook flitInjectHook_;
 
     // Device port pacing (setDevicePort); portMhz_ == 0 means the die clock.

@@ -427,6 +427,58 @@ TEST(coc_buffer_lock_table_full) {
     CHECK(!n.host.issues[2].first->bypass);
 }
 
+TEST(coc_buffer_lock_waiters_no_starvation) {
+    CHECK(!CocConfig{}.dozeDirectBypass);
+    CHECK(!CocConfig::from(MemParams::parse("p_doze_direct_bypass=0")).dozeDirectBypass);
+    CHECK(CocConfig::from(MemParams::parse("p_doze_direct_bypass=1")).dozeDirectBypass);
+
+    CocConfig c;
+    c.lockTable = 2;
+    c.scheduleBuffer = 4;
+    c.bypassFifo = 2;
+    c.dozeBypass = true;
+    c.dozeDirectBypass = true;
+    c.rdReqLimit = false;
+    c.pipeLanes = 1;
+    Bench b(c);
+
+    // Fill the lock table with 2 unretired requests.
+    b.pushAt(0, CocKind::Read, 0x10000, 256);
+    b.pushAt(0, CocKind::Read, 0x11000, 256);
+    b.run(10);
+    CHECK_EQ(b.host.issues.size(), std::size_t(2));
+
+    // Close host issue and fill bypassFifo=2 first (pipeLanes=1, rxReqLat=1, kStages=4 -> full at cycle 16).
+    b.host.open = false;
+    b.pushAt(10, CocKind::Read, 0x12000, 256);
+    b.pushAt(10, CocKind::Read, 0x13000, 256);
+    b.run(16);
+    const std::uint64_t parkedAddrs[] = {0x14000, 0x15000, 0x16000, 0x17000};
+    for (std::uint64_t addr : parkedAddrs) b.pushAt(16, CocKind::Read, addr, 256);
+    b.run(25);
+    CHECK_EQ(b.ctr.lockFullCancels, 4);
+
+    // Re-open host at cycle 25 and stream 100 new requests starting at cycle 27 (after bypass drains 1 slot)
+    // while keeping the lock entries unretired.
+    b.k.scheduleAt(25 * b.P, [&] { b.host.open = true; });
+    for (int i = 0; i < 100; ++i) b.pushAt(27 + i, CocKind::Read, 0x20000ULL + 0x1000ULL * i, 256);
+    b.run(250);
+
+    CHECK_EQ(b.host.issues.size(), std::size_t(108));
+    for (std::uint64_t addr : parkedAddrs) {
+        bool found = false;
+        for (const auto &is : b.host.issues) {
+            if (is.first->addr == addr) {
+                found = true;
+                CHECK(b.cycleOf(is.second) <= 45);
+                break;
+            }
+        }
+        CHECK(found);
+    }
+    CHECK(b.ctr.reschedules <= 8);
+}
+
 TEST(coc_buffer_per_pipe_lock_table) {
     CocConfig c;
     c.lockTable = 2; // 2 entries per local pipe x 4 pipes = 8 total
@@ -836,4 +888,151 @@ TEST(coc_protocol_shipped_files) {
     std::cout << "   gemm_small on 20 cores with COC: " << r.stats.get("simulatedNs") << " ns, "
               << r.stats.get("cocReadsIn") << " core reads -> " << r.stats.get("cocReadsOut") << " HA reads"
               << std::endl;
+}
+
+TEST(coc_ncbwr_compack_alternates_subchannel) {
+    const auto intlv = memsim::makeInterleaver(
+        memsim::MemParams::load(std::string(MEMSIM_DATA_DIR) + "/dv200_12top_daw.cfg"), 188);
+    std::vector<std::uint64_t> port0Addrs, port1Addrs;
+    for (std::uint64_t i = 0; i < 65536 && (port0Addrs.size() < 4 || port1Addrs.size() < 4); ++i) {
+        const std::uint64_t a = 0x90C0000000ULL + i * 512ULL;
+        try {
+            const memsim::DawResult d = intlv->daw(a, 1);
+            if (d.cobSuperPipeId != 0) continue;
+            if (d.ioPortId == 0 && port0Addrs.size() < 4) port0Addrs.push_back(a);
+            else if (d.ioPortId == 1 && port1Addrs.size() < 4) port1Addrs.push_back(a);
+        } catch (const std::out_of_range &) {
+        }
+    }
+    CHECK_EQ(port0Addrs.size(), std::size_t(4));
+    CHECK_EQ(port1Addrs.size(), std::size_t(4));
+
+    struct CoreResponder : TlmEndpoint {
+        explicit CoreResponder(std::string n) : TlmEndpoint(std::move(n)) {}
+        void send(TxnPtr t, Tick at) { submit(std::move(t), at); }
+        const GlobalPortId &id() const { return ports_.at(0)->info().id; }
+        void onReceive(TxnPtr t, Tick now) override {
+            if (t->opcode == endpoints::DBIDResp || t->opcode == endpoints::CompDBIDResp) {
+                auto wd = endpoints::makeTxn(Channel::DAT, endpoints::NCBWrData, id(), t->src, t->tag, 256);
+                submit(std::move(wd), now);
+            }
+        }
+        bool busy() const override { return pendingSends() > 0; }
+    };
+
+    struct Record {
+        std::uint64_t addr;
+        std::uint8_t subChannel;
+    };
+    std::vector<Record> ncbwrGot, compackGot;
+
+    struct MemRecorder : TlmEndpoint {
+        std::vector<Record> &ncbwr;
+        std::vector<Record> &compack;
+        MemRecorder(std::string n, std::vector<Record> &w, std::vector<Record> &a)
+            : TlmEndpoint(std::move(n)), ncbwr(w), compack(a) {}
+        void onReceive(TxnPtr t, Tick now) override {
+            auto info = std::static_pointer_cast<endpoints::ReqInfo>(t->payload);
+            switch (t->opcode) {
+            case endpoints::WriteNoSnpFull:
+            case endpoints::WriteNoSnp:
+                submit(endpoints::makeTxn(Channel::RSP, endpoints::CompDBIDResp, t->dst, t->src, t->tag, 0), now);
+                break;
+            case endpoints::ReadNoSnp:
+                submit(endpoints::makeTxn(Channel::DAT, endpoints::CompData, t->dst, t->src, t->tag,
+                                          info ? info->size : 256),
+                       now);
+                break;
+            case endpoints::NCBWrData: ncbwr.push_back({t->addr, t->subChannel}); break;
+            case endpoints::CompAck: compack.push_back({t->addr, t->subChannel}); break;
+            default: break;
+            }
+        }
+        bool busy() const override { return pendingSends() > 0; }
+    };
+
+    ring::MultiRingFabric fab(dv200(), ring::Mechanisms::none());
+    SimKernel k;
+    fab.elaborate(k);
+    endpoints::NodeSet nodes(fab);
+    const auto mems = memoryIds(fab);
+    NocPort *reqPort = nullptr;
+    for (auto *p : fab.portsWithRole(Role::Requester)) {
+        if (p->info().id.die == 1) {
+            reqPort = p;
+            break;
+        }
+    }
+    CHECK(reqPort != nullptr);
+    auto &core = nodes.add<CoreResponder>("core");
+    nodes.bind(core, *reqPort);
+    for (auto *m : fab.portsWithRole(Role::Memory))
+        nodes.bind(nodes.add<MemRecorder>("mem_" + m->info().name, ncbwrGot, compackGot), *m);
+
+    const MemParams cocParams = MemParams::parse("p_strict_order_en=true p_top_use_snp_channel_for_req=true");
+    std::uint32_t cocIdx = 0;
+    for (const ring::LinkDef &l : fab.topology().links) {
+        if (!l.ioPort || l.die[l.topSide] != 1) continue;
+        auto &e = nodes.adopt(memsim::createCocNode(cocParams, cocIdx++, nullptr, intlv, 1));
+        for (std::uint32_t port : l.ports[l.topSide]) nodes.bind(e, *fab.port(GlobalPortId{1, port}));
+        nodes.bind(e, *fab.port(GlobalPortId{1, *l.ioPort}));
+    }
+    nodes.finalize(k);
+
+    std::uint64_t tag = 1;
+    auto sendWrite = [&](std::uint64_t addr, Tick at) {
+        auto info = std::make_shared<endpoints::ReqInfo>();
+        info->requestId = tag;
+        info->size = 256;
+        info->kind = endpoints::ReqKind::Write;
+        info->addr = addr;
+        core.send(endpoints::makeTxn(Channel::REQ, endpoints::WriteNoSnpFull, core.id(), mems[0], tag++, 0, info), at);
+    };
+    Tick at = 0;
+    for (std::uint64_t a : port0Addrs) {
+        sendWrite(a, at);
+        at += nsToTicks(10);
+    }
+    for (std::uint64_t a : port1Addrs) {
+        sendWrite(a, at);
+        at += nsToTicks(10);
+    }
+    for (std::uint64_t a : port0Addrs) {
+        core.send(readReq(core.id(), mems[0], tag++, a, 256), at);
+        at += nsToTicks(10);
+    }
+    for (std::uint64_t a : port1Addrs) {
+        core.send(readReq(core.id(), mems[0], tag++, a, 256), at);
+        at += nsToTicks(10);
+    }
+
+    int steps = 0;
+    k.runUntil([&] {
+        return ++steps % 64 == 0 && ncbwrGot.size() == 8 && compackGot.size() == 8 && !nodes.busy() &&
+               fab.quiescent();
+    }, nsToTicks(20000));
+
+    CHECK_EQ(ncbwrGot.size(), std::size_t(8));
+    CHECK_EQ(compackGot.size(), std::size_t(8));
+    int wrSub[2] = {0, 0};
+    int wrPort0Sub[2] = {0, 0};
+    for (const auto &r : ncbwrGot) {
+        CHECK(r.addr != 0);
+        CHECK(r.subChannel < 2);
+        wrSub[r.subChannel]++;
+        if (intlv->daw(r.addr, 1).ioPortId == 0) wrPort0Sub[r.subChannel]++;
+    }
+    CHECK_EQ(wrSub[0], 4);
+    CHECK_EQ(wrSub[1], 4);
+    CHECK_EQ(wrPort0Sub[0], 2);
+    CHECK_EQ(wrPort0Sub[1], 2);
+
+    int ackSub[2] = {0, 0};
+    for (const auto &r : compackGot) {
+        CHECK(r.addr != 0);
+        CHECK(r.subChannel < 2);
+        ackSub[r.subChannel]++;
+    }
+    CHECK_EQ(ackSub[0], 4);
+    CHECK_EQ(ackSub[1], 4);
 }

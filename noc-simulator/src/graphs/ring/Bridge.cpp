@@ -97,6 +97,28 @@ double Bridge::costTo(const fabric::GlobalPortId &dst, Channel ch) const {
     return c;
 }
 
+bool Bridge::hasToLink(int ch, int sub) const { return peekToLink(ch, sub) != nullptr; }
+
+const fabric::Transaction *Bridge::peekToLink(int ch, int sub) const {
+    for (const TxnPtr &t : toLink_[ch]) {
+        if (std::clamp(static_cast<int>(t->subChannel), 0, kMaxSub - 1) == sub) return t.get();
+    }
+    return nullptr;
+}
+
+fabric::TxnPtr Bridge::popToLink(int ch, int sub) {
+    auto &tq = toLink_[ch];
+    for (auto it = tq.begin(); it != tq.end(); ++it) {
+        if (std::clamp(static_cast<int>((*it)->subChannel), 0, kMaxSub - 1) != sub) continue;
+        TxnPtr out = std::move(*it);
+        tq.erase(it);
+        out->dieCrossings++;
+        txnsForwarded++;
+        return out;
+    }
+    return nullptr;
+}
+
 bool Bridge::canAcceptForward(Channel ch, int sub) const {
     return fwdIn_[fabric::idx(ch)][sub].size() < kFwdDepth;
 }
@@ -425,43 +447,27 @@ void Bridge::drain(std::int64_t cycle) {
             if (sink_) sink_->deliver(std::move(out), now);
         }
 
-        bool subBlocked[kMaxSub] = {};
-        for (auto it = tq.begin(); it != tq.end();) {
-            TxnPtr &t = *it;
-            ASSERT(gateway_, "transaction for die " << t->dst.die << " reached port " << info_.name
-                                                   << " which is not a die gateway");
-            const int sub = std::clamp(static_cast<int>(t->subChannel), 0, kMaxSub - 1);
-            if (subBlocked[sub]) {
-                ++it;
-                continue;
-            }
-            LinkGateway *targetGw = gateway_;
-            if (xbarGateways_.size() > 1) {
-                targetGw = nullptr;
-                const std::size_t n = xbarGateways_.size();
-                const std::size_t start = static_cast<std::size_t>(xbarRr_[ch][sub]) % n;
-                for (std::size_t k = 0; k < n; k++) {
-                    LinkGateway *cand = xbarGateways_[(start + k) % n];
-                    if (cand->canTake(*t)) {
-                        targetGw = cand;
-                        xbarRr_[ch][sub] = static_cast<int>((start + k + 1) % n);
-                        break;
-                    }
+        if (xbarGateways_.empty()) {
+            bool subBlocked[kMaxSub] = {};
+            for (auto it = tq.begin(); it != tq.end();) {
+                TxnPtr &t = *it;
+                ASSERT(gateway_, "transaction for die " << t->dst.die << " reached port " << info_.name
+                                                       << " which is not a die gateway");
+                const int sub = std::clamp(static_cast<int>(t->subChannel), 0, kMaxSub - 1);
+                if (subBlocked[sub]) {
+                    ++it;
+                    continue;
                 }
-                if (!targetGw) {
+                if (!gateway_->canTake(*t)) {
                     subBlocked[sub] = true;
                     ++it;
                     continue;
                 }
-            } else if (!gateway_->canTake(*t)) {
-                subBlocked[sub] = true;
-                ++it;
-                continue;
+                t->dieCrossings++;
+                gateway_->take(std::move(t));
+                it = tq.erase(it);
+                txnsForwarded++;
             }
-            t->dieCrossings++;
-            targetGw->take(std::move(t));
-            it = tq.erase(it);
-            txnsForwarded++;
         }
     }
 }

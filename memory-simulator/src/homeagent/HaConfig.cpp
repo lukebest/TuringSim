@@ -54,6 +54,8 @@ const std::set<std::string> kKeys = {
     "p_d2d_use_snp_channel",
     "p_proxy_l2_cache_en",
     "p_dir_global_set_en",
+    "p_dir_set_mode",
+    "p_dir_set_msb_bit",
     "p_d2d_resp_comp_ack",
     "p_req_lat_ring_to_rxReqBuf",
     "p_dat_lat_ring_to_rxDatBuf",
@@ -188,6 +190,10 @@ HaConfig HaConfig::from(const MemParams &p) {
     c.d2dUseSnpChannel = p.flag("p_d2d_use_snp_channel", c.d2dUseSnpChannel);
     c.proxyL2Cache = p.flag("p_proxy_l2_cache_en", c.proxyL2Cache);
     c.dirGlobalSets = p.flag("p_dir_global_set_en", c.dirGlobalSets);
+    c.dirSetMode = nonNegativeInt(p, "p_dir_set_mode", c.dirSetMode);
+    if (c.dirSetMode > 7) throw std::runtime_error("ha param 'p_dir_set_mode' must be in 0..7");
+    c.dirSetMsbBit = nonNegativeInt(p, "p_dir_set_msb_bit", c.dirSetMsbBit);
+    if (c.dirSetMsbBit > 63) throw std::runtime_error("ha param 'p_dir_set_msb_bit' must be in 0..63");
     c.d2dRespCompAck = p.flag("p_d2d_resp_comp_ack", c.d2dRespCompAck);
     c.reqLatRingToRx = nonNegativeInt(p, "p_req_lat_ring_to_rxReqBuf", c.reqLatRingToRx);
     c.datLatRingToRx = nonNegativeInt(p, "p_dat_lat_ring_to_rxDatBuf", c.datLatRingToRx);

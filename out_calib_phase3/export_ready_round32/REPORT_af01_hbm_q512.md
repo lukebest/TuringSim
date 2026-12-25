@@ -12,15 +12,15 @@
 
 ## Cross-Simulator Counters
 
-- Total simulated ns: Moon 18806.8 ns vs ESL 16800.0 ns (exit cycle 42000 @ 2.5 GHz, diff 11.95%)
+- Total simulated ns: Moon 17204.8 ns vs ESL 16800.4 ns (exit cycle 42001 @ 2.5 GHz, diff 2.41%)
 - Stimulus rows: total=850941 (rd=426861, wr=424080, other=0, sys=1701), cycles=1878..36513
-- Moon COC in/out (rd/wr): in=426861/424080, out=423812/424080
+- Moon COC in/out (rd/wr): in=426861/424080, out=423794/424080
 - Moon ring hops: 0 vs ESL ring hops (body skipped by flag): 0 (inject=0, eject=0, ejt_fail=0)
-- Moon HA reads/writes/evictions/dirtyWB: 635529/641802/56316/11444 vs ESL HA req/rsp seen (skipped): 0/0 (plain=0, snp=0, retry=0)
-- Moon L2 hit/miss: 873/1058736 vs ESL L2 hit/miss (skipped): 0/0
-- Moon HBM reads/writes: 423419/11444 vs ESL DRAM cmds: none
+- Moon HA reads/writes/evictions/dirtyWB: 635511/642599/58912/13004 vs ESL HA req/rsp seen (skipped): 0/0 (plain=0, snp=0, retry=0)
+- Moon L2 hit/miss: 857/1058734 vs ESL L2 hit/miss (skipped): 0/0
+- Moon HBM reads/writes: 423417/13004 vs ESL DRAM cmds: none
 - Routing channel check [skipped]: 0/0 matched (0 mismatched)
-- Moon E2E mean/p95 (ns): 638.6 / 3000.4
+- Moon E2E mean/p95 (ns): 318.471 / 1291.6
 
 ## ESL Text Perf Tail Sums
 
@@ -81,7 +81,6 @@
 | --- | ---: |
 | Active_cnt | 432549 |
 | Bank_slot_Backpress_Level | 2256 |
-| Gbuf_write | 109 |
 | Pd_Block_Read_cnt | 2512 |
 | Read_cnt | 2963634 |
 | Read_with_AP | 423392 |
@@ -114,16 +113,17 @@
 | Total_row_miss_ratio | 45.5 |
 | Total_rw_idle_cnt | 217341 |
 | Total_timeout_cnt | 367 |
+| Total_write_cnt | 64007 |
 
 ### l2
 
 | Metric | Sum |
 | --- | ---: |
-| Interval_Rx_ha_dat_cnt | 11129 |
+| Interval_Rx_ha_dat_cnt | 11121 |
 | Interval_Rx_ha_snp_cnt | 93 |
 | Interval_Tx_ha_dat_cnt | 96 |
-| Interval_Tx_ha_wrrsp_cnt | 11180 |
-| Interval_wr_dat_fifo_ready_for_ha_cnt | 11129 |
+| Interval_Tx_ha_wrrsp_cnt | 11175 |
+| Interval_wr_dat_fifo_ready_for_ha_cnt | 11122 |
 | Total_Rx_ha_dat_cnt | 6775408 |
 | Total_Rx_ha_snp_cnt | 74692 |
 | Total_Tx_ha_dat_cnt | 73164 |
@@ -136,41 +136,37 @@
 
 | Metric | Sum |
 | --- | ---: |
-| CHI_Flit | 3620274 |
-| Cycle_CHI_Flit | 1810155 |
-| Cycle_DAT_Flit | 865630 |
-| Cycle_REQ_Flit | 218637 |
-| Cycle_RSP_Flit | 507208 |
-| Cycle_SNP_Flit | 218680 |
-| DAT_Flit | 1731253 |
-| Period_CHI_LAT | 1924.66 |
-| Period_DAT_LAT | 559.13 |
-| Period_IN_CHI_BW | 25.36 |
-| Period_IN_DAT_BW | 15.68 |
-| Period_IN_REQ_BW | 1.25 |
-| Period_IN_RSP_BW | 7.29 |
-| Period_IN_SNP_BW | 1.33 |
-| Period_OUT_CHI_BW | 29.35 |
-| Period_OUT_DAT_BW | 17.92 |
-| Period_OUT_REQ_BW | 1.69 |
-| Period_OUT_RSP_BW | 8.25 |
-| Period_OUT_SNP_BW | 1.68 |
-| Period_REQ_LAT | 590.5 |
-| Period_RSP_LAT | 1919.38 |
-| Period_SNP_LAT | 549.5 |
-| REQ_Flit | 437269 |
-| RSP_Flit | 1014396 |
-| SNP_Flit | 437356 |
+| CHI_Flit | 3619737 |
+| Cycle_CHI_Flit | 1809871 |
+| Cycle_DAT_Flit | 865574 |
+| Cycle_REQ_Flit | 218618 |
+| Cycle_RSP_Flit | 507018 |
+| Cycle_SNP_Flit | 218661 |
+| DAT_Flit | 1731148 |
+| Period_CHI_LAT | 239.5 |
+| Period_IN_CHI_BW | 0.16 |
+| Period_IN_RSP_BW | 0.16 |
+| Period_OUT_CHI_BW | 0.36 |
+| Period_OUT_RSP_BW | 0.36 |
+| Period_RSP_LAT | 239.5 |
+| REQ_Flit | 437236 |
+| RSP_Flit | 1014031 |
+| SNP_Flit | 437322 |
 | Total_CHI_LAT | 2253.24 |
 | Total_DAT_LAT | 2342.43 |
-| Total_IN_CHI_BW | 4512.51 |
-| Total_IN_DAT_BW | 3742.98 |
-| Total_IN_REQ_BW | 251.1 |
-| Total_IN_RSP_BW | 267.19 |
-| Total_IN_SNP_BW | 251.2 |
-| Total_OUT_CHI_BW | 4512.51 |
-| Total_OUT_DAT_BW | 3742.98 |
-| Total_OUT_REQ_BW | 251.1 |
+| Total_IN_CHI_BW | 4452.34 |
+| Total_IN_DAT_BW | 3693.14 |
+| Total_IN_REQ_BW | 247.75 |
+| Total_IN_RSP_BW | 263.69 |
+| Total_IN_SNP_BW | 247.8 |
+| Total_OUT_CHI_BW | 4452.34 |
+| Total_OUT_DAT_BW | 3693.14 |
+| Total_OUT_REQ_BW | 247.75 |
+| Total_OUT_RSP_BW | 263.69 |
+| Total_OUT_SNP_BW | 247.8 |
+| Total_REQ_LAT | 2211.97 |
+| Total_RSP_LAT | 2157.72 |
+| Total_SNP_LAT | 2165.59 |
 
 ## ESL Log Schemas (Sanitized)
 
@@ -216,6 +212,7 @@
 - text: `hbm3 12800Mbps, x32, DMC Data Width: <N>, CKR: <N>`
 
 ### hbmc_tail
+- text: `RANK0 bg11 read : <N> | write : <N> |`
 - text: `Ptc_schedule period_bgbal : <N>`
 - text: `-------------------- Row Conflict Precharge Count (Counter) ---------------------------`
 - text: `Bank0 RowConfPre : <N> | Bank1 RowConfPre : <N> | Bank2 RowConfPre : <N> | Bank3 RowConfPre : <N> |`
@@ -230,7 +227,6 @@
 - text: `Bank36 RowConfPre : <N> | Bank37 RowConfPre : <N> | Bank38 RowConfPre : <N> | Bank39 RowConfPre : <N> |`
 - text: `Bank40 RowConfPre : <N> | Bank41 RowConfPre : <N> | Bank42 RowConfPre : <N> | Bank43 RowConfPre : <N> |`
 - text: `Bank44 RowConfPre : <N> | Bank45 RowConfPre : <N> | Bank46 RowConfPre : <N> | Bank47 RowConfPre : <N> |`
-- text: `-------------------- Page Timeout Count (Counter) -------------------------------------`
 
 ### l2
 - text: `[<N> ns] [INFO ]`
@@ -278,165 +274,179 @@
 
 | Metric | Value |
 | --- | ---: |
-| simulatedNs | 18806.8 |
+| simulatedNs | 17204.8 |
 | drained | 1 |
 | inFlightAtEnd | 0 |
 | leakedFlits | 0 |
 | stimInjected | 850941 |
 | stimResponses | 850941 |
 | cocReadsIn | 426861 |
-| cocReadsOut | 423812 |
+| cocReadsOut | 423794 |
 | cocWritesIn | 424080 |
 | cocWritesOut | 424080 |
 | cocReadBytesIn | 108696384 |
 | cocWriteBytesIn | 108426240 |
-| cocAvgReadResidencyNs | 1225.249 |
-| cocAvgWriteResidencyNs | 2.514 |
-| cocCoalesceSucc | 3049 |
-| cocCoalesceFail | 1151 |
-| cocSchdBufFull | 49425 |
-| cocLockTableFull | 241320 |
-| cocTxReqBufFull | 57035 |
-| cocIoStallCycles | 77312 |
-| cocRateLimitStallCycles | 151690 |
-| cocBypassLockFull | 119474 |
-| cocBypassSchdFull | 6933 |
-| cocReschedules | 122997 |
-| haReadsIn | 635529 |
-| haWritesIn | 641802 |
-| haTagHit | 873 |
-| haTagMiss | 1058736 |
-| haEvictions | 56316 |
-| haDirtyWritebacks | 11444 |
-| haL2bRdBytes | 2960384 |
+| cocAvgReadResidencyNs | 587.025 |
+| cocAvgWriteResidencyNs | 2.399 |
+| cocCoalesceSucc | 3067 |
+| cocCoalesceFail | 1035 |
+| cocSchdBufFull | 30186 |
+| cocLockTableFull | 135600 |
+| cocTxReqBufFull | 65210 |
+| cocIoStallCycles | 78763 |
+| cocRateLimitStallCycles | 153515 |
+| cocBypassLockFull | 50370 |
+| cocBypassSchdFull | 3499 |
+| cocReschedules | 86265 |
+| haReadsIn | 635511 |
+| haWritesIn | 642599 |
+| haTagHit | 857 |
+| haTagMiss | 1058734 |
+| haEvictions | 58912 |
+| haDirtyWritebacks | 13004 |
+| haL2bRdBytes | 3356096 |
 | haL2bWrBytes | 216812864 |
-| haDmcRdBytes | 108384832 |
-| haDmcWrBytes | 2926848 |
-| haHbmRdReqs | 423419 |
-| haHbmWrReqs | 11444 |
-| haHbmRdBytes | 108384832 |
-| haHbmWrBytes | 2926848 |
-| haHbmRowHit | 3057358 |
-| haHbmRowMiss | 419249 |
-| haHbmRowConflict | 1883 |
-| haHbmAct | 424742 |
-| haHbmPre | 9465 |
-| haHbmRd | 3387026 |
-| haHbmWr | 91464 |
-| haHbmRef | 79499 |
-| haHbmWrDrains | 10 |
-| haHbmAvgReadLatencyNs | 141.729 |
-| haHbmAvgWriteLatencyNs | 35.383 |
-| haRxFull | 446857 |
-| haPqFull | 717209 |
-| haLockFull | 2056224 |
-| haMergeFull | 374940 |
-| haLockConflicts | 2238 |
-| haTxDatLimitStallCycles | 33 |
+| haDmcRdBytes | 108384704 |
+| haDmcWrBytes | 3323648 |
+| haHbmRdReqs | 423417 |
+| haHbmWrReqs | 13004 |
+| haHbmRdBytes | 108384704 |
+| haHbmWrBytes | 3323648 |
+| haHbmRowHit | 3070948 |
+| haHbmRowMiss | 416881 |
+| haHbmRowConflict | 3057 |
+| haHbmAct | 425080 |
+| haHbmPre | 11940 |
+| haHbmRd | 3387022 |
+| haHbmWr | 103864 |
+| haHbmRef | 70784 |
+| haHbmWrDrains | 0 |
+| haHbmAvgReadLatencyNs | 161.532 |
+| haHbmAvgWriteLatencyNs | 32.484 |
+| haHbmDataCycles | 3490886 |
+| haHbmActiveCycles | 5893539 |
+| haHbmEfficiency | 0.5923 |
+| haHbmRdQueuePeak | 477 |
+| haHbmWrQueuePeak | 272 |
+| haHbmAxiStallCycles | 0 |
+| haHbmWrForward | 0 |
+| haHbmTdmWakeups | 3943 |
+| haHbmTdmWakeStallCycles | 320305 |
+| haHbmReadLatencyCount | 423417 |
+| haHbmMaxReadLatencyNs | 619.915 |
+| haRxFull | 143972 |
+| haPqFull | 120 |
+| haLockFull | 1133010 |
+| haMergeFull | 274510 |
+| haLockConflicts | 1804 |
+| haPqPeak | 88 |
+| haLockPeak | 192 |
+| haMergePeak | 62 |
+| haTxDatLimitStallCycles | 35 |
 | haTxDatFull | 0 |
 | haDatBufFull | 0 |
-| haAvgReadLatencyNs | 614.216 |
-| haAvgWriteLatencyNs | 1410.658 |
-| dio3dTransactions | 2331959 |
-| dio3dFlitsIn_REQ | 423968 |
-| dio3dFlitsIn_SNP | 423924 |
-| dio3dFlitsIn_DAT | 3388197 |
-| dio3dCbusyMarks | 2775293 |
-| dio3dTxBlockedCycles | 1027469 |
-| averageDio3dTransitCycles_DAT | 15.195 |
-| maxDio3dTransitCycles_DAT | 4843 |
-| sllcTransactions | 1076261 |
-| sllcFlitsIn_REQ | 214749 |
-| sllcFlitsIn_SNP | 214690 |
-| sllcFlitsIn_RSP | 429439 |
-| sllcFlitsIn_DAT | 869411 |
-| sllcPldUtil | 0.2606 |
-| sllcTxBlockedCycles | 133813 |
-| averageSllcTransitCycles_REQ | 19.123 |
-| averageSllcTransitCycles_RSP | 19.073 |
-| averageSllcTransitCycles_DAT | 31.71 |
-| maxSllcTransitCycles_DAT | 15606 |
+| haAvgReadLatencyNs | 332.327 |
+| haAvgWriteLatencyNs | 611.918 |
+| dio3dTransactions | 2331905 |
+| dio3dFlitsIn_REQ | 423963 |
+| dio3dFlitsIn_SNP | 423911 |
+| dio3dFlitsIn_DAT | 3388178 |
+| dio3dCbusyMarks | 2726412 |
+| dio3dTxBlockedCycles | 221940 |
+| averageDio3dTransitCycles_DAT | 11.541 |
+| maxDio3dTransitCycles_DAT | 4611 |
+| sllcTransactions | 1078652 |
+| sllcFlitsIn_REQ | 215162 |
+| sllcFlitsIn_SNP | 215074 |
+| sllcFlitsIn_RSP | 430236 |
+| sllcFlitsIn_DAT | 872589 |
+| sllcPldUtil | 0.2858 |
+| sllcTxBlockedCycles | 24649 |
+| averageSllcTransitCycles_REQ | 19.0 |
+| averageSllcTransitCycles_RSP | 19.0 |
+| averageSllcTransitCycles_DAT | 21.42 |
+| maxSllcTransitCycles_DAT | 3837 |
 | ringHops | 0 |
-| topFlitInjections | 4667534 |
+| topFlitInjections | 4667548 |
 | topFlitEjections | 4667562 |
-| topEjectFailures | 3025 |
+| topEjectFailures | 3295 |
 | topFlowCtrlBlocks | 0 |
 | topL1SwapEntries | 0 |
 | topL2SwapEntries | 0 |
-| topItagIssued | 16 |
-| topEtagHits | 55 |
-| topHighwayValidUtilAvg | 0.0864 |
-| die0_EjectFailures | 490956 |
-| die7_EjectFailures | 705288 |
-| botEjectFailures | 1196244 |
-| botDetourFlits | 106996 |
-| botL1SwapEntries | 19456 |
-| botL2SwapEntries | 2935 |
-| botItagIssued | 6611 |
+| topItagIssued | 10 |
+| topEtagHits | 41 |
+| topHighwayValidUtilAvg | 0.0945 |
+| die0_EjectFailures | 328996 |
+| die7_EjectFailures | 71997 |
+| botEjectFailures | 400993 |
+| botDetourFlits | 107546 |
+| botL1SwapEntries | 9638 |
+| botL2SwapEntries | 844 |
+| botItagIssued | 2885 |
 | botFlowCtrlBlocks | 0 |
-| botHighwayValidUtilAvg | 0.1314 |
+| botHighwayValidUtilAvg | 0.127 |
 
 ## Seven-Stage Latency Breakdown (ns)
 
 | Stage | Count | Min | P50 | Mean | P95 | P99 | Max |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| e2e_ns | 850941 | 6.0 | 172.8 | 638.6 | 3000.4 | 4111.6 | 10048.0 |
-| s1_top_fwd_ns | 850941 | 2.0 | 9.2 | 14.94 | 48.8 | 89.6 | 250.8 |
-| s2_coc_fwd_ns | 849665 | 0.0 | 3.6 | 9.418 | 44.4 | 164.0 | 953.2 |
+| e2e_ns | 850941 | 6.0 | 154.4 | 318.471 | 1291.6 | 2332.4 | 4886.8 |
+| s1_top_fwd_ns | 850941 | 2.0 | 9.2 | 14.705 | 48.4 | 85.2 | 274.0 |
+| s2_coc_fwd_ns | 849599 | 0.0 | 3.6 | 9.376 | 45.6 | 163.2 | 1096.4 |
 | s3_3dio_fwd_ns | 850941 | 3.6 | 3.6 | 3.6 | 3.6 | 3.6 | 3.6 |
-| s4_bot_fwd_ns | 850941 | 4.45 | 22.36 | 21.809 | 40.48 | 47.41 | 75.99 |
-| s5_ha_mem_ns | 850941 | 9.45 | 587.69 | 1182.581 | 3580.64 | 4256.18 | 6241.65 |
-| s6_bot_3dio_coc_ret_ns | 426861 | 10.93 | 94.7 | 374.755 | 1696.4 | 3286.67 | 9641.08 |
-| s6a_bot_ret_ns | 850941 | 6.12 | 33.95 | 196.135 | 1076.42 | 2586.34 | 9634.68 |
-| s6a_local_ns | 638943 | 6.12 | 26.41 | 105.902 | 553.84 | 1853.48 | 5489.75 |
-| s6a_rem_ha_to_sllc_ns | 211998 | 5.0 | 57.27 | 325.907 | 1555.13 | 3144.18 | 9439.21 |
-| s6a_rem_sllc_to_3dio_ns | 211998 | 5.72 | 41.84 | 124.448 | 533.56 | 1425.22 | 9078.02 |
-| s6a_rem_sllc_transit_ns | 211998 | 10.56 | 10.57 | 17.734 | 17.79 | 102.86 | 8676.94 |
-| s6a_remote_ns | 211998 | 26.18 | 146.57 | 468.089 | 1964.63 | 3715.48 | 9634.68 |
-| s6b_3dio_ret_ns | 850941 | 4.0 | 4.0 | 4.118 | 4.8 | 6.4 | 7.2 |
-| s6c_coc_ret_ns | 426861 | 0.8 | 2.4 | 2.747 | 3.6 | 4.0 | 7.2 |
-| s7_top_ret_ns | 850941 | 2.0 | 7.6 | 7.78 | 13.2 | 16.8 | 57.2 |
+| s4_bot_fwd_ns | 850941 | 4.45 | 22.37 | 21.814 | 40.48 | 47.41 | 54.57 |
+| s5_ha_mem_ns | 850941 | 9.45 | 232.41 | 550.769 | 2322.97 | 3189.21 | 4417.98 |
+| s6_bot_3dio_coc_ret_ns | 426861 | 10.97 | 71.34 | 159.969 | 738.94 | 1579.14 | 4376.43 |
+| s6a_bot_ret_ns | 850941 | 6.12 | 31.48 | 88.263 | 359.18 | 1208.22 | 4369.63 |
+| s6a_local_ns | 638943 | 6.12 | 25.27 | 53.545 | 103.06 | 899.72 | 4369.63 |
+| s6a_rem_ha_to_sllc_ns | 211998 | 5.0 | 31.69 | 115.916 | 636.07 | 1475.63 | 4205.58 |
+| s6a_rem_sllc_to_3dio_ns | 211998 | 5.6 | 39.18 | 65.076 | 169.62 | 689.2 | 3685.0 |
+| s6a_rem_sllc_transit_ns | 211998 | 10.56 | 10.57 | 11.907 | 13.34 | 15.02 | 2133.37 |
+| s6a_remote_ns | 211998 | 26.14 | 85.87 | 192.899 | 834.21 | 1664.14 | 4261.84 |
+| s6b_3dio_ret_ns | 850941 | 4.0 | 4.0 | 4.151 | 5.2 | 6.8 | 7.2 |
+| s6c_coc_ret_ns | 426861 | 0.8 | 2.8 | 2.789 | 3.6 | 4.0 | 7.6 |
+| s7_top_ret_ns | 850941 | 2.0 | 8.0 | 8.099 | 14.0 | 19.2 | 122.0 |
 
 ## Time-Bucketed Latency (2000 ns)
 
 | WindowStartNs | Count | E2E Mean | s5 HA Mean | s6a Bot Mean | s6a Bot P95 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| 0 | 600 | 322.38 | 248.82 | 29.29 | 53.03 |
-| 2000 | 2280 | 466.18 | 237.93 | 29.24 | 54.74 |
-| 4000 | 168860 | 584.15 | 337.55 | 174.88 | 647.4 |
-| 6000 | 201990 | 453.88 | 519.75 | 306.46 | 1715.06 |
-| 8000 | 150410 | 833.21 | 1681.92 | 238.51 | 1387.78 |
-| 10000 | 193218 | 997.33 | 1684.68 | 172.09 | 961.38 |
-| 12000 | 129972 | 259.74 | 1986.25 | 47.5 | 76.42 |
-| 14000 | 3611 | 14.1 | 1934.98 | 23.57 | 43.12 |
+| 0 | 600 | 252.03 | 178.45 | 29.3 | 53.03 |
+| 2000 | 2280 | 349.65 | 164.85 | 28.88 | 54.67 |
+| 4000 | 168860 | 485.56 | 307.53 | 100.69 | 273.65 |
+| 6000 | 201990 | 266.71 | 474.14 | 137.41 | 777.95 |
+| 8000 | 150410 | 378.59 | 833.8 | 71.53 | 220.78 |
+| 10000 | 193218 | 346.81 | 590.72 | 75.78 | 253.15 |
+| 12000 | 129972 | 78.34 | 617.65 | 36.77 | 66.54 |
+| 14000 | 3611 | 14.1 | 182.94 | 23.46 | 43.04 |
 
 ## Top 10 Slowest HAs (s6a)
 
 | Die | HA ID | Count | s6a Mean | s6a Max |
 | ---: | ---: | ---: | ---: | ---: |
-| 7 | 159 | 2252 | 237.09 | 9634.68 |
-| 7 | 161 | 2252 | 353.29 | 9617.9 |
-| 7 | 154 | 2252 | 419.28 | 9557.25 |
-| 7 | 151 | 2252 | 393.78 | 9529.4 |
-| 7 | 153 | 2252 | 294.05 | 9512.37 |
-| 7 | 152 | 2252 | 346.33 | 9510.22 |
-| 7 | 148 | 2252 | 1031.63 | 9507.29 |
-| 7 | 143 | 2252 | 1478.81 | 9489.94 |
-| 7 | 142 | 2252 | 2053.75 | 9475.64 |
-| 7 | 144 | 2252 | 913.41 | 9466.06 |
+| 0 | 48 | 2302 | 1263.78 | 4369.63 |
+| 7 | 148 | 2252 | 146.09 | 4104.22 |
+| 7 | 146 | 2252 | 131.57 | 4033.47 |
+| 0 | 72 | 2251 | 942.3 | 3689.27 |
+| 7 | 143 | 2252 | 150.24 | 3655.27 |
+| 7 | 162 | 2252 | 100.36 | 3524.61 |
+| 7 | 159 | 2252 | 94.62 | 3347.16 |
+| 7 | 142 | 2252 | 155.64 | 3280.12 |
+| 7 | 160 | 2252 | 122.04 | 3219.92 |
+| 7 | 161 | 2252 | 105.97 | 3208.88 |
 
 ## Top 10 Bottom Rings by Eject Failures
 
 | Die | Ring | EjectFailures | L1SwapEntries | L1SwapCycles | Injections |
 | ---: | ---: | ---: | ---: | ---: | ---: |
-| 7 | 20 | 89521 | 1435 | 138663 | 264750 |
-| 7 | 9 | 75521 | 1154 | 202100 | 137685 |
-| 7 | 10 | 66209 | 985 | 170844 | 151157 |
-| 7 | 19 | 57357 | 541 | 121038 | 278445 |
-| 0 | 10 | 53107 | 722 | 117127 | 136643 |
-| 7 | 6 | 52315 | 1007 | 152300 | 128995 |
-| 7 | 13 | 46964 | 722 | 108378 | 274344 |
-| 0 | 20 | 46588 | 202 | 92146 | 223719 |
-| 0 | 9 | 45935 | 926 | 128240 | 142965 |
-| 7 | 22 | 43957 | 692 | 120710 | 224872 |
+| 0 | 9 | 41204 | 749 | 102165 | 142326 |
+| 0 | 10 | 40303 | 606 | 102112 | 135094 |
+| 0 | 20 | 29241 | 248 | 68897 | 224260 |
+| 0 | 5 | 25129 | 567 | 71399 | 128383 |
+| 0 | 6 | 24732 | 680 | 77678 | 126266 |
+| 0 | 19 | 23759 | 265 | 68545 | 262453 |
+| 0 | 24 | 19142 | 141 | 41394 | 223869 |
+| 0 | 13 | 18530 | 284 | 49993 | 282059 |
+| 0 | 15 | 17856 | 183 | 48167 | 263768 |
+| 0 | 26 | 16857 | 174 | 46784 | 233836 |
 

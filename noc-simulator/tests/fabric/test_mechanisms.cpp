@@ -525,3 +525,69 @@ TEST(d2d_nixbar_balances_pg_and_twin_rings) {
     CHECK_EQ(b12->gateway()->txnsSent + b13->gateway()->txnsSent, std::uint64_t(60));
     CHECK(b12->gateway()->txnsSent >= 28 && b13->gateway()->txnsSent >= 28);
 }
+
+TEST(d2d_nixbar_pg_fair_arbitration_no_starvation) {
+    auto topo = ring::MultiDieTopology::load(ft::dataDir() + "/dv200_12top/system.cfg");
+    ring::Mechanisms m = ring::Mechanisms::none();
+    ring::MultiRingFabric fab(topo, m);
+    SimKernel k;
+    fab.elaborate(k);
+    endpoints::NodeSet nodes(fab);
+    struct Probe : TlmEndpoint {
+        using TlmEndpoint::TlmEndpoint;
+        std::size_t got = 0;
+        void onReceive(TxnPtr, Tick) override { got++; }
+        bool busy() const override { return pendingSends() > 0; }
+    };
+
+    // Drive concurrent high-rate CompData from HAs near CS 0 (0x230, 0x231, 0x232 -> PG bridge 0x10)
+    // and near CS 33 (0x237, 0x238, 0x239 -> live bridge 0x11) on die 0 rings 20/21 targeting die 8 COC_IO 0x50.
+    // Fair RR arbitration across the NIXbar group ensures 0x10 cannot starve 0x11 when sllc17 fills.
+    const std::uint32_t srcIds[] = {0x230u, 0x231u, 0x232u, 0x237u, 0x238u, 0x239u};
+    NocPort *dstPort = fab.ioGateway({8, 0x50u}) ? fab.ioGateway({8, 0x50u})->ioPort() : nullptr;
+    CHECK(dstPort != nullptr);
+    ring::Bridge *b10 = fab.die(0).bridge(0x10u);
+    ring::Bridge *b11 = fab.die(0).bridge(0x11u);
+    CHECK(b10 && b11 && b10->gateway() == b11->gateway());
+
+    std::vector<Probe *> senders;
+    std::vector<NocPort *> srcPorts;
+    for (std::uint32_t sid : srcIds) {
+        NocPort *sp = fab.die(0).bridge(sid);
+        CHECK(sp != nullptr);
+        auto &p = nodes.add<Probe>("s_" + std::to_string(sid));
+        nodes.bind(p, *sp);
+        senders.push_back(&p);
+        srcPorts.push_back(sp);
+    }
+    auto &rcvr = nodes.add<Probe>("rcvr");
+    nodes.bind(rcvr, *dstPort);
+    nodes.finalize(k);
+
+    const int perSender = 250;
+    std::uint64_t tag = 1;
+    for (int i = 0; i < perSender; i++) {
+        for (std::size_t s = 0; s < senders.size(); s++) {
+            auto t = endpoints::makeTxn(Channel::DAT, endpoints::CompData, srcPorts[s]->info().id, dstPort->info().id,
+                                        tag++, 64);
+            t->subChannel = static_cast<std::uint8_t>(i % 2);
+            senders[s]->submit(std::move(t), nsToTicks(i * 1.0));
+        }
+    }
+    const std::size_t totalSent = senders.size() * static_cast<std::size_t>(perSender);
+    k.runUntil([&] { return !nodes.busy() && fab.quiescent(); }, nsToTicks(5e5));
+    CHECK(!nodes.busy() && fab.quiescent());
+    CHECK_EQ(rcvr.got, totalSent);
+
+    Stats st;
+    fab.collectStats(st);
+    CHECK_EQ(st.get("leakedFlits"), 0.0);
+
+    const std::uint64_t f10 = b10->txnsForwarded;
+    const std::uint64_t f11 = b11->txnsForwarded;
+    const std::uint64_t pgTotal = f10 + f11;
+    CHECK(pgTotal > 0);
+    CHECK_EQ(b11->gateway()->txnsSent, pgTotal);
+    CHECK(f10 * 100 >= pgTotal * 35);
+    CHECK(f11 * 100 >= pgTotal * 35);
+}

@@ -369,6 +369,7 @@ void Coc::fromHome(const TxnPtr &t, Tick now) {
         (localBottomDie_ < 0 || t->src.die == localBottomDie_)) {
         const int rspSubs = std::max(1, ports_[io_]->info().subChannels[fabric::idx(Channel::RSP)]);
         auto ack = endpoints::makeTxn(Channel::RSP, endpoints::CompAck, ports_[io_]->info().id, t->src, d.id, 0);
+        ack->addr = d.addr;
         ack->subChannel = static_cast<std::uint8_t>(d.id % static_cast<std::uint64_t>(rspSubs));
         ctr_.ioTx[fabric::idx(Channel::RSP)]++;
         submit(std::move(ack), base + lat(cfg_.txRspLat), io_);

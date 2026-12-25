@@ -431,3 +431,218 @@ TEST(sllc_12top_19_cycle_pipeline) {
     const double cyc = ticksToNs(peerB.got[0].at) * spec.phyGhz;
     CHECK(cyc >= 18.0 && cyc <= 21.0);
 }
+
+namespace {
+
+struct MixedRunResult {
+    double datGbps = 0.0;
+    Stats stats;
+};
+
+MixedRunResult runMixedLl17Stream(const sllc::SllcConfig &cfg, double datOfferedGbps, int genCycles) {
+    sllc::SllcLink link("sllc_mixed_ll17", cfg);
+    MockPeer peerA, peerB;
+    link.port(0).bind(&peerA);
+    link.port(1).bind(&peerB);
+    SimKernel k;
+    link.elaborate(k);
+
+    const double datPerCyc = datOfferedGbps / (static_cast<double>(cfg.datFlitBytes) * cfg.phyGhz);
+
+    struct PacedDriver : Clocked {
+        sllc::SllcLink &link;
+        SimKernel &k;
+        const sllc::SllcConfig &cfg;
+        double datPerCyc;
+        int genCycles;
+        int cyc = 0;
+        std::array<double, kChannelCount> acc{};
+        std::array<std::array<int, sllc::SllcLink::kMaxSub>, kChannelCount> pending{};
+        std::array<int, kChannelCount> nextSub{};
+        int totalEnq = 0;
+        std::uint64_t nextTag = 1;
+
+        PacedDriver(sllc::SllcLink &l, SimKernel &kern, const sllc::SllcConfig &c, double dpc, int gc)
+            : link(l), k(kern), cfg(c), datPerCyc(dpc), genCycles(gc) {}
+
+        bool empty() const {
+            for (int ch = 0; ch < kChannelCount; ch++)
+                for (int sub = 0; sub < cfg.subChannels[ch]; sub++)
+                    if (pending[ch][sub] > 0) return false;
+            return true;
+        }
+
+        void evaluate(Cycle) override {}
+        void commit(Cycle) override {
+            if (cyc < genCycles) {
+                // ll17 cross-die read ratio: 2 DAT : 1 RSP : 0.5 REQ : 0.5 SNP
+                const double rates[kChannelCount] = {datPerCyc * 0.25, datPerCyc * 0.5, datPerCyc * 0.25, datPerCyc};
+                for (int ch = 0; ch < kChannelCount; ch++) {
+                    acc[ch] += rates[ch];
+                    while (acc[ch] >= 1.0) {
+                        acc[ch] -= 1.0;
+                        const int sub = nextSub[ch] % cfg.subChannels[ch];
+                        nextSub[ch]++;
+                        pending[ch][sub]++;
+                        totalEnq++;
+                    }
+                }
+                cyc++;
+            }
+            for (int ch = 0; ch < kChannelCount; ch++) {
+                const Channel c = static_cast<Channel>(ch);
+                for (int sub = 0; sub < cfg.subChannels[ch]; sub++) {
+                    while (pending[ch][sub] > 0 && link.port(0).credits(c, sub) > 0) {
+                        link.port(0).send(
+                            makeLinkFlit(c, sub, c == Channel::DAT ? static_cast<std::uint32_t>(cfg.datFlitBytes) : 0,
+                                         nextTag++),
+                            k.now());
+                        pending[ch][sub]--;
+                    }
+                }
+            }
+        }
+    };
+
+    PacedDriver drv(link, k, cfg, datPerCyc, genCycles);
+    k.addClocked(k.addDomain("sllc_clk", cfg.phyGhz), &drv);
+    k.runUntil(
+        [&] {
+            return drv.cyc == genCycles && drv.empty() && static_cast<int>(peerB.got.size()) == drv.totalEnq &&
+                   link.idle();
+        },
+        nsToTicks(20000));
+    CHECK(drv.empty());
+    CHECK(link.idle());
+    CHECK_EQ(static_cast<int>(peerB.got.size()), drv.totalEnq);
+
+    MixedRunResult res;
+    link.collectStats(res.stats);
+    int datCnt = 0;
+    Tick firstDat = 0, lastDat = 0;
+    for (const auto &rec : peerB.got) {
+        if (rec.flit.txn->channel == Channel::DAT) {
+            if (datCnt == 0) firstDat = rec.at;
+            lastDat = rec.at;
+            datCnt++;
+        }
+    }
+    if (datCnt > 1) {
+        const double cycles = static_cast<double>(lastDat - firstDat) / static_cast<double>(periodFromGHz(cfg.phyGhz));
+        res.datGbps = static_cast<double>(datCnt - 1) * static_cast<double>(cfg.datFlitBytes) * cfg.phyGhz / cycles;
+    }
+    return res;
+}
+
+} // namespace
+
+TEST(sllc_12top_mixed_ll17_dat_throughput_whole_flit) {
+    CHECK_EQ(sllc::SllcConfig::parse("tx_pld_pack_mode 2\n", "test").txPldPackMode, 2);
+    auto cfg1 = sllc::SllcConfig::load(ft::dataDir() + "/dv200_12top/sllc_d2d_12top.cfg");
+    CHECK_EQ(cfg1.txPldPackMode, 3);
+    cfg1.txPldPackMode = 1;
+
+    const auto r1 = runMixedLl17Stream(cfg1, 175.0, 1200);
+    std::cout << "   SLLC mixed ll17 mode1 @175GB/s: delivered=" << r1.datGbps
+              << " GB/s avgDAT=" << r1.stats.get("averageSllcTransitCycles_DAT")
+              << " avgREQ=" << r1.stats.get("averageSllcTransitCycles_REQ")
+              << " avgRSP=" << r1.stats.get("averageSllcTransitCycles_RSP") << std::endl;
+    CHECK(r1.stats.get("sllcPldBitsUsed") <= r1.stats.get("sllcPldBitsCapacity"));
+    CHECK(r1.datGbps >= 170.0);
+    CHECK(r1.stats.get("averageSllcTransitCycles_DAT") <= 22.0);
+    CHECK(r1.stats.get("averageSllcTransitCycles_REQ") <= 21.0);
+    CHECK(r1.stats.get("averageSllcTransitCycles_RSP") <= 21.0);
+
+    auto cfg0 = cfg1;
+    cfg0.txPldPackMode = 0;
+    const auto r0 = runMixedLl17Stream(cfg0, 175.0, 1200);
+    std::cout << "   SLLC mixed ll17 mode0 @175GB/s: delivered=" << r0.datGbps
+              << " GB/s avgDAT=" << r0.stats.get("averageSllcTransitCycles_DAT")
+              << " avgREQ=" << r0.stats.get("averageSllcTransitCycles_REQ")
+              << " avgRSP=" << r0.stats.get("averageSllcTransitCycles_RSP") << std::endl;
+    CHECK(r0.datGbps < 162.0 || r0.stats.get("averageSllcTransitCycles_DAT") > 40.0);
+}
+
+TEST(sllc_12top_mixed_ll17_dat_throughput_stream) {
+    auto cfg2 = sllc::SllcConfig::load(ft::dataDir() + "/dv200_12top/sllc_d2d_12top.cfg");
+    CHECK_EQ(cfg2.txPldPackMode, 3);
+    cfg2.txPldPackMode = 2;
+
+    const auto spec = CoreWorkloadSpec::parse("stim=x sllcPackMode=2");
+    CHECK(spec.tag().find("_sllcpack2") != std::string::npos);
+
+    // Zero-load single-flit latency stays 19.0 cycles for both REQ and DAT.
+    {
+        SimKernel k;
+        sllc::SllcLink link("sllc_mode2_zero", cfg2);
+        MockPeer peerA, peerB;
+        link.port(0).bind(&peerA);
+        link.port(1).bind(&peerB);
+        link.elaborate(k);
+        link.port(0).send(makeLinkFlit(Channel::REQ, 0, 0, 1), 0);
+        link.port(0).send(makeLinkFlit(Channel::DAT, 0, 64, 2), nsToTicks(100));
+        k.runUntil([&] { return peerB.got.size() == 2 && link.idle(); }, nsToTicks(1000));
+        CHECK_EQ(peerB.got.size(), std::size_t(2));
+        Stats st;
+        link.collectStats(st);
+        CHECK_EQ(st.get("averageSllcTransitCycles_REQ"), 19.0);
+        CHECK_EQ(st.get("averageSllcTransitCycles_DAT"), 19.0);
+    }
+
+    const auto r2 = runMixedLl17Stream(cfg2, 195.0, 1200);
+    std::cout << "   SLLC mixed ll17 mode2 @195GB/s: delivered=" << r2.datGbps
+              << " GB/s avgDAT=" << r2.stats.get("averageSllcTransitCycles_DAT")
+              << " avgREQ=" << r2.stats.get("averageSllcTransitCycles_REQ")
+              << " avgRSP=" << r2.stats.get("averageSllcTransitCycles_RSP") << std::endl;
+    CHECK(r2.stats.get("sllcPldBitsUsed") <= r2.stats.get("sllcPldBitsCapacity"));
+    CHECK(r2.datGbps >= 190.0);
+    CHECK(r2.stats.get("averageSllcTransitCycles_DAT") <= 22.0);
+}
+
+TEST(sllc_12top_mixed_ll17_dat_throughput_esl_segmented) {
+    CHECK_EQ(sllc::SllcConfig::parse("tx_pld_pack_mode 3\n", "test").txPldPackMode, 3);
+    const auto spec = CoreWorkloadSpec::parse("stim=x sllcPackMode=3");
+    CHECK(spec.tag().find("_sllcpack3") != std::string::npos);
+
+    auto cfg3 = sllc::SllcConfig::load(ft::dataDir() + "/dv200_12top/sllc_d2d_12top.cfg");
+    CHECK_EQ(cfg3.txPldPackMode, 3);
+
+    // Zero-load single-flit latency stays 19.0 cycles for both REQ and DAT.
+    {
+        SimKernel k;
+        sllc::SllcLink link("sllc_mode3_zero", cfg3);
+        MockPeer peerA, peerB;
+        link.port(0).bind(&peerA);
+        link.port(1).bind(&peerB);
+        link.elaborate(k);
+        link.port(0).send(makeLinkFlit(Channel::REQ, 0, 0, 1), 0);
+        link.port(0).send(makeLinkFlit(Channel::DAT, 0, 64, 2), nsToTicks(100));
+        k.runUntil([&] { return peerB.got.size() == 2 && link.idle(); }, nsToTicks(1000));
+        CHECK_EQ(peerB.got.size(), std::size_t(2));
+        Stats st;
+        link.collectStats(st);
+        CHECK_EQ(st.get("averageSllcTransitCycles_REQ"), 19.0);
+        CHECK_EQ(st.get("averageSllcTransitCycles_DAT"), 19.0);
+    }
+
+    const auto r3 = runMixedLl17Stream(cfg3, 175.0, 1200);
+    std::cout << "   SLLC mixed ll17 mode3 @175GB/s: delivered=" << r3.datGbps
+              << " GB/s avgDAT=" << r3.stats.get("averageSllcTransitCycles_DAT")
+              << " avgREQ=" << r3.stats.get("averageSllcTransitCycles_REQ")
+              << " avgRSP=" << r3.stats.get("averageSllcTransitCycles_RSP") << std::endl;
+    CHECK(r3.stats.get("sllcPldBitsUsed") <= r3.stats.get("sllcPldBitsCapacity"));
+    CHECK(r3.datGbps >= 170.0);
+    CHECK(r3.stats.get("averageSllcTransitCycles_DAT") <= 22.0);
+    CHECK(r3.stats.get("averageSllcTransitCycles_REQ") <= 19.5);
+    CHECK(r3.stats.get("averageSllcTransitCycles_RSP") <= 19.5);
+
+    const auto r3sat = runMixedLl17Stream(cfg3, 195.0, 1200);
+    std::cout << "   SLLC mixed ll17 mode3 @195GB/s: delivered=" << r3sat.datGbps
+              << " GB/s avgDAT=" << r3sat.stats.get("averageSllcTransitCycles_DAT")
+              << " avgREQ=" << r3sat.stats.get("averageSllcTransitCycles_REQ")
+              << " avgRSP=" << r3sat.stats.get("averageSllcTransitCycles_RSP") << std::endl;
+    CHECK(r3sat.stats.get("sllcPldBitsUsed") <= r3sat.stats.get("sllcPldBitsCapacity"));
+    CHECK(r3sat.datGbps >= 188.0);
+    CHECK(r3sat.stats.get("averageSllcTransitCycles_REQ") <= 19.5);
+    CHECK(r3sat.stats.get("averageSllcTransitCycles_RSP") <= 19.5);
+}
