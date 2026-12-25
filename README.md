@@ -16,7 +16,6 @@ MoonSim 是一个模块化的 C++17 SoC / 互连 / 存储 / Core 仿真平台，
 | `wse-workload-generator/` | Python 工具：将 LLM 模型与并行策略转化为节点级负载 CSV 与无时序指令轨迹（WSE） |
 | `integration/` | WSE 拓扑映射与集合通信依赖 DAG 适配器（衔接 `wse-workload-generator` 与 `noc-simulator`） |
 | `docs/` | 设计文档、拓扑格式说明与 Phase 3 校准记录（`docs/calibration/MICROARCH_CALIB_MAP_R27.md`） |
-| `out_calib_phase3/` | Phase 3 SoC 校准封版报告（`SUMMARY_phase3.md` 与 `export_ready_round32/`） |
 
 ### 构建与测试
 
@@ -213,4 +212,4 @@ MoonSim 在内核与端口层原生支持 **Cycle-Accurate（周期精确）** �
 - `af01` 的脏回写数量对读写到达时差较敏感（MoonSim 基线 `13,100` vs 内部 ESL `9,157`）；`cocRateLimitStallCycles` 约 `153.9k` 属 `p_rd_txreq_limit=62 B/cyc` 正常工作点。
 - 当前内置 `AiCore`（TLM）不在 Phase 3 SoC 封版范围内，将通过 Roadmap 中的 Superscalar / Cycle-Accurate Core 接入持续演进。
 
-详细报告与记录见：`out_calib_phase3/SUMMARY_phase3.md`、`out_calib_phase3/export_ready_round32/ABLATION_r32.md` 与 `docs/calibration/MICROARCH_CALIB_MAP_R27.md`。
+详细校准记录见 `docs/calibration/MICROARCH_CALIB_MAP_R27.md`。
